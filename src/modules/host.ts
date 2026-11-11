@@ -9,6 +9,7 @@ import {
   type ModuleEntry, type ModuleHealth, type ModuleInstance, type ModuleReason, type ModuleState, type ModuleStateReport,
 } from "./contract.js";
 import { loadModule, type ModuleLoader } from "./loader.js";
+import { moduleCore } from "./offer.js";
 import { currentPlatform, type PlatformOs } from "../platform/index.js";
 
 /** Core ability names live in this namespace; modules may not use it. */
@@ -336,7 +337,7 @@ export function createModuleHost(options: ModuleHostOptions): ModuleHost {
       settings: slot.settings,
       dataPath,
       diagnostics: { record: (code, metadata) => { sink.record(code, { ...metadata, module: id }); } },
-      core: options.core,
+      core: moduleCore(options.core, id),
       require<T>(dependency: string): T {
         const target = slots.get(dependency);
         if (!requires(slot).includes(dependency) || target?.health.state !== "ready" || !target.instance) {

@@ -202,6 +202,17 @@ describe("Claude Code runtime", () => {
     // Even calls Claude Code would self-approve go to the service permission policy.
     expect(await hook("Read", { file_path: "notes.md" })).toBe("ask");
   });
+  it("refuses history-destroying Git for the owner in the hook and in canUseTool", async () => {
+    const { open, send, hook, hosts, diagnostics } = setup();
+    await open();
+    await send();
+    expect(await hook("Bash", { command: "git push --force origin main" })).toBe("deny");
+    expect(diagnostics.record).toHaveBeenCalledWith("TOOL_GIT_DESTRUCTIVE_REJECTED");
+    expect(await hook("Bash", { command: "git push origin main" })).toBe("ask");
+    const decision = await hosts[0]!.options!.canUseTool!("Bash", { command: "bash -c 'git push origin :main'" },
+      { signal: new AbortController().signal, toolUseID: "t", requestId: "r" });
+    expect(decision).toMatchObject({ behavior: "deny", message: expect.stringContaining("Небезпечна дія з Git") });
+  });
   it("rejects tool calls that do not belong to a live turn", async () => {
     const { open, hook } = setup();
     await open();

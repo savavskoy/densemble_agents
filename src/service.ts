@@ -3,6 +3,7 @@ import type { LoadedConfig } from "./config/index.js";
 import { defaultQuietHours, moduleEntries } from "./config/index.js";
 import { createApplication, type Application } from "./application/index.js";
 import { createClaudeRuntime, createCopilotRuntime, createEngineRouter, type ControlledRuntime } from "./agents/index.js";
+import { staticGitProtection } from "./agents/git-guard.js";
 import { bounded } from "./agents/contracts.js";
 import { createMediaPipeline } from "./media/index.js";
 import type { MediaPipeline } from "./media/index.js";
@@ -18,6 +19,7 @@ import { createModuleHost, type ModuleHost } from "./modules/host.js";
 import { createCoreOffer } from "./modules/offer.js";
 import { startModulesStateWriter } from "./modules/state.js";
 import { startModuleNotices } from "./modules/notices.js";
+import { createWorkspaceGate } from "./application/workspace-gate.js";
 
 /** How long processed message bodies and delivered replies stay in the state database. */
 const stateRetentionMs = 7 * 24 * 60 * 60_000;
@@ -76,19 +78,37 @@ export async function startService(config: LoadedConfig, options: { shutdownTime
     const speechGate = new SpeechGate();
     const entries = moduleEntries(config.config);
     for (const entry of entries) if (entry.movedSettings) diagnostics.record("MODULE_SETTING_MOVED", { module: entry.id });
-    // The chat bridge is late-bound: modules start before the application exists and lose it once stopping begins.
-    const host = createModuleHost({ entries, core: createCoreOffer(config, speechGate),
+    // Runs hold their workspace roots here; modules (e.g. Git sync) take one root exclusively.
+    const gate = createWorkspaceGate(diagnostics);
+    // Synced Git roots and secret files registered by modules, consumed by the engines' Git guard.
+    const gitProtection = staticGitProtection({ protectedDirs: [join(config.config.runtimeDataPath, "modules", "git-sync")] });
+    // The chat bridge, owner notice and run-chat wake are late-bound: modules start before the application exists
+    // and lose them once stopping begins.
+    const ready = () => closing || !chatReady ? undefined : application;
+    const core = createCoreOffer(config, speechGate, {
+      gate,
+      notifyOwner: () => {
+        const app = ready();
+        return app && config.config.coordinatorAgentId !== undefined ? (text, key) => app.notifyCoordinator(text, key) : undefined;
+      },
+      wakeRunChat: () => {
+        const app = ready();
+        return app ? (caller, scope, root, note, key) => app.wakeRunChat(caller, scope, root, note, key) : undefined;
+      },
+      protectPaths: (paths) => gitProtection.set({ gitRoots: [...paths.gitRoots], secretFiles: [...paths.secretFiles] }),
+    });
+    const host = createModuleHost({ entries, core,
       runtimeDataPath: config.config.runtimeDataPath, diagnostics,
-      chat: () => closing || !chatReady ? undefined : application?.moduleChat });
+      chat: () => ready()?.moduleChat });
     modules = host;
     // Resolved before the engines so their tool sets can include the declared module abilities.
     await host.resolve();
     moduleState = startModulesStateWriter({ host, runtimeDataPath: config.config.runtimeDataPath, diagnostics });
-    const copilot = createCopilotRuntime({ config, diagnostics, modules: host });
+    const copilot = createCopilotRuntime({ config, diagnostics, modules: host, gitProtection });
     runtime = createEngineRouter({
       engines: {
         copilot,
-        ...(config.config.claudeCode ? { "claude-code": createClaudeRuntime({ config, diagnostics, modules: host }) } : {}),
+        ...(config.config.claudeCode ? { "claude-code": createClaudeRuntime({ config, diagnostics, modules: host, gitProtection }) } : {}),
       },
       sessionEngine: (scope, sessionId) => store?.sessions.get(scope, sessionId)?.engine,
       // Process journals are engine-neutral; the Copilot runtime recovers all of them once.
@@ -117,7 +137,7 @@ export async function startService(config: LoadedConfig, options: { shutdownTime
     await media.cleanup();
     await host.start();
     application = createApplication({ config, store, runtime, media, delivery: telegram.transport, diagnostics,
-      modules: host });
+      modules: host, gate });
     await application.start(recovery);
     chatReady = true;
     const app = application;

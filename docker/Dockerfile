@@ -51,9 +51,10 @@ RUN npm prune --omit=dev --no-audit --no-fund
 
 # --- runtime
 FROM ${NODE_IMAGE} AS runtime
-# ffmpeg/whisper for voice; tini as PID 1 reaps orphaned engine children; the rest is the agents' shell toolbox.
+# ffmpeg/whisper for voice; tini as PID 1 reaps orphaned engine children; git + openssh-client for workspace Git
+# sync; the rest is the agents' shell toolbox.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg libgomp1 tini ca-certificates git curl jq ripgrep python3 less \
+ && apt-get install -y --no-install-recommends ffmpeg libgomp1 tini ca-certificates git openssh-client curl jq ripgrep python3 less \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --gid 10001 densemble \
  && useradd --uid 10001 --gid 10001 --home-dir /state/home --no-create-home --shell /bin/bash densemble

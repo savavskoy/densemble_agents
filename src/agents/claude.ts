@@ -24,6 +24,7 @@ import { detachedAction, proactivityRequestSchema } from "./copilot.js";
 import { ProcessSupervisor } from "./supervisor.js";
 import type { ProcessFailure } from "./supervisor.js";
 import { linkedWorkspacesInstruction, workspaceViolation } from "./workspace-guard.js";
+import { gitGuard, type GitProtection } from "./git-guard.js";
 import { claudeModuleTool, claudeModuleToolName, type ModuleToolGuard } from "./module-tools.js";
 import type { ModuleHost } from "../modules/host.js";
 import { buildSessionModules } from "../modules/instructions.js";
@@ -80,6 +81,8 @@ export interface ClaudeRuntimeOptions {
   catalogTtlMs?: number;
   /** Resolved module host: allowed module abilities join the `densemble` MCP server per session. */
   modules?: ModuleHost;
+  /** Synced Git roots and key paths; without it only the always-refused Git actions are checked. */
+  gitProtection?: GitProtection;
 }
 type Waiting = { identity: RunIdentity; payload: RequestPayload; resolve: (answer: RequestAnswer | null) => void };
 type Turn = {
@@ -431,6 +434,9 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions): ControlledRu
       if (claudeDetached(input.tool_name, input.tool_input)) {
         return deny("TOOL_DETACHED_ACTION_REJECTED", "Запуск відокремленого процесу заборонено: /stop має зупиняти всю роботу.");
       }
+      // History-destroying Git and writes in a synced workspace are refused for every user, the owner included.
+      const git = gitGuard(input.tool_name, input.tool_input, { cwd: [session.workspace, input.cwd], protection: options.gitProtection });
+      if (git) return deny(git.code, git.reason);
       const name = input.tool_name === "Task" ? "Agent" : input.tool_name;
       const known = tools.includes(name) || name === exportTool || name === proactivityTool || moduleTools.has(name) ||
         (mcpAccess && allowedMcp.has(name));
@@ -458,6 +464,11 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions): ControlledRu
       // Claude Code reports a path outside the working directory as `blockedPath`; non-owners never get it approved.
       if (!turn || !live(slot, turn) || JSON.stringify(input).length > 12_000 || claudeDetached(name, input) ||
           (!owner && (context.blockedPath !== undefined || workspaceViolation(input, forbiddenRoots)))) return refuse;
+      const git = gitGuard(name, input, { cwd: session.workspace, protection: options.gitProtection });
+      if (git) {
+        diagnostics.record(git.code);
+        return { behavior: "deny", message: git.reason };
+      }
       if (config.config.permissionMode === "manual") {
         const answer = await request(slot, { kind: "permission", action: permissionNames[name] ?? (moduleTools.has(name) ? "Викликати інструмент модуля" : "Зовнішня дія"),
           parameters: sanitizeParameters({ tool: name, ...input }, secrets) });

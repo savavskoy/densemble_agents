@@ -80,9 +80,9 @@ explicitly if launched from elsewhere.
   overlap with it, the code, runtime, config or secrets paths is rejected.
   Members of a co-located shared workspace can read and modify agent
   instructions.
-- Git integration is intentionally outside this feature: Densemble does not
-  initialize Git, configure remotes or credentials, create commits, push, or
-  synchronize workspace contents.
+- Git: Densemble initializes, commits or pushes nothing in a workspace unless the
+  optional `git-sync` module is configured for it (see [Git sync](#git-sync)). The
+  agent Git guard (same section) applies to every workspace.
 - Optional `permissionMode` defaults to `"autopilot"` for all agents; `"manual"`
   explicitly enables per-action confirmation. Autopilot grants ordinary tool requests once without a Telegram
   approval prompt, including exports. Both modes require a matching live native
@@ -535,6 +535,93 @@ runtimeDataPath/modules/reels/work/           overlay PNGs, removed at start and
 - Diagnostics: `REELS_VIDEO_PREPARED`, `REELS_PREPARE_FAILED` (`code`), `REELS_CUT_DONE`
   (`count`), `REELS_CUT_FAILED` (`code`), `REELS_JOBS_WRITE_FAILED`. Doctor: `reels-folder`,
   `reels-yt-dlp`.
+
+## Git sync
+
+The `git-sync` module (spec 008; settings `modules["git-sync"].settings.workspaces.<workspaceId>`,
+data `runtimeDataPath/modules/git-sync/`; owner docs
+[`src/modules/git-sync/README.md`](../src/modules/git-sync/README.md), agent reference
+[`INSTRUCTIONS.md`](../src/modules/git-sync/INSTRUCTIONS.md)) keeps a workspace and one branch of an
+SSH repository in step, both ways.
+
+- Settings per workspace: `repository` (SSH URL), `branch` (default `main`), `keyPath` (0600 regular
+  file outside every workspace and managed path), `intervalMinutes` (1–1440, default 5), `holdBack`
+  (≤ 50 globs). Module-level: `failureNoticeMinutes` (5–1440, default 30), `knownHostsPath` (default:
+  built-in GitHub host keys, rechecked and rewritten before every cycle; an override must lie outside
+  every workspace — else module `unavailable/GIT_SYNC_KNOWN_HOSTS_INSIDE_WORKSPACE` — and is
+  registered as a secret file). A bad workspace entry fails only that workspace.
+- Git runs as the system `git` (≥ 2.34; absolute path resolved at start, `/usr/bin` first, then
+  `PATH`) with an isolated environment: no system/global config, no hooks, fsmonitor, credential
+  helpers or agent-provided SSH options; the key only through `GIT_SSH_COMMAND` (absolute `ssh`) with
+  `StrictHostKeyChecking=yes`; network calls name the configured URL. `.git/config` must hold only
+  allowlisted keys (what `git clone` writes, plus `user.*`, `pull.rebase|ff`, `branch.*.rebase`,
+  `extensions.objectformat`), else paused (`GIT_SYNC_REPOSITORY_CONFIG_UNSAFE`); this and `.git`
+  being a real folder are rechecked before every stage, rebase and network step. Push is exactly
+  `HEAD:refs/heads/<branch>`; any forcing, deleting or mirroring argument throws
+  `GIT_SYNC_FORBIDDEN_ARGS` (never force, never rewrite). The stop signal ends network calls only;
+  local Git work and its cleanup always complete (bounded by timeouts).
+- Concurrency (`src/application/workspace-gate.ts`): a run holds its session workspace and linked
+  workspaces shared from just before `open()` until `finishContext`; a sync holds one root exclusively,
+  with writer preference. `CoreOffer.gate` exposes `exclusive`, `activeRuns`, `onRunEnded` (`EndedRun`:
+  run, scope, agent, requester, proactive, roots, `startedAt` — when the run asked for its roots —
+  and `endedAt`). Each workspace's first cycle queues its exclusive hold synchronously during module
+  start, before any run can enter. The hold is never released while Densemble's own rebase is in
+  progress or its hold-back stash is unpopped (failing that: `GIT_SYNC_REBASE_STUCK`, hold kept).
+- Cycle: commit pending changes (one commit per finished run; concurrent runs share one; author
+  `<agent> <<agentId>@agents.densemble.invalid>`, `Requested-by:`/`Densemble-Run:` trailers;
+  secret-looking or `holdBack` files never staged; the staged blobs are scanned again right before
+  the commit) → fetch → rewrite check → rebase → outgoing-blob scan (`GIT_SYNC_SECRET_IN_HISTORY`,
+  paused, files named in the notice) → push. Secret scanning covers whole files, text and binary;
+  files over 20 MB are held back. Triggers: start, interval, 10 s after the last run holding the
+  root ends, `git-sync_resume`. Leftovers are settled at each cycle's start under the hold: a rebase
+  is aborted only when it matches the marker (`onto`, `orig-head`) saved in `state.json` before
+  Densemble started it; any other rebase or merge is never continued or aborted
+  (`GIT_SYNC_REPOSITORY_STATE_UNEXPECTED`, paused); the hold-back stash is popped (a conflicting pop
+  keeps it: `GIT_SYNC_STASH_CONFLICT`, retried every cycle). A stop keeps whatever the cycle already
+  did (commits, copies, remote head); only its state reverts.
+- Conflicts: the repository's side stays; the agent's version (index stage 3, so renames and
+  file/folder swaps keep it too) becomes `<stem>.conflict-<agent>-<UTC stamp><ext>` beside the file
+  and is pushed (a copy of a held-back file stays held, sticky, while it exists); a backup ref
+  `refs/densemble/backup/*` marks the pre-rebase head. An untracked (ignored) local file an incoming
+  file would replace is moved aside as a `densemble` copy first. `CoreOffer.wakeRunChat` asks the
+  agent, in the chat of the run that made the change, to merge and delete the copy (only when that
+  chat's current workspace is the root or links it, and only for roots the calling module registered
+  through `protectPaths`). Paths in the note are quoted; names with control/bidi characters go to the
+  owner instead. One pending wake per chat; an attempt counts only for a run of that chat started
+  after the wake. Merged = the copy left `HEAD`. Refused wake, two attempts or 30 min → the copy
+  stays and the owner gets one notice.
+- Pause only for `GIT_SYNC_HISTORY_REWRITTEN` (resume with `git-sync_resume`: local work is replayed
+  onto the new history), `GIT_SYNC_CONFIG_MISMATCH` and `GIT_SYNC_REPOSITORY_CONFIG_UNSAFE` (config +
+  restart), `GIT_SYNC_REPOSITORY_STATE_UNEXPECTED` and `GIT_SYNC_SECRET_IN_HISTORY` (fixed by hand in
+  the folder; rechecked every cycle). Agents keep working; commits stay local while paused.
+- Files: `state.json` (per-workspace state, last success, pending runs, conflicts, held-back files,
+  rebase marker; 0600, atomic), `notices.json` (ledger), `known_hosts`.
+- Notices via `CoreOffer.notifyOwner` (coordinator chat; `canNotifyOwner` false → doctor
+  `GIT_SYNC_NOTICES_UNAVAILABLE`): settings/key/folder/rewrite, stash conflict, secret in outgoing
+  history, unexpected repository state at once (those and rewrite/mismatch urgent),
+  network/auth/race/read-only after `failureNoticeMinutes` (`UNREACHABLE`, `TIMEOUT`, `PUSH_RACE` are
+  one failure for `since` and the ledger), one recovery, unmerged copies and held-back files once each.
+- Abilities (owner only): `git-sync_status { workspace? }` (read-only), `git-sync_resume { workspace }`.
+  `/status` line per workspace; doctor `git-sync-git`, `git-sync-notices`, `git-sync-key:<id>`,
+  `git-sync:<id>`, plus the warning `GIT_SYNC_TOOL_PATH_WRITABLE` (`git-sync-git-path`,
+  `git-sync-ssh-path`) and `git-sync-known-hosts` when `knownHostsPath` lies in a workspace.
+
+### Agent Git guard
+
+`src/agents/git-guard.ts`, called beside the detached-process check in both engines' pre-tool hooks and
+permission callbacks, for every user including the owner:
+
+- Always `TOOL_GIT_DESTRUCTIVE_REJECTED`: force pushes (`-f`, `--force*`, `--mirror`, `--delete`, `-d`,
+  `--prune`, `+`/`:` refspecs), history rewriting (`filter-branch`, `filter-repo`, `replace`,
+  `reflog expire|delete`, `update-ref -d|--stdin`, `gc --prune`, `prune`), Git aliases and forcing
+  push/mirror config (also via `-c` and `GIT_CONFIG_*`), direct writes to Git config files, destructive
+  `gh` repository commands and `gh api` writes. Unparseable shell that mentions `git`/`gh` is refused.
+- In a synced root (`CoreOffer.protectPaths`) `TOOL_GIT_SYNCED_WORKSPACE_REJECTED`: every Git command
+  except read-only ones (`status`, `log`, `diff`, `show`, `blame`, `grep`, `ls-files`, `shortlog`,
+  `rev-parse`, `describe`, `cat-file -p|-t|-s`), any path in `.git`, the repository keys and the module
+  data folder.
+- Lexical, not a sandbox: scripts the agent writes and runs are not inspected. The hard boundary is the
+  repository's own branch protection (block force pushes and deletions), which the module README requires.
 
 ## Platforms
 

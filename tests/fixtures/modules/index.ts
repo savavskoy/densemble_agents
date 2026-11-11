@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { CoreOffer, ModuleDefinition, ModuleEntry } from "../../../src/modules/contract.js";
 import type { ModuleLoader } from "../../../src/modules/loader.js";
 import { SpeechGate } from "../../../src/media/speech-gate.js";
+import { createWorkspaceGate } from "../../../src/application/workspace-gate.js";
 
 /** A minimal valid module: any settings, no abilities, a no-op instance. */
 export function fakeModule<S = unknown, P = unknown>(id: string, overrides: Partial<ModuleDefinition<S, P>> = {}): ModuleDefinition<S, P> {
@@ -38,6 +39,12 @@ export function fakeCore(overrides: Partial<CoreOffer> = {}): CoreOffer {
     managedRoots: [],
     resolveFromConfig: (path) => path,
     quietHours: { start: "22:00", end: "08:00", timezone: "UTC" },
+    workspaces: [],
+    gate: createWorkspaceGate({ record: () => undefined }),
+    notifyOwner: () => false,
+    canNotifyOwner: false,
+    wakeRunChat: async () => false,
+    protectPaths: () => undefined,
     ...overrides,
   };
 }

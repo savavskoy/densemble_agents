@@ -1,6 +1,7 @@
 import { isAbsolute, resolve } from "node:path";
 import {
-  authorizedWorkspace, authorizeScope, botEngine, defaultProactivityGuardrails, defaultQuietHours, discoverAllAgents, scopeOwnerId, workspacesFor,
+  authorizedWorkspace, authorizeScope, botEngine, defaultProactivityGuardrails, defaultQuietHours, discoverAllAgents, linkedWorkspaces, ownerLabel,
+  scopeOwnerId, workspacesFor,
 } from "../config/index.js";
 import type { LoadedConfig } from "../config/index.js";
 import type {
@@ -26,6 +27,7 @@ import type { ProactivityGuardrails } from "./proactive-tool.js";
 import { createHash } from "node:crypto";
 import type { ModuleChatBridge, ModuleChatCaller, ModuleStateReport } from "../modules/contract.js";
 import { formatModulesSection } from "../modules/state.js";
+import type { RunActivity, WorkspaceGate } from "./workspace-gate.js";
 
 export interface ApplicationMedia extends MediaPreparation {
   releaseRun(identity: RunIdentity): void;
@@ -48,6 +50,8 @@ export interface ApplicationOptions {
   refreshAgents?: boolean;
   /** Module rows for the owner's `/status` «Модулі» section. */
   modules?: { report(): ModuleStateReport[] };
+  /** Runs hold their workspace roots here from right before `open()` until their jobs settle (spec 008). */
+  gate?: WorkspaceGate;
 }
 export interface Application extends IngressHandler {
   start(recovery?: Recovery): Promise<void>;
@@ -61,6 +65,11 @@ export interface Application extends IngressHandler {
   notifyCoordinator(text: string, dedupKey: string): boolean;
   /** Core side of `ModuleContext.chat` (spec 006); refuses once the application stops. */
   moduleChat: ModuleChatBridge;
+  /**
+   * Wakes the agent of any configured binding with `[Densemble module <id>] <note>` (same mechanics as
+   * `moduleChat.wake`), only when its current session workspace is `root` or links it (spec 008).
+   */
+  wakeRunChat(caller: { id: string }, scope: Scope, root: string, note: string, dedupKey: string): Promise<boolean>;
   shutdown(): Promise<void>;
   /** Wait for admitted work; useful for shutdown/tests, never the polling loop. */
   drain(): Promise<void>;
@@ -79,6 +88,8 @@ type Context = {
   run: Run; controller: AbortController; jobs: Set<Promise<unknown>>; exports: Attachment[]; queuedNotice?: boolean;
   stopping?: Promise<void>; preparingSteer: boolean; failureCode?: string; requestIds: Set<string>; stopForced?: boolean;
   proactive?: ProactiveBatchEntry[];
+  /** Set once the run holds its roots in the workspace gate; `finishContext` releases them. */
+  entered?: boolean;
 };
 type Barrier = { controller: AbortController; promise: Promise<void>; runtimeSessionId: string };
 interface ProactiveBatchEntry {
@@ -304,6 +315,10 @@ export function createApplication(options: ApplicationOptions): Application {
       const prepared = await media.prepare(input, run, controller.signal);
       if (!live(run)) return;
       notices(session, prepared.notices, run);
+      if (options.gate) {
+        await options.gate.enterRun(runActivity(context, session), controller.signal);
+        context.entered = true;
+      }
       await open(session, controller.signal);
       if (!live(run)) return;
       if (prepared.images.length) {
@@ -320,6 +335,14 @@ export function createApplication(options: ApplicationOptions): Application {
         launch(failRun(context, code));
       }
     }
+  }
+  function runActivity(context: Context, session: Session): RunActivity {
+    const { scope } = context.run;
+    const requester = scope.ownerId === config.config.ownerId ? ownerLabel(config.config)
+      : config.config.users?.find((user) => user.telegramUserId === scope.ownerId)?.displayName ?? "a user";
+    return { runId: context.run.runId, scope, agentId: session.agentId, agentName: session.agentId, requester,
+      proactive: Boolean(context.proactive), roots: [session.workspace,
+        ...linkedWorkspaces(config.config, session.workspace).map((workspace) => workspace.path)], startedAt: Date.now() };
   }
   async function steer(context: Context): Promise<void> {
     if (context.preparingSteer || !live(context.run)) return;
@@ -385,6 +408,7 @@ export function createApplication(options: ApplicationOptions): Application {
     if (delivery.invalidatePreview) launch(delivery.invalidatePreview(context.run));
     launch(Promise.allSettled([...context.jobs]).then(() => {
       media.releaseRun(context.run);
+      if (context.entered) options.gate?.exitRun(context.run.runId);
       contexts.delete(context.run.runId);
       pump(context.run.scope);
     }));
@@ -847,7 +871,21 @@ export function createApplication(options: ApplicationOptions): Application {
     }
     return session;
   }
-  function moduleKey(caller: ModuleChatCaller, dedupKey: string): string | null {
+  /** The existing current session of any configured binding working in `root` or linking it; null on any refusal. */
+  function runChatSession(caller: { id: string }, scope: Scope, root: string): Session | null {
+    if (stopped || closing || !started) return null;
+    const binding = config.config.bindings.find((entry) => entry.botId === scope.botId && entry.chatId === scope.chatId &&
+      entry.topicId === scope.topicId);
+    const session = binding && scopeOwnerId(config.config, binding) === scope.ownerId
+      ? store.sessions.current(scope) : null;
+    if (!session || !workspaceAuthorized(session.scope, session.workspace) || (session.workspace !== root &&
+        !linkedWorkspaces(config.config, session.workspace).some((workspace) => workspace.path === root))) {
+      diagnostics.record("MODULE_CHAT_REFUSED", { module: caller.id });
+      return null;
+    }
+    return session;
+  }
+  function moduleKey(caller: { id: string }, dedupKey: string): string | null {
     return dedupKey.trim() ? `module:${caller.id}:${dedupKey}` : null;
   }
   function queued(scope: Scope, key: string): boolean {
@@ -883,6 +921,23 @@ export function createApplication(options: ApplicationOptions): Application {
       if (!waiting.length) deferredWakes.delete(key);
     }
   }
+  /** A module note as the scope's own turn, deferred while the chat is busy; a repeated key is a no-op. */
+  function wake(caller: { id: string }, scope: Scope, note: string, key: string): true {
+    const updateId = wakeId(`${scopeKey(scope)}:${key}`);
+    const value = `[Densemble module ${caller.id}] ${note}`;
+    const waiting = deferredWakes.get(scopeKey(scope)) ?? [];
+    if (waiting.some((entry) => entry.updateId === updateId)) return true;
+    if (!waiting.length && admitWake(scope, value, updateId)) return true;
+    waiting.push({ scope, text: value, updateId });
+    deferredWakes.set(scopeKey(scope), waiting);
+    return true;
+  }
+  async function wakeRunChat(caller: { id: string }, scope: Scope, root: string, note: string, dedupKey: string): Promise<boolean> {
+    const key = moduleKey(caller, dedupKey);
+    if (!key || !note.trim()) return false;
+    if (!runChatSession(caller, scope, root)) return false;
+    return wake(caller, scope, note, key);
+  }
   const moduleChat: ModuleChatBridge = {
     send(caller, scope, value, dedupKey) {
       const key = moduleKey(caller, dedupKey);
@@ -913,14 +968,7 @@ export function createApplication(options: ApplicationOptions): Application {
       const key = moduleKey(caller, dedupKey);
       if (!key || !note.trim()) return false;
       if (!moduleSession(caller, scope)) return false;
-      const updateId = wakeId(`${scopeKey(scope)}:${key}`);
-      const value = `[Densemble module ${caller.id}] ${note}`;
-      const waiting = deferredWakes.get(scopeKey(scope)) ?? [];
-      if (waiting.some((entry) => entry.updateId === updateId)) return true;
-      if (!waiting.length && admitWake(scope, value, updateId)) return true;
-      waiting.push({ scope, text: value, updateId });
-      deferredWakes.set(scopeKey(scope), waiting);
-      return true;
+      return wake(caller, scope, note, key);
     },
   };
   async function finishDeletion(intent: DeletionIntent): Promise<void> {
@@ -1176,6 +1224,7 @@ export function createApplication(options: ApplicationOptions): Application {
     triggerProactive,
     notifyCoordinator,
     moduleChat,
+    wakeRunChat,
     shutdown() {
       if (shutdownPromise) return shutdownPromise;
       closing = true;

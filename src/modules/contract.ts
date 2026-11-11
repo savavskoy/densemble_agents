@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { WorkspaceGate } from "../application/workspace-gate.js";
 import type { Json, Scope } from "../domain.js";
 import type { SpeechGate } from "../media/speech-gate.js";
 import type { PlatformOs } from "../platform/index.js";
@@ -42,6 +43,23 @@ export interface CoreOffer {
   quietHours: QuietHoursConfig;
   /** The owner's configured name (`ownerName`); undefined when not set. */
   ownerName?: string | undefined;
+  /** Configured workspaces (`workspaces[]`), `path` canonical. */
+  workspaces: readonly { id: string; name: string; path: string; ownerUserId: number }[];
+  /** Agent runs hold their workspace roots shared; a module may take one root exclusively. */
+  gate: Pick<WorkspaceGate, "exclusive" | "activeRuns" | "onRunEnded">;
+  /** Fixed text to the owner's coordinator chat; false when no coordinator or not ready yet. */
+  notifyOwner(text: string, dedupKey: string): boolean;
+  /** Whether `notifyOwner` has a destination at all (a coordinator is configured). */
+  canNotifyOwner: boolean;
+  /**
+   * Wakes the agent of `scope` with `[Densemble module <id>] <note>` as its own turn (same mechanics as
+   * `ModuleChat.wake`), for a chat that is not necessarily the owner's. Allowed only when `scope` is a
+   * configured binding whose current session workspace is `root` or links it; otherwise false. A repeated
+   * `dedupKey` is a no-op.
+   */
+  wakeRunChat(scope: Scope, root: string, note: string, dedupKey: string): Promise<boolean>;
+  /** Registers synced Git roots and secret files for the agent Git guard. */
+  protectPaths(paths: { gitRoots: readonly string[]; secretFiles: readonly string[] }): void;
 }
 
 export interface ModuleReason { cause: string; fix: string; urgent?: boolean }
@@ -147,8 +165,8 @@ export interface ModuleDefinition<S = unknown, P = unknown> {
   reasons: Readonly<Record<string, ModuleReason>>;
   /** Checks needing core context (paths); may throw an error with a fixed `code`. */
   prepare?(settings: S, core: CoreOffer): PrepareResult<S> | Promise<PrepareResult<S>>;
-  /** Only called when the module is enabled and its dependencies are fine. */
-  doctor?(settings: S, core: CoreOffer): Promise<ModuleCheck[]>;
+  /** Only called when the module is enabled and its dependencies are fine; `dataPath` as in `ModuleContext`. */
+  doctor?(settings: S, core: CoreOffer, dataPath: string): Promise<ModuleCheck[]>;
   start(context: ModuleContext<S>): Promise<ModuleInstance<P>>;
 }
 

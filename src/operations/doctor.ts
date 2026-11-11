@@ -6,7 +6,7 @@ import { pinnedRuntimePath, serviceClientOptions } from "../agents/copilot.js";
 import { checkAudioReadiness } from "../media/index.js";
 import { bounded } from "../agents/contracts.js";
 import { audioSettings } from "./audio-settings.js";
-import { basename } from "node:path";
+import { basename, join } from "node:path";
 import type { ClaudeHostFactory } from "../agents/claude.js";
 import { botEngine, moduleEntries } from "../config/index.js";
 import { SpeechGate } from "../media/speech-gate.js";
@@ -63,7 +63,8 @@ export async function moduleChecks(config: LoadedConfig, loader?: ModuleLoader):
         if (!prepared.ok) throw new Error("MODULE_SETTINGS_INVALID");
         settings = prepared.settings;
       }
-      for (const check of await moduleDoctor.call(definition, settings, core)) {
+      const dataPath = join(config.config.runtimeDataPath, "modules", entry.id);
+      for (const check of await moduleDoctor.call(definition, settings, core, dataPath)) {
         checks.push({ component: check.component, ready: check.ready, code: check.code,
           ...(check.count === undefined ? {} : { count: check.count }) });
         if (check.detail !== undefined) details[check.component] = check.detail;

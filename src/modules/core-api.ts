@@ -6,6 +6,7 @@ export { SpeechGate, type PausableProcess } from "../media/speech-gate.js";
 export { runManagedProcess, type ProcessControl, type ProcessOptions, type ProcessResult, type ProcessRunner } from "../media/process.js";
 export { checkVadModel, checkWhisperModel, vocabularyPrompt, whisperArgs, whisperDtwPreset, type VadSettings, type WhisperModelCode } from "../media/whisper.js";
 export { MediaError } from "../media/errors.js";
+export { isQuietHours } from "../scheduling/quiet-hours.js";
 /** Reads at most `max` bytes of a file. */
 export { readBounded } from "../media/paths.js";
 /** Synchronous path rules used by config: throw an error with a fixed `code` (see `errorCode`). */
@@ -18,3 +19,4 @@ export {
   type ModuleDefinition, type ModuleInstance, type ModuleReason, type PrepareResult,
 } from "./contract.js";
 export type { ModuleChat } from "./contract.js";
+export type { EndedRun, RunActivity, WorkspaceGate } from "../application/workspace-gate.js";

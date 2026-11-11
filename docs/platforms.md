@@ -61,6 +61,11 @@ cp -R examples/simple-workspace ~/densemble-home/workspaces/family
   [`examples/simple-workspace`](../examples/simple-workspace/README.md)). The workspaces folder may
   live elsewhere, e.g. in Documents. Voice: see [native setup → voice](native-setup.md#local-voice-and-media).
 
+- Workspace Git sync (`git-sync` module): keep each repository key in the state folder, e.g.
+  `instance/state/keys/kb-tech` (`chmod 600`), and use `/state/keys/kb-tech` as `keyPath`. The
+  workspaces mount is writable, as sync needs; setup in
+  [`src/modules/git-sync/README.md`](../src/modules/git-sync/README.md).
+
 ### 2. Point Docker at it
 
 Create `docker/.env` (ignored by git):
