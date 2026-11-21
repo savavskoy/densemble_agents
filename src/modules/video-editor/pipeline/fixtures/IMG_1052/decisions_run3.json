@@ -1,0 +1,65 @@
+{
+  "decisions": [
+    {
+      "id": "a1",
+      "text_hash": "aac16c5c36e51bebef99b2667c28bf682955c26c",
+      "action": "accept"
+    },
+    {
+      "id": "a2",
+      "text_hash": "110d78990c08dc45f41ac24da7622ba95191f58a",
+      "action": "accept"
+    },
+    {
+      "id": "a3",
+      "text_hash": "d355915a18dfeade05335218a5892b99d6a98a38",
+      "action": "reject"
+    },
+    {
+      "id": "a4",
+      "text_hash": "eb037c8bd9613725f3371e89459d4f13f6079487",
+      "action": "accept",
+      "from_id": 28,
+      "to_id": 29
+    },
+    {
+      "id": "a5",
+      "text_hash": "1ade5cb4a26dd252055609fb5bffcd77d634109f",
+      "action": "accept"
+    },
+    {
+      "id": "a6",
+      "text_hash": "cf0d4ac1f9a0737aa948e14aa1e4a4a5f2c9e50a",
+      "action": "accept"
+    },
+    {
+      "id": "a7",
+      "text_hash": "6747ecbcc4101b2857127b767e7b1fbc96bc3c14",
+      "action": "accept"
+    },
+    {
+      "id": "a8",
+      "text_hash": "f64bee9bf7619131028c0e309026e23857232971",
+      "action": "accept"
+    },
+    {
+      "id": "a9",
+      "text_hash": "c3318ca6f0aa502bbe72df3d6d41099961ce0330",
+      "action": "accept",
+      "from_id": 85,
+      "to_id": 87
+    },
+    {
+      "id": "a10",
+      "text_hash": "ddc4f249305b2bea9c456ea35fda1c2465141986",
+      "action": "accept",
+      "from_id": 85,
+      "to_id": 88
+    },
+    {
+      "id": "a11",
+      "text_hash": "9cbc07e301c639d069cb61b96a9513958a4e8409",
+      "action": "accept"
+    }
+  ]
+}

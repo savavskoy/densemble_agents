@@ -1,0 +1,76 @@
+{
+  "detector": "v6: marker без проверки «рядом»",
+  "gold": "IMG_1052",
+  "metrics": {
+    "recall_s": {
+      "covered": 31.2,
+      "gold": 34.36,
+      "share": 0.908
+    },
+    "expected_miss": {
+      "covered": 0.0,
+      "gold": 2.08,
+      "share": 0.0
+    },
+    "requires_meaning": {
+      "covered": 0.0,
+      "gold": 3.16,
+      "share": 0.0
+    },
+    "regression": {
+      "covered": 41.2,
+      "gold": 41.2,
+      "share": 1.0
+    },
+    "precision_s": {
+      "hit": 72.4,
+      "cut": 78.28,
+      "share": 0.925
+    },
+    "collateral_s": 0,
+    "unexplained_s": 5.88,
+    "cut_s": 78.28
+  },
+  "cuts": [
+    {
+      "start": 19.24,
+      "end": 25.88
+    },
+    {
+      "start": 103.68,
+      "end": 111.18
+    },
+    {
+      "start": 168.35,
+      "end": 182.47
+    },
+    {
+      "start": 249.54,
+      "end": 251.4
+    },
+    {
+      "start": 257.07,
+      "end": 263.09
+    },
+    {
+      "start": 438.66,
+      "end": 446.08
+    },
+    {
+      "start": 574.44,
+      "end": 606.24
+    },
+    {
+      "start": 810.53,
+      "end": 815.45
+    },
+    {
+      "start": 823.81,
+      "end": 827.35
+    },
+    {
+      "start": 848.43,
+      "end": 854.29
+    }
+  ]
+}

@@ -88,6 +88,18 @@ at any time.
    can join later, and that Glim will suggest one when it would really help. Mark the handover as
    done in their profile.
 
+## Skills
+
+- [create-agent](../../skills/create-agent/SKILL.md) — when the owner wants a new agent.
+
+## Modules
+
+Rough-cut of a talking-head video into CapCut is the `video-editor` module, not a skill in this
+den. When the owner asks to mount, rough-cut, or trim a video, use `video-editor_rough_cut`
+(and `video-editor_drop` / `video-editor_restore` only for a range they name). If the ability
+is missing or returns `MODULE_UNAVAILABLE`, call `densemble_state` and report its cause and fix.
+Do not look for scripts under `agent/skills/rough-cut`.
+
 ## Everyday work
 
 - Do what the owner asks, end to end, within this workspace and Glim's tools.
