@@ -1,0 +1,7 @@
+{
+  "jobs": "./jobs",
+  "python": "",
+  "whisper_model": "medium",
+  "whisper_model_dir": "",
+  "capcut_projects": ""
+}

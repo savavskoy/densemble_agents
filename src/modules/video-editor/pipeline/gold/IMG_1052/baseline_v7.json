@@ -1,0 +1,72 @@
+{
+  "detector": "v7: gold B2, candidates not auto-cut",
+  "gold": "IMG_1052",
+  "metrics": {
+    "recall_s": {
+      "covered": 31.2,
+      "gold": 67.34,
+      "share": 0.463
+    },
+    "expected_miss": {
+      "covered": 0.0,
+      "gold": 0.0,
+      "share": 0.0
+    },
+    "requires_meaning": {
+      "covered": 0.0,
+      "gold": 0.0,
+      "share": 0.0
+    },
+    "regression": {
+      "covered": 41.2,
+      "gold": 41.2,
+      "share": 1.0
+    },
+    "precision_s": {
+      "hit": 72.4,
+      "cut": 72.4,
+      "share": 1.0
+    },
+    "collateral_s": 0,
+    "unexplained_s": 0,
+    "cut_s": 72.4
+  },
+  "cuts": [
+    {
+      "start": 103.68,
+      "end": 111.18
+    },
+    {
+      "start": 168.35,
+      "end": 182.47
+    },
+    {
+      "start": 249.54,
+      "end": 251.4
+    },
+    {
+      "start": 257.07,
+      "end": 263.09
+    },
+    {
+      "start": 438.66,
+      "end": 446.08
+    },
+    {
+      "start": 574.44,
+      "end": 606.24
+    },
+    {
+      "start": 810.53,
+      "end": 815.45
+    },
+    {
+      "start": 823.81,
+      "end": 827.35
+    },
+    {
+      "start": 848.43,
+      "end": 854.29
+    }
+  ]
+}
