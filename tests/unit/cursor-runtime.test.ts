@@ -4,7 +4,8 @@ import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LoadedConfig } from "../../src/config/index.js";
 import type { RunIdentity, RuntimeEvent, Session } from "../../src/domain.js";
-import { createCursorRuntime, cursorAgentId, cursorSandboxPolicyActive, cursorStoredAgentCwd, type CursorAgentHandle, type CursorGateway, type CursorRunHandle, type CursorSessionSpec } from "../../src/agents/cursor.js";
+import { assertCursorGitProtection, createCursorRuntime, cursorAgentId, cursorSandboxPolicyActive, cursorStoredAgentCwd, type CursorAgentHandle, type CursorGateway, type CursorRunHandle, type CursorSessionSpec } from "../../src/agents/cursor.js";
+import { staticGitProtection } from "../../src/agents/git-guard.js";
 import { DeletionJournal } from "../../src/application/deletion.js";
 import type { ControlledRuntime } from "../../src/agents/contracts.js";
 import { scope, until } from "./session-runtime-fixtures.js";
@@ -156,6 +157,26 @@ describe("cursor runtime", () => {
     runtimes.push(blocked);
     await expect(blocked.open({ session: { ...session, id: randomUUID() }, onEvent: () => undefined, emptyHistory: true }))
       .rejects.toThrow("CURSOR_SANDBOX_POLICY_CONFLICT");
+  });
+
+  it("refuses a session in a synced Git root or module-private data, where the Git guard cannot run", async () => {
+    const f = setup();
+    const protection = staticGitProtection({ protectedDirs: [join(f.config.config.runtimeDataPath, "modules")] });
+    const open = () => {
+      const runtime = createCursorRuntime({ config: f.config, diagnostics: { record: vi.fn() }, gateway: f.gateway,
+        previewIntervalMs: 0, gitProtection: protection });
+      runtimes.push(runtime);
+      return runtime.open({ session: { ...f.session, id: randomUUID() }, onEvent: () => undefined, emptyHistory: true });
+    };
+    await expect(open()).resolves.toMatchObject({ providerSessionId: "agent-synthetic" });
+    protection.set({ gitRoots: [f.config.config.workspacePath] });
+    await expect(open()).rejects.toThrow("CURSOR_GIT_PROTECTION_UNSUPPORTED");
+    expect(() => assertCursorGitProtection(["/data/modules/social"], staticGitProtection({ protectedDirs: ["/data/modules"] })))
+      .toThrow("CURSOR_GIT_PROTECTION_UNSUPPORTED");
+    expect(() => assertCursorGitProtection(["/data"], staticGitProtection({ protectedDirs: ["/data/modules"] })))
+      .toThrow("CURSOR_GIT_PROTECTION_UNSUPPORTED");
+    expect(() => assertCursorGitProtection(["/work"], staticGitProtection({ gitRoots: ["/synced"] }))).not.toThrow();
+    expect(() => assertCursorGitProtection(["/synced"], undefined)).not.toThrow();
   });
 
   it("treats only insecure_none as an inactive personal sandbox policy", () => {

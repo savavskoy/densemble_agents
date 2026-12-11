@@ -182,7 +182,7 @@ export function createApplication(options: ApplicationOptions): Application {
     if (options.refreshAgents !== false) config.agents = agents;
     const agent = agents.find((entry) => entry.id === bot?.agentId && entry.userInvocable);
     if (!agent) throw new RuntimeError("AGENT_CONFIGURATION_INVALID");
-    const path = workspace && workspaceAuthorized(scope, workspace) ? workspace : defaultSessionWorkspace(config.config, scope);
+    const path = workspace && workspaceAuthorized(scope, workspace) ? workspace : defaultSessionWorkspace({ ...config.config, agents }, scope);
     // New sessions use the bot's current engine; existing sessions keep the engine they were created with.
     const engine = botEngine(config.config, scope.botId);
     const engineDefault = engine === "claude-code" ? config.config.claudeCode?.defaultModel

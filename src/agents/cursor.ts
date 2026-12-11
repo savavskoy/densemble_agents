@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join, relative } from "node:path";
 import type { InteractionUpdate, McpServerConfig, SDKCustomTool, SDKJsonValue } from "@cursor/sdk";
 import { z } from "zod";
+import { isWithin } from "../config/paths.js";
 import { authorizedWorkspace, DEFAULT_WORKSPACE_ID, linkedWorkspaces, ownerLabel, type AgentDefinition, type LoadedConfig } from "../config/index.js";
 import type { ModelInfo, RunIdentity, RuntimeCommand, RuntimeEvent, Scope, Session } from "../domain.js";
 import { scopeKey } from "../domain.js";
@@ -12,6 +13,7 @@ import { bounded, RuntimeError } from "./contracts.js";
 import { proactivityRequestSchema } from "./copilot.js";
 import { workspaceInstructions } from "./claude-env.js";
 import { linkedWorkspacesInstruction } from "./workspace-guard.js";
+import type { GitProtection } from "./git-guard.js";
 import { abilityParameters, invokeGuarded, type ModuleToolGuard } from "./module-tools.js";
 import type { ModuleHost } from "../modules/host.js";
 import { buildSessionModules } from "../modules/instructions.js";
@@ -129,6 +131,20 @@ export interface CursorRuntimeOptions {
   previewIntervalMs?: number;
   /** Guest sandbox check. Defaults to ~/.cursor/sandbox.json. */
   sandboxPolicyPath?: string;
+  /** Synced Git roots and module-private directories; read when a session opens. */
+  gitProtection?: GitProtection;
+}
+
+/**
+ * The SDK has no per-call approval, so the Git guard cannot run inside a Cursor session. A session whose workspace
+ * or linked folders overlap a synced Git root or a module-private directory is refused instead.
+ */
+export function assertCursorGitProtection(dirs: readonly string[], protection: GitProtection | undefined): void {
+  if (!protection) return;
+  const guarded = [...protection.gitRoots(), ...protection.protectedDirs?.() ?? []];
+  if (dirs.some((dir) => guarded.some((root) => isWithin(root, dir) || isWithin(dir, root)))) {
+    throw new RuntimeError("CURSOR_GIT_PROTECTION_UNSUPPORTED");
+  }
 }
 
 function userLabel(displayName: string | undefined): string {
@@ -445,6 +461,7 @@ export function createCursorRuntime(options: CursorRuntimeOptions): ControlledRu
           const available = await listed();
           if (!available.accepted.has(session.appliedModel)) throw new RuntimeError("MODEL_UNAVAILABLE");
           const built = await sessionSpec(slot, session);
+          assertCursorGitProtection([built.spec.cwd, ...built.spec.dirs], options.gitProtection);
           if (built.spec.sandbox) await assertCursorGuestSandbox(options.sandboxPolicyPath);
           supplied.signal?.throwIfAborted();
           if (slot.closing) throw new RuntimeError("SESSION_OPEN_CANCELLED");

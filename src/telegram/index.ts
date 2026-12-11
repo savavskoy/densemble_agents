@@ -167,7 +167,7 @@ export function createTelegramAdapter(options: TelegramAdapterOptions): Telegram
             const botConfig = config.config.bots.find((entry) => entry.id === bot.id)!;
             const agent = config.agents.find((entry) => entry.id === botConfig.agentId)!;
             const session = store.sessions.current(normalized.scope) ?? store.sessions.create(normalized.scope, {
-              agentId: agent.id, workspace: defaultSessionWorkspace(config.config, normalized.scope), model: agent.defaultModel,
+              agentId: agent.id, workspace: defaultSessionWorkspace({ ...config.config, agents: config.agents }, normalized.scope), model: agent.defaultModel,
             });
             // Enqueue before the receipt: a crash between the two operations safely repeats only this dedup key.
             store.outbox.enqueue({

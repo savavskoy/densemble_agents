@@ -56,7 +56,9 @@ explicitly if launched from elsewhere.
   paths are no longer forbidden by the lexical check, and Claude Code receives
   them as additional directories. Densemble cannot make a link read-only; mount
   the folder read-only (e.g. in Docker) when that matters.
-- Each private user chat gets its own conversation scope. A user with exactly
+- Each private user chat gets its own conversation scope. The owner starts in the
+  service workspace, unless the bot's agent is defined outside it and the bot offers
+  exactly one workspace: then the owner starts there. Another user with exactly
   one available workspace starts there. With multiple available workspaces,
   Densemble starts the conversation in an empty lobby that cannot be opened as
   a Copilot session; the user must select a workspace first. `/workspace` lists
@@ -124,6 +126,10 @@ explicitly if launched from elsewhere.
   callback, so `manual` does not prompt before shell or file edits. Owner
   `skillDirectories` are not mounted. Export, proactivity and module abilities are
   custom tools and still go through the application.
+  With no per-call hook the Git guard cannot run, so an open whose workspace or linked
+  folders overlap a synced Git root or `runtimeDataPath/modules` is
+  `CURSOR_GIT_PROTECTION_UNSUPPORTED`; elsewhere an owner run is not sandboxed and can
+  read the core secrets file.
 - `discoverAgents(sources)` parses launcher YAML, checks metadata/canonical files
   and local Markdown links, and returns **all** agents. `userInvocable` governs bot
   bindings only. `infer` is independent and absent unless explicitly declared.

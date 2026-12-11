@@ -121,7 +121,7 @@ export async function startService(config: LoadedConfig, options: { shutdownTime
       engines: {
         copilot,
         ...(config.config.claudeCode ? { "claude-code": createClaudeRuntime({ config, diagnostics, modules: host, gitProtection }) } : {}),
-        ...(config.config.cursor ? { cursor: createCursorRuntime({ config, diagnostics, modules: host }) } : {}),
+        ...(config.config.cursor ? { cursor: createCursorRuntime({ config, diagnostics, modules: host, gitProtection }) } : {}),
       },
       sessionEngine: (scope, sessionId) => store?.sessions.get(scope, sessionId)?.engine,
       // Process journals are engine-neutral; the Copilot runtime recovers all of them once.

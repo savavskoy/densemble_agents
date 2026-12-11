@@ -41,6 +41,7 @@ const failures: Record<string, string> = {
   CURSOR_SERVICE_ERROR: "Сервіс Cursor повернув помилку. Спробуйте ще раз; дії автоматично не повторюються.",
   CURSOR_ENGINE_UNAVAILABLE: "Cursor для сервісу не запускається. Виконайте `npm ci` і `make doctor`.",
   CURSOR_SANDBOX_POLICY_CONFLICT: "Гостьова сесія Cursor не запускається: у ~/.cursor/sandbox.json є особиста політика пісочниці, і SDK підставив би її замість межі workspace. Приберіть цей файл або поставте в ньому type insecure_none.",
+  CURSOR_GIT_PROTECTION_UNSUPPORTED: "Cursor не запускається в цьому workspace: Git тут веде Densemble або тут лежать приватні дані модулів, а Cursor не дає перевіряти кожну дію. Оберіть інший рушій для цього бота.",
   MCP_TOOL_ALLOWLIST_REQUIRED: "Cursor не може обмежити інструменти MCP списком із конфігурації, тому сесія не запускається. Приберіть MCP або запустіть цього бота на Copilot чи Claude Code.",
   STEERING_UNSUPPORTED: "Уточнення не вдалося передати в поточну відповідь. Зупиніть виконання і надішліть його знову.",
   CLAUDE_SKILLS_UNAVAILABLE: "Claude Code не завантажив навички сервісу. Перевірте skillDirectories і `make doctor`.",
