@@ -39,6 +39,15 @@ describe("speech chunks (2026-11-05: no dropped whisper windows)", () => {
     expect(speechChunks([])).toEqual([]);
   });
 
+  it("never lets a chunk exceed whisper's 30 s window (a 30.1 s chunk aborted -dtw)", () => {
+    // 29.7 s of speech + 0.4 s padding = 30.1 s: split into two equal parts instead of a 0.1 s tail window.
+    const chunks = speechChunks([{ start: 10, end: 39.7 }]);
+    expect(chunks).toEqual([{ start: 9.8, end: 24.85 }, { start: 24.85, end: 39.9 }]);
+    expect(speechChunks([{ start: 0, end: 60 }]).every((chunk) => chunk.end - chunk.start <= 25)).toBe(true);
+    // Up to 29 s stays whole.
+    expect(speechChunks([{ start: 1, end: 28.5 }])).toEqual([{ start: 0.8, end: 28.7 }]);
+  });
+
   it("cuts a PCM WAV into exact chunk files with plain 44-byte headers", async () => {
     const source = join(tmp, "audio.wav");
     writeFileSync(source, wav(48_000));

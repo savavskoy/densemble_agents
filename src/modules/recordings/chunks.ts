@@ -10,6 +10,12 @@ export interface SpeechSpan { start: number; end: number }
 
 /** `-vmsd` for the VAD run and the chunk length cap: under whisper's 30 s window, so it never slides. */
 export const CHUNK_MAX_SECONDS = 25;
+/**
+ * A chunk longer than this is split. Whisper decodes 30 s windows; a chunk just over that leaves a sub-second tail window
+ * and `-dtw` aborts on it (`WHISPER_ASSERT filter_width < a->ne[2]`, 2026-11-24: a 30.1 s chunk failed every video run).
+ * VAD's own `-vmsd` cap is soft, so a span can still arrive near or above the window.
+ */
+const CHUNK_SPLIT_SECONDS = 29;
 /** Neighbouring speech closer than this joins one chunk (more context per decode, fewer files). */
 const CHUNK_JOIN_GAP_SECONDS = 1.5;
 /** Extra audio on both sides of a chunk so a word at a VAD edge is not cut. */
@@ -23,7 +29,10 @@ export function parseSpeechSegments(stdout: string): SpeechSpan[] {
     .filter((span) => Number.isFinite(span.start) && Number.isFinite(span.end) && span.end > span.start);
 }
 
-/** VAD spans → padded chunks of at most `CHUNK_MAX_SECONDS` (a longer span stays whole); chunks never overlap. */
+/**
+ * VAD spans → padded chunks of at most `CHUNK_MAX_SECONDS` when they can be joined; chunks never overlap. A single span
+ * longer than `CHUNK_SPLIT_SECONDS` is cut into equal parts of at most `CHUNK_MAX_SECONDS`.
+ */
 export function speechChunks(spans: readonly SpeechSpan[]): SpeechSpan[] {
   const chunks: SpeechSpan[] = [];
   let current: SpeechSpan | undefined;
@@ -38,7 +47,12 @@ export function speechChunks(spans: readonly SpeechSpan[]): SpeechSpan[] {
     current = { start, end };
     chunks.push(current);
   }
-  return chunks.map((chunk) => ({ start: round(chunk.start), end: round(chunk.end) }));
+  return chunks.flatMap((chunk) => {
+    const length = chunk.end - chunk.start;
+    const parts = length > CHUNK_SPLIT_SECONDS ? Math.ceil(length / CHUNK_MAX_SECONDS) : 1;
+    return Array.from({ length: parts }, (_, index) => ({
+      start: round(chunk.start + length * index / parts), end: round(chunk.start + length * (index + 1) / parts) }));
+  });
 }
 
 const round = (seconds: number) => Math.round(seconds * 1000) / 1000;
