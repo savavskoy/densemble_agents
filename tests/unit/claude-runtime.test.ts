@@ -322,6 +322,35 @@ describe("Claude Code runtime", () => {
 });
 
 describe("Claude Code non-owner boundary", () => {
+  it("gives Claude in Chrome only to owner sessions of agents listed in chromeAgents", async () => {
+    const off = setup();
+    await off.open();
+    expect(off.hosts[0]!.options!.extraArgs).toBeUndefined();
+    expect(off.hosts[0]!.options!.tools).not.toContain("ToolSearch");
+    await off.send();
+    expect(await off.hook("mcp__claude-in-chrome__navigate", { url: "https://example.com" })).toBe("deny");
+
+    const on = setup();
+    on.config.config.claudeCode!.chromeAgents = ["synthetic-agent"];
+    await on.open();
+    const options = on.hosts[0]!.options!;
+    expect(options.extraArgs).toEqual({ chrome: null });
+    expect(options.tools).toContain("ToolSearch");
+    await on.send();
+    expect(await on.hook("mcp__claude-in-chrome__navigate", { url: "https://example.com" })).not.toBe("deny");
+
+    const guest = setup();
+    guest.config.config.claudeCode!.chromeAgents = ["synthetic-agent"];
+    const shared = resolve(".cache", `claude-chrome-${randomUUID()}`);
+    roots.push(shared);
+    mkdirSync(shared, { recursive: true });
+    guest.config.config.users = [{ telegramUserId: 202, displayName: "Guest", allowedBotIds: [scope.botId] }];
+    guest.config.config.workspaces = [{ id: "shared", name: "Shared", access: "shared", ownerUserId: scope.ownerId,
+      memberUserIds: [202], path: shared, agentIds: ["synthetic-agent"] }];
+    await guest.runtime.open({ session: { ...guest.session, scope: { ...scope, ownerId: 202, chatId: 202 }, workspace: shared },
+      onEvent: () => undefined, emptyHistory: true });
+    expect(guest.hosts[0]!.options!.extraArgs).toBeUndefined();
+  });
   it("omits skills and MCP, and refuses out-of-workspace or foreign-path actions", async () => {
     const f = setup({ skill: true });
     const guest = { ...scope, ownerId: 202, chatId: 202 };

@@ -98,7 +98,10 @@ explicitly if launched from elsewhere.
   the Copilot home, data, config and secrets. Optional `persistSessions: false`
   stops Claude Code from keeping transcripts: a session remembers its conversation
   only while its process lives and starts over after a restart (no
-  `SESSION_HISTORY_MISSING`). A persona may be bound once per engine.
+  `SESSION_HISTORY_MISSING`). Optional `chromeAgents: ["<agentId>", …]` gives those
+  agents Claude in Chrome (`--chrome`, tools `mcp__claude-in-chrome__*` plus `ToolSearch`)
+  in **owner** sessions only — it drives the owner's real browser with his logins; members
+  of shared workspaces never get it. A persona may be bound once per engine.
   `botEngine(config, botId)` resolves the effective engine.
 - `discoverAgents(sources)` parses launcher YAML, checks metadata/canonical files
   and local Markdown links, and returns **all** agents. `userInvocable` governs bot
