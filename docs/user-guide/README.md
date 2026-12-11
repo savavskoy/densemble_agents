@@ -12,6 +12,8 @@ For the big picture first, read [what Densemble does](../overview.md) and
 
 - [Recording transcription](recordings.md): turn recorded calls, lectures and
   meetings into text automatically.
+- [Workspace sync with GitHub](git-sync.md): keep a workspace folder and a GitHub
+  repository in step, both ways.
 
 More chapters will follow. Until then, Telegram bots, voice messages, background
 operation and backups are described in [native setup](../native-setup.md).

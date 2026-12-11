@@ -3,6 +3,7 @@ import type { LoadedConfig } from "./config/index.js";
 import { defaultQuietHours, moduleEntries } from "./config/index.js";
 import { createApplication, type Application } from "./application/index.js";
 import { createClaudeRuntime, createCopilotRuntime, createCursorRuntime, createEngineRouter, type ControlledRuntime } from "./agents/index.js";
+import { staticGitProtection } from "./agents/git-guard.js";
 import { bounded } from "./agents/contracts.js";
 import { createMediaPipeline } from "./media/index.js";
 import type { MediaPipeline } from "./media/index.js";
@@ -15,9 +16,11 @@ import { createDiagnostics } from "./operations/diagnostics.js";
 import { audioSettings } from "./operations/audio-settings.js";
 import { SpeechGate } from "./media/speech-gate.js";
 import { createModuleHost, type ModuleHost } from "./modules/host.js";
+import { startLocalModuleMcp, type LocalModuleMcpServer } from "./modules/local-mcp.js";
 import { createCoreOffer } from "./modules/offer.js";
 import { startModulesStateWriter } from "./modules/state.js";
 import { startModuleNotices } from "./modules/notices.js";
+import { createWorkspaceGate } from "./application/workspace-gate.js";
 
 /** How long processed message bodies and delivered replies stay in the state database. */
 const stateRetentionMs = 7 * 24 * 60 * 60_000;
@@ -34,6 +37,7 @@ export async function startService(config: LoadedConfig, options: { shutdownTime
   let timer: NodeJS.Timeout | undefined;
   let scheduler: { start(): void; stop(): void } | undefined;
   let modules: ModuleHost | undefined;
+  let localMcp: LocalModuleMcpServer | undefined;
   let moduleState: { stop(): Promise<void> } | undefined;
   let notices: { stop(): Promise<void> } | undefined;
   let chatReady = false;
@@ -42,6 +46,7 @@ export async function startService(config: LoadedConfig, options: { shutdownTime
       scheduler?.stop();
       clearInterval(timer);
       const errors: unknown[] = [];
+      try { await localMcp?.stop(); } catch (error) { errors.push(error); }
       // Observers first, so no notice is queued and no fresh snapshot is written while everything stops.
       try { await notices?.stop(); } catch (error) { errors.push(error); }
       try { await moduleState?.stop(); } catch (error) { errors.push(error); }
@@ -76,19 +81,46 @@ export async function startService(config: LoadedConfig, options: { shutdownTime
     const speechGate = new SpeechGate();
     const entries = moduleEntries(config.config);
     for (const entry of entries) if (entry.movedSettings) diagnostics.record("MODULE_SETTING_MOVED", { module: entry.id });
-    // The chat bridge is late-bound: modules start before the application exists and lose it once stopping begins.
-    const host = createModuleHost({ entries, core: createCoreOffer(config, speechGate),
+    // Runs hold their workspace roots here; modules (e.g. Git sync) take one root exclusively.
+    const gate = createWorkspaceGate(diagnostics);
+    // Synced Git roots and secret files registered by modules, consumed by the engines' Git guard.
+    // Core secrets and all module-private data stay protected regardless of module registrations.
+    const secretFiles = (extra: readonly string[]) => [config.config.secretsPath, ...extra];
+    const protectedDirs = [join(config.config.runtimeDataPath, "modules")];
+    const gitProtection = staticGitProtection({
+      secretFiles: secretFiles([]), protectedDirs,
+    });
+    // The chat bridge, owner notice and run-chat wake are late-bound: modules start before the application exists
+    // and lose them once stopping begins.
+    const ready = () => closing || !chatReady ? undefined : application;
+    const core = createCoreOffer(config, speechGate, {
+      gate,
+      notifyOwner: () => {
+        const app = ready();
+        return app && config.config.coordinatorAgentId !== undefined ? (text, key) => app.notifyCoordinator(text, key) : undefined;
+      },
+      wakeRunChat: () => {
+        const app = ready();
+        return app ? (caller, scope, root, note, key) => app.wakeRunChat(caller, scope, root, note, key) : undefined;
+      },
+      protectPaths: (paths) => gitProtection.set({
+        gitRoots: [...paths.gitRoots], secretFiles: secretFiles(paths.secretFiles), protectedDirs,
+      }),
+    });
+    const host = createModuleHost({ entries, core,
       runtimeDataPath: config.config.runtimeDataPath, diagnostics,
-      chat: () => closing || !chatReady ? undefined : application?.moduleChat });
+      chat: () => ready()?.moduleChat,
+      // The store opens after the host is created and before modules start.
+      jobs: () => closing ? undefined : store?.moduleJobs });
     modules = host;
     // Resolved before the engines so their tool sets can include the declared module abilities.
     await host.resolve();
     moduleState = startModulesStateWriter({ host, runtimeDataPath: config.config.runtimeDataPath, diagnostics });
-    const copilot = createCopilotRuntime({ config, diagnostics, modules: host });
+    const copilot = createCopilotRuntime({ config, diagnostics, modules: host, gitProtection });
     runtime = createEngineRouter({
       engines: {
         copilot,
-        ...(config.config.claudeCode ? { "claude-code": createClaudeRuntime({ config, diagnostics, modules: host }) } : {}),
+        ...(config.config.claudeCode ? { "claude-code": createClaudeRuntime({ config, diagnostics, modules: host, gitProtection }) } : {}),
         ...(config.config.cursor ? { cursor: createCursorRuntime({ config, diagnostics, modules: host }) } : {}),
       },
       sessionEngine: (scope, sessionId) => store?.sessions.get(scope, sessionId)?.engine,
@@ -118,7 +150,7 @@ export async function startService(config: LoadedConfig, options: { shutdownTime
     await media.cleanup();
     await host.start();
     application = createApplication({ config, store, runtime, media, delivery: telegram.transport, diagnostics,
-      modules: host });
+      modules: host, gate });
     await application.start(recovery);
     chatReady = true;
     const app = application;
@@ -134,6 +166,26 @@ export async function startService(config: LoadedConfig, options: { shutdownTime
     });
     scheduler.start();
     await telegram.start(application);
+    const coordinator = config.config.coordinatorAgentId;
+    const botIds = new Set(config.config.bots
+      .filter((bot) => coordinator === undefined || bot.agentId === coordinator)
+      .map((bot) => bot.id));
+    const ownerBinding = config.config.bindings.find((binding) => binding.kind === "private" &&
+      binding.chatId === config.config.ownerId && binding.topicId === null && botIds.has(binding.botId));
+    const localBotId = ownerBinding?.botId ?? config.config.bots.find((bot) => bot.agentId === coordinator)?.id ?? config.config.bots[0]!.id;
+    localMcp = await startLocalModuleMcp({
+      socketPath: join(config.config.runtimeDataPath, "modules", "owner-mcp.sock"),
+      host,
+      ownerId: config.config.ownerId,
+      workspace: config.config.workspacePath,
+      // Local MCP calls act as the owner. Module chat still checks that this scope is configured and live.
+      scope: {
+        ownerId: config.config.ownerId,
+        botId: ownerBinding?.botId ?? localBotId,
+        chatId: ownerBinding?.chatId ?? config.config.ownerId,
+        topicId: ownerBinding?.topicId ?? null,
+      },
+    });
     timer = setInterval(() => {
       if (closing || maintenance) return;
       if (Date.now() - stateCleaned >= 3_600_000) cleanState();

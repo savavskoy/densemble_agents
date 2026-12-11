@@ -158,6 +158,26 @@
         "maxVideoMinutes": 180,
         "maxHeight": 1080
       }
+    },
+    "git-sync": {
+      "enabled": false,
+      "agents": [
+        "example-agent"
+      ],
+      "settings": {
+        "failureNoticeMinutes": 30,
+        "workspaces": {
+          "shared-notes": {
+            "repository": "git@github.com:example-owner/shared-notes.git",
+            "branch": "main",
+            "keyPath": "/absolute/path/outside/workspaces/keys/shared-notes",
+            "intervalMinutes": 5,
+            "holdBack": [
+              "private/**"
+            ]
+          }
+        }
+      }
     }
   }
 }

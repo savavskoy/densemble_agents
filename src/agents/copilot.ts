@@ -15,6 +15,7 @@ import { opaqueId, sanitizeParameters } from "../permissions/index.js";
 import type { ControlledRuntime, ControlledSessionOptions, ProactivityRequest } from "./contracts.js";
 import { bounded, RuntimeError } from "./contracts.js";
 import { linkedWorkspacesInstruction, workspaceViolation } from "./workspace-guard.js";
+import { gitGuard, type GitProtection } from "./git-guard.js";
 import { copilotModuleTool, type ModuleToolGuard } from "./module-tools.js";
 import type { ModuleHost } from "../modules/host.js";
 import { buildSessionModules } from "../modules/instructions.js";
@@ -86,6 +87,8 @@ export interface CopilotRuntimeOptions {
   previewIntervalMs?: number;
   /** Resolved module host: its declared abilities join the fixed tool set; sessions get their allowed ones. */
   modules?: ModuleHost;
+  /** Synced Git roots and key paths; without it only the always-refused Git actions are checked. */
+  gitProtection?: GitProtection;
 }
 type Waiting = { identity: RunIdentity; payload: RequestPayload; resolve: (answer: RequestAnswer | null) => void };
 type Turn = {
@@ -489,6 +492,11 @@ export function createCopilotRuntime(options: CopilotRuntimeOptions): Controlled
         const native = slot.native;
         if (!native || !turn || !live(slot, turn) || invocation.sessionId !== native.sessionId || permissionDenied(permission) ||
             (!owner && workspaceViolation(permission, forbiddenRoots))) return { kind: "reject" };
+        const git = gitGuard(permission.kind, permission, { cwd: session.workspace, protection: options.gitProtection });
+        if (git) {
+          diagnostics.record(git.code);
+          return { kind: "reject", feedback: git.reason };
+        }
         if (config.config.permissionMode === "manual") {
           const answer = await request(slot, { kind: "permission", action: permissionNames[permission.kind] ?? "Зовнішня дія",
             parameters: sanitizeParameters(permission, secrets) });
@@ -517,6 +525,12 @@ export function createCopilotRuntime(options: CopilotRuntimeOptions): Controlled
         if (detachedAction(input.toolName, input.toolArgs)) {
           diagnostics.record("TOOL_DETACHED_ACTION_REJECTED");
           return { permissionDecision: "deny", permissionDecisionReason: "Запуск відокремленого процесу заборонено: /stop має зупиняти всю роботу." };
+        }
+        // History-destroying Git and writes in a synced workspace are refused for every user, the owner included.
+        const git = gitGuard(input.toolName, input.toolArgs, { cwd: [session.workspace, input.workingDirectory], protection: options.gitProtection });
+        if (git) {
+          diagnostics.record(git.code);
+          return { permissionDecision: "deny", permissionDecisionReason: git.reason };
         }
         if (excludedTools.includes(input.toolName)) {
           diagnostics.record("TOOL_EXCLUDED_REJECTED");

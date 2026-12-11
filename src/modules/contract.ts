@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { WorkspaceGate } from "../application/workspace-gate.js";
 import type { Json, Scope } from "../domain.js";
 import type { SpeechGate } from "../media/speech-gate.js";
 import type { PlatformOs } from "../platform/index.js";
@@ -25,6 +26,8 @@ export interface ModuleEntry {
   enabled: boolean;
   agents: readonly string[];
   settings: unknown;
+  /** External module folder (`modules.<id>.path`), as configured; the host resolves and checks it. */
+  path?: string;
   /** Set when the settings came from a legacy location (e.g. top-level `recordings`). */
   movedSettings?: { from: string; to: string };
 }
@@ -42,6 +45,30 @@ export interface CoreOffer {
   quietHours: QuietHoursConfig;
   /** The owner's configured name (`ownerName`); undefined when not set. */
   ownerName?: string | undefined;
+  /** Configured workspaces (`workspaces[]`), `path` canonical. */
+  workspaces: readonly { id: string; name: string; path: string; ownerUserId: number }[];
+  /** Agent runs hold their workspace roots shared; a module may take one root exclusively. */
+  gate: Pick<WorkspaceGate, "exclusive" | "activeRuns" | "onRunEnded">;
+  /** Fixed text to the owner's coordinator chat; false when no coordinator or not ready yet. */
+  notifyOwner(text: string, dedupKey: string): boolean;
+  /** Whether `notifyOwner` has a destination at all (a coordinator is configured). */
+  canNotifyOwner: boolean;
+  /**
+   * Wakes the agent of `scope` with `[Densemble module <id>] <note>` as its own turn (same mechanics as
+   * `ModuleChat.wake`), for a chat that is not necessarily the owner's. Allowed only when `scope` is a
+   * configured binding whose current session workspace is `root` or links it; otherwise false. A repeated
+   * `dedupKey` is a no-op.
+   */
+  wakeRunChat(scope: Scope, root: string, note: string, dedupKey: string): Promise<boolean>;
+  /**
+   * Read-only access to this module's own secrets: the keys under `modules.<moduleId>` of the root
+   * `secrets.local.json` (the module id is fixed by the host). Undefined for an absent, non-string or empty value, an
+   * invalid name or an unreadable file; always undefined in `prepare` and `doctor`. Values never reach diagnostics,
+   * state or logs, so a module must not put them there either.
+   */
+  secrets: { get(name: string): string | undefined };
+  /** Registers synced Git roots and secret files for the agent Git guard. */
+  protectPaths(paths: { gitRoots: readonly string[]; secretFiles: readonly string[] }): void;
 }
 
 export interface ModuleReason { cause: string; fix: string; urgent?: boolean }
@@ -111,6 +138,25 @@ export interface ModuleChatBridge {
   wake(caller: ModuleChatCaller, scope: Scope, note: string, dedupKey: string): Promise<boolean>;
 }
 
+/** A module's scheduled job as handed to `onDue` / `onMissed` and returned by `list()`. */
+export interface ModuleJob { key: string; dueAt: number; payload: Json }
+
+/**
+ * Durable one-shot jobs of one module (`ModuleContext.schedule`), kept in the core store and invisible to other
+ * modules. A job fires at most once: it is removed before its handler runs, so a crash never repeats it.
+ */
+export interface ModuleSchedule {
+  /** Schedules `payload` for `dueAt` (epoch ms); the same `key` replaces the earlier job. Throws `MODULE_JOB_INVALID`. */
+  at(key: string, dueAt: number, payload: Json): void;
+  /** True when a job with that key existed. */
+  cancel(key: string): boolean;
+  list(): ModuleJob[];
+  /** Called (polling, about every 15 s, quiet hours do not apply) when a job is due. One handler; a later call replaces it. */
+  onDue(handler: (job: ModuleJob) => void | Promise<void>): void;
+  /** Called instead of `onDue` for a job found overdue by more than 120 s when the service starts. One handler. */
+  onMissed(handler: (job: ModuleJob) => void | Promise<void>): void;
+}
+
 export interface ModuleContext<S = unknown> {
   settings: S;
   /** `runtimeDataPath/modules/<id>/`, created 0700. */
@@ -120,6 +166,11 @@ export interface ModuleContext<S = unknown> {
   core: CoreOffer;
   /** `provides` of a ready module listed in `requires`; otherwise throws `MODULE_DEPENDENCY_UNAVAILABLE`. */
   require<T>(id: string): T;
+  /**
+   * `provides` of a module listed in `optionalRequires` when it is ready now; otherwise undefined (never throws, and a
+   * missing or failed optional module never makes this module unavailable).
+   */
+  optional<T>(id: string): T | undefined;
   /** Background work; a rejection marks the module `failed` with the error's fixed `code` or `MODULE_FAILED`. */
   run(task: () => Promise<unknown>): void;
   fail(code: string): void;
@@ -127,6 +178,7 @@ export interface ModuleContext<S = unknown> {
   /** Aborted when the host stops the module. */
   signal: AbortSignal;
   chat: ModuleChat;
+  schedule: ModuleSchedule;
 }
 
 /** Method syntax keeps any `ModuleDefinition<S, P>` assignable to `ModuleDefinition`. */
@@ -135,6 +187,11 @@ export interface ModuleDefinition<S = unknown, P = unknown> {
   id: string;
   version: string;
   requires?: readonly string[];
+  /**
+   * Modules this one can use when present: started first when enabled and resolved, read with `ctx.optional(id)`.
+   * Never makes this module unavailable, whatever the optional module's state; cycles through them are ignored.
+   */
+  optionalRequires?: readonly string[];
   /** Operating systems the module works on; absent means every platform Densemble supports. */
   platforms?: readonly PlatformOs[];
   /** Module-owned validation of `modules.<id>.settings` (FR-005). */
@@ -147,8 +204,8 @@ export interface ModuleDefinition<S = unknown, P = unknown> {
   reasons: Readonly<Record<string, ModuleReason>>;
   /** Checks needing core context (paths); may throw an error with a fixed `code`. */
   prepare?(settings: S, core: CoreOffer): PrepareResult<S> | Promise<PrepareResult<S>>;
-  /** Only called when the module is enabled and its dependencies are fine. */
-  doctor?(settings: S, core: CoreOffer): Promise<ModuleCheck[]>;
+  /** Only called when the module is enabled and its dependencies are fine; `dataPath` as in `ModuleContext`. */
+  doctor?(settings: S, core: CoreOffer, dataPath: string): Promise<ModuleCheck[]>;
   start(context: ModuleContext<S>): Promise<ModuleInstance<P>>;
 }
 
@@ -162,7 +219,10 @@ export interface ModuleStateReport {
   detail?: string;
   cause?: string;
   fix?: string;
+  /** Hard dependencies only; a missing one makes the module `unavailable`. */
   requires: string[];
+  /** Absent in snapshots written by an older service. */
+  optionalRequires?: string[];
   agents: string[];
   status?: string;
   movedSettings?: { from: string; to: string };

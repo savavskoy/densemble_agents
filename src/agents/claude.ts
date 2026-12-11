@@ -24,6 +24,7 @@ import { detachedAction, proactivityRequestSchema } from "./copilot.js";
 import { ProcessSupervisor } from "./supervisor.js";
 import type { ProcessFailure } from "./supervisor.js";
 import { linkedWorkspacesInstruction, workspaceViolation } from "./workspace-guard.js";
+import { gitGuard, type GitProtection } from "./git-guard.js";
 import { claudeModuleTool, claudeModuleToolName, type ModuleToolGuard } from "./module-tools.js";
 import type { ModuleHost } from "../modules/host.js";
 import { buildSessionModules } from "../modules/instructions.js";
@@ -42,6 +43,7 @@ const disallowedTools = ["AskUserQuestion", "CronCreate", "CronDelete", "CronLis
   "EnterWorktree", "ExitWorktree", "PushNotification", "RemoteTrigger", "SendUserMessage", "SendUserFile"];
 const exportTool = "mcp__densemble__densemble_export_file";
 const proactivityTool = "mcp__densemble__densemble_manage_proactivity";
+const chromeToolPrefix = "mcp__claude-in-chrome__";
 const permissionNames: Record<string, string> = {
   Bash: "Виконати команду", Read: "Прочитати файл", Edit: "Змінити файл", Write: "Змінити файл", NotebookEdit: "Змінити файл",
   WebFetch: "Відкрити мережевий ресурс", [exportTool]: "Викликати інструмент сервісу",
@@ -80,6 +82,8 @@ export interface ClaudeRuntimeOptions {
   catalogTtlMs?: number;
   /** Resolved module host: allowed module abilities join the `densemble` MCP server per session. */
   modules?: ModuleHost;
+  /** Synced Git roots and key paths; without it only the always-refused Git actions are checked. */
+  gitProtection?: GitProtection;
 }
 type Waiting = { identity: RunIdentity; payload: RequestPayload; resolve: (answer: RequestAnswer | null) => void };
 type Turn = {
@@ -360,6 +364,8 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions): ControlledRu
     if (!match) throw new RuntimeError("WORKSPACE_ACCESS_DENIED");
     // Members of a shared workspace get the same MCP servers as the owner.
     const mcpAccess = owner || match !== DEFAULT_WORKSPACE_ID;
+    // Claude in Chrome drives the owner's real browser with his logins: owner sessions of listed agents only.
+    const chrome = owner && (config.config.claudeCode?.chromeAgents ?? []).includes(session.agentId);
     const agents = match === DEFAULT_WORKSPACE_ID ? config.agents : config.agents.filter((agent) => match.agentIds.includes(agent.id));
     const main = agents.find((agent) => agent.id === session.agentId);
     if (!main) throw new RuntimeError("RUNTIME_AGENT_MISSING");
@@ -377,7 +383,9 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions): ControlledRu
         ...(agent.tools ? { tools: claudeTools(agent.tools, mcpTools) } : {}) };
     }
     const available = [...baseTools, ...(Object.keys(subagents).length ? ["Agent"] : [])];
-    const tools = main.tools ? claudeTools(main.tools, mcpTools).filter((name) => available.includes(name)) : available;
+    const granted = main.tools ? claudeTools(main.tools, mcpTools).filter((name) => available.includes(name)) : available;
+    // Browser tools may be deferred behind tool search, so a Chrome session also gets ToolSearch.
+    const tools = chrome ? [...granted, "ToolSearch"] : granted;
     const service = owner ? await preparedSkills() : { plugin: null, skills: [] };
     const expected = service.skills.map((skill) => `${pluginName}:${skill.name}`);
     const instructions = await workspaceInstructions(session.workspace);
@@ -431,9 +439,12 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions): ControlledRu
       if (claudeDetached(input.tool_name, input.tool_input)) {
         return deny("TOOL_DETACHED_ACTION_REJECTED", "Запуск відокремленого процесу заборонено: /stop має зупиняти всю роботу.");
       }
+      // History-destroying Git and writes in a synced workspace are refused for every user, the owner included.
+      const git = gitGuard(input.tool_name, input.tool_input, { cwd: [session.workspace, input.cwd], protection: options.gitProtection });
+      if (git) return deny(git.code, git.reason);
       const name = input.tool_name === "Task" ? "Agent" : input.tool_name;
       const known = tools.includes(name) || name === exportTool || name === proactivityTool || moduleTools.has(name) ||
-        (mcpAccess && allowedMcp.has(name));
+        (mcpAccess && allowedMcp.has(name)) || (chrome && name.startsWith(chromeToolPrefix));
       if (!known) return deny("TOOL_EXCLUDED_REJECTED", "Цей інструмент вимкнений у керованому сервісі.");
       if (name === "Agent") {
         const type = (input.tool_input as { subagent_type?: unknown } | null)?.subagent_type;
@@ -458,6 +469,11 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions): ControlledRu
       // Claude Code reports a path outside the working directory as `blockedPath`; non-owners never get it approved.
       if (!turn || !live(slot, turn) || JSON.stringify(input).length > 12_000 || claudeDetached(name, input) ||
           (!owner && (context.blockedPath !== undefined || workspaceViolation(input, forbiddenRoots)))) return refuse;
+      const git = gitGuard(name, input, { cwd: session.workspace, protection: options.gitProtection });
+      if (git) {
+        diagnostics.record(git.code);
+        return { behavior: "deny", message: git.reason };
+      }
       if (config.config.permissionMode === "manual") {
         const answer = await request(slot, { kind: "permission", action: permissionNames[name] ?? (moduleTools.has(name) ? "Викликати інструмент модуля" : "Зовнішня дія"),
           parameters: sanitizeParameters({ tool: name, ...input }, secrets) });
@@ -530,6 +546,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions): ControlledRu
         systemPrompt: { type: "preset", preset: "claude_code", append },
         mcpServers: { densemble, ...(mcpAccess ? mcpServers : {}) },
         permissionMode: "default", permissionPrompts: "host", canUseTool, hooks: { PreToolUse: [{ hooks: [preToolUse] }] },
+        ...(chrome ? { extraArgs: { chrome: null } } : {}),
         includePartialMessages: true, persistSession: persist(), env: claudeEnvironment(config), stderr: () => undefined,
         ...(resume ? { resume: session.id } : { sessionId: session.id }),
       },

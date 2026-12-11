@@ -7,3 +7,5 @@ export type { ClaudeRuntimeOptions } from "./claude.js";
 export { createCursorRuntime } from "./cursor.js";
 export type { CursorRuntimeOptions } from "./cursor.js";
 export { createEngineRouter } from "./router.js";
+export { gitGuard, staticGitProtection } from "./git-guard.js";
+export type { GitGuardRefusal, GitProtection, GitProtectionPaths } from "./git-guard.js";

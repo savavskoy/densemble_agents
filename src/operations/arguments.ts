@@ -1,5 +1,5 @@
 export type CommandName = "start" | "doctor" | "backup" | "restore" | "launchd" | "service-unit" | "login" |
-  "recordings-status" | "modules-status";
+  "recordings-status" | "modules-status" | "mcp";
 export interface CommandLine {
   command: CommandName;
   config: string;
@@ -13,7 +13,7 @@ export interface CommandLine {
 export function parseArguments(args: string[], env: NodeJS.ProcessEnv = process.env): CommandLine {
   const explicit = args[0] !== undefined && !args[0].startsWith("--");
   const command = explicit ? args[0]! : "start";
-  if (!["start", "doctor", "backup", "restore", "launchd", "service-unit", "login", "recordings-status", "modules-status"]
+  if (!["start", "doctor", "backup", "restore", "launchd", "service-unit", "login", "recordings-status", "modules-status", "mcp"]
     .includes(command)) {
     throw new Error("UNKNOWN_COMMAND");
   }

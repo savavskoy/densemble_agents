@@ -166,6 +166,13 @@ INSERT INTO sessions_next(id,conversation_id,agent_id,workspace,provider_session
  SELECT id,conversation_id,agent_id,workspace,provider_session_id,applied_model,pending_model,generation,created_at,updated_at,engine FROM sessions;
 DROP TABLE sessions;
 ALTER TABLE sessions_next RENAME TO sessions;
+`, `
+-- IF NOT EXISTS: an early develop build created this table as migration 5, before the sessions rebuild.
+CREATE TABLE IF NOT EXISTS module_jobs (
+ module_id TEXT NOT NULL, key TEXT NOT NULL, due_at INTEGER NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL,
+ PRIMARY KEY(module_id,key)
+);
+CREATE INDEX IF NOT EXISTS module_jobs_due ON module_jobs(module_id,due_at);
 `];
 
 export class Connection {

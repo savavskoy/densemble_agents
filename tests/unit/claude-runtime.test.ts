@@ -12,6 +12,7 @@ import { createEngineRouter } from "../../src/agents/router.js";
 import { DeletionJournal } from "../../src/application/deletion.js";
 import type { ControlledRuntime } from "../../src/agents/contracts.js";
 import { scope, until } from "./session-runtime-fixtures.js";
+import { staticGitProtection, type GitProtection } from "../../src/agents/git-guard.js";
 
 const roots: string[] = [];
 const runtimes: ControlledRuntime[] = [];
@@ -20,7 +21,7 @@ afterEach(async () => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 type Fake = ClaudeHost & { options?: Options; handlers?: ClaudeHandlers; sent: SDKUserMessage[] };
-function setup(overrides: { init?: Partial<ClaudeInit>; manual?: boolean; skill?: boolean } = {}) {
+function setup(overrides: { init?: Partial<ClaudeInit>; manual?: boolean; skill?: boolean; gitProtection?: GitProtection } = {}) {
   const root = resolve(".cache", `claude-unit-${randomUUID()}`);
   roots.push(root);
   const workspace = join(root, "workspace");
@@ -76,7 +77,8 @@ function setup(overrides: { init?: Partial<ClaudeInit>; manual?: boolean; skill?
   });
   const events: RuntimeEvent[] = [];
   const diagnostics = { record: vi.fn() };
-  const runtime = createClaudeRuntime({ config, diagnostics, hostFactory: factory, abortGraceMs: 20, previewIntervalMs: 0, requestTimeoutMs: 200 });
+  const runtime = createClaudeRuntime({ config, diagnostics, hostFactory: factory, abortGraceMs: 20, previewIntervalMs: 0, requestTimeoutMs: 200,
+    ...(overrides.gitProtection ? { gitProtection: overrides.gitProtection } : {}) });
   runtimes.push(runtime);
   const identity: RunIdentity = { scope, sessionId: session.id, runId: randomUUID(), generation: 1 };
   const open = (value: Partial<Session> = {}) => runtime.open({ session: { ...session, ...value }, onEvent: (event) => events.push(event),
@@ -202,6 +204,40 @@ describe("Claude Code runtime", () => {
     // Even calls Claude Code would self-approve go to the service permission policy.
     expect(await hook("Read", { file_path: "notes.md" })).toBe("ask");
   });
+  it("refuses history-destroying Git for the owner in the hook and in canUseTool", async () => {
+    const { open, send, hook, hosts, diagnostics } = setup();
+    await open();
+    await send();
+    expect(await hook("Bash", { command: "git push --force origin main" })).toBe("deny");
+    expect(diagnostics.record).toHaveBeenCalledWith("TOOL_GIT_DESTRUCTIVE_REJECTED");
+    expect(await hook("Bash", { command: "git push origin main" })).toBe("ask");
+    const decision = await hosts[0]!.options!.canUseTool!("Bash", { command: "bash -c 'git push origin :main'" },
+      { signal: new AbortController().signal, toolUseID: "t", requestId: "r" });
+    expect(decision).toMatchObject({ behavior: "deny", message: expect.stringContaining("Небезпечна дія з Git") });
+  });
+  it("denies owner reads of private module vaults through absolute paths even after Git registration clears", async () => {
+    const protection = staticGitProtection();
+    const f = setup({ gitProtection: protection });
+    const modules = join(f.root, "modules");
+    const vault = join(modules, "social/tokens/threads-other-account.token.json");
+    protection.set({ protectedDirs: [modules], gitRoots: [f.workspace] });
+    await f.open();
+    await f.send();
+    protection.set({ gitRoots: [], secretFiles: [] });
+    for (const file_path of [vault, "../modules/social/tokens/threads-other-account.token.json",
+      join(modules, "another-module/private.json")]) {
+      expect(await f.hook("Read", { file_path })).toBe("deny");
+      expect(await f.hosts[0]!.options!.canUseTool!("Read", { file_path }, {
+        signal: new AbortController().signal, toolUseID: "private-read", requestId: "private-read", blockedPath: vault,
+      })).toMatchObject({ behavior: "deny" });
+    }
+    expect(await f.hook("Bash", { command: `cat '${vault}'` })).toBe("deny");
+    expect(await f.hook("Grep", { path: f.root, pattern: "." })).toBe("deny");
+    expect(f.diagnostics.record).toHaveBeenCalledWith("TOOL_GIT_SYNCED_WORKSPACE_REJECTED");
+    expect(await f.hosts[0]!.options!.canUseTool!("Read", { file_path: join(f.workspace, "notes.md") }, {
+      signal: new AbortController().signal, toolUseID: "ordinary-read", requestId: "ordinary-read",
+    })).toMatchObject({ behavior: "allow" });
+  });
   it("rejects tool calls that do not belong to a live turn", async () => {
     const { open, hook } = setup();
     await open();
@@ -311,6 +347,35 @@ describe("Claude Code runtime", () => {
 });
 
 describe("Claude Code non-owner boundary", () => {
+  it("gives Claude in Chrome only to owner sessions of agents listed in chromeAgents", async () => {
+    const off = setup();
+    await off.open();
+    expect(off.hosts[0]!.options!.extraArgs).toBeUndefined();
+    expect(off.hosts[0]!.options!.tools).not.toContain("ToolSearch");
+    await off.send();
+    expect(await off.hook("mcp__claude-in-chrome__navigate", { url: "https://example.com" })).toBe("deny");
+
+    const on = setup();
+    on.config.config.claudeCode!.chromeAgents = ["synthetic-agent"];
+    await on.open();
+    const options = on.hosts[0]!.options!;
+    expect(options.extraArgs).toEqual({ chrome: null });
+    expect(options.tools).toContain("ToolSearch");
+    await on.send();
+    expect(await on.hook("mcp__claude-in-chrome__navigate", { url: "https://example.com" })).not.toBe("deny");
+
+    const guest = setup();
+    guest.config.config.claudeCode!.chromeAgents = ["synthetic-agent"];
+    const shared = resolve(".cache", `claude-chrome-${randomUUID()}`);
+    roots.push(shared);
+    mkdirSync(shared, { recursive: true });
+    guest.config.config.users = [{ telegramUserId: 202, displayName: "Guest", allowedBotIds: [scope.botId] }];
+    guest.config.config.workspaces = [{ id: "shared", name: "Shared", access: "shared", ownerUserId: scope.ownerId,
+      memberUserIds: [202], path: shared, agentIds: ["synthetic-agent"] }];
+    await guest.runtime.open({ session: { ...guest.session, scope: { ...scope, ownerId: 202, chatId: 202 }, workspace: shared },
+      onEvent: () => undefined, emptyHistory: true });
+    expect(guest.hosts[0]!.options!.extraArgs).toBeUndefined();
+  });
   it("omits skills and MCP, and refuses out-of-workspace or foreign-path actions", async () => {
     const f = setup({ skill: true });
     const guest = { ...scope, ownerId: 202, chatId: 202 };

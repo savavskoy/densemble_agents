@@ -68,6 +68,20 @@ describe("/workspace command helpers", () => {
     }
   });
 
+  it("starts the owner in the only workspace of an agent defined outside the service workspace", () => {
+    const config = {
+      ownerId: 101, workspacePath: "/service", runtimeDataPath: "/data",
+      bots: [{ id: "home-bot", agentId: "home" }, { id: "family-bot", agentId: "family" }],
+      agents: [{ id: "home", canonicalPath: "/service/agent/agents/home/AGENT.md" },
+        { id: "family", canonicalPath: "/family/agent/agents/family/AGENT.md" }],
+      workspaces: [{ id: "family", name: "Family", access: "shared" as const, ownerUserId: 101,
+        path: "/family", agentIds: ["family"], agentSource: true }],
+    };
+    const scope = (botId: string): Scope => ({ ...ownerScope, botId });
+    expect(defaultSessionWorkspace(config, scope("family-bot"))).toBe("/family");
+    expect(defaultSessionWorkspace(config, scope("home-bot"))).toBe("/service");
+  });
+
   it("handles listing, access denial, and switching to a fresh authorized workspace session", async () => {
     const f = fixture();
     try {

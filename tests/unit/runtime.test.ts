@@ -240,6 +240,22 @@ describe("pinned Copilot runtime adapter", () => {
     expect(await f.settings().onPermissionRequest!({ ...permission, fullCommandText: "node worker &" },
       { sessionId: f.native.sessionId })).toEqual({ kind: "reject" });
   });
+  it("refuses a force push for the owner in both the hook and the permission handler", async () => {
+    const f = setup(); f.config.config.permissionMode = "autopilot";
+    await f.open(); await f.send();
+    const hook = f.settings().hooks!.onPreToolUse!;
+    expect(await hook({ sessionId: f.native.sessionId, timestamp: new Date(), workingDirectory: f.root,
+      toolName: "bash", toolArgs: { command: "git push --force origin main" } }, { sessionId: f.native.sessionId }))
+      .toEqual({ permissionDecision: "deny",
+        permissionDecisionReason: "Небезпечна дія з Git заборонена в Densemble: вона може знищити історію репозиторію." });
+    const permission: PermissionRequest = { kind: "shell", fullCommandText: "cd x && git push origin +main",
+      canOfferSessionApproval: false, commands: [], hasWriteFileRedirection: false,
+      intention: "Push", possiblePaths: [], possibleUrls: [] };
+    await expect(f.settings().onPermissionRequest!(permission, { sessionId: f.native.sessionId }))
+      .resolves.toMatchObject({ kind: "reject" });
+    await expect(f.settings().onPermissionRequest!({ ...permission, fullCommandText: "git push origin main" },
+      { sessionId: f.native.sessionId })).resolves.toEqual({ kind: "approve-once" });
+  });
   it("keeps autopilot scoped to a live session and rejects mandatory managed approval", async () => {
     const f = setup(); f.config.config.permissionMode = "autopilot"; await f.open();
     const permission: PermissionRequest = { kind: "custom-tool", toolName: "synthetic", toolDescription: "Synthetic", args: {} };
