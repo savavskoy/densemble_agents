@@ -124,6 +124,7 @@ export function formatModulesStatus(options: { state: ModulesStateFile | undefin
     if (row.state !== "ready" && row.cause) lines.push(`  Cause: ${row.cause}`);
     if (row.state !== "ready" && row.fix) lines.push(`  Fix: ${row.fix}`);
     if (row.requires.length) lines.push(`  Requires: ${row.requires.join(", ")}`);
+    if (row.optionalRequires?.length) lines.push(`  Optional: ${row.optionalRequires.join(", ")}`);
     lines.push(`  Agents: ${row.agents.length ? row.agents.join(", ") : "none"}`);
     const moved = movedSettingsText(row, options.agentId);
     if (moved) lines.push(`  Note: ${moved}`);

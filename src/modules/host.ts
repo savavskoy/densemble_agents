@@ -1,11 +1,12 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { DiagnosticSink } from "../ports.js";
+import { assertDisjoint, checkedPath } from "../config/paths.js";
+import type { DiagnosticSink, ModuleJobStore } from "../ports.js";
 import {
   errorCode, FIXED_CODE, MODULE_ID, ModuleError,
   type AbilityCall, type AbilityResult, type AbilitySpec, type CoreOffer, type ModuleChat, type ModuleChatBridge,
-  type ModuleContext, type ModuleDefinition,
+  type ModuleContext, type ModuleDefinition, type ModuleJob, type ModuleSchedule,
   type ModuleEntry, type ModuleHealth, type ModuleInstance, type ModuleReason, type ModuleState, type ModuleStateReport,
 } from "./contract.js";
 import { loadModule, type ModuleLoader } from "./loader.js";
@@ -17,6 +18,15 @@ const CORE_PREFIX = "densemble_";
 const CORE_ABILITIES = new Set(["densemble_state"]);
 /** Short enough for `mcp__densemble__<name>` within engine tool-name limits. */
 const ABILITY_NAME = /^[a-z][a-z0-9_-]{0,47}$/;
+/** A job overdue by more than this when the service starts goes to `onMissed` instead of `onDue`. */
+export const MODULE_JOB_GRACE_MS = 120_000;
+/** Same cadence as the proactive scheduler's neighbours; jobs are polled, not timed. */
+export const MODULE_JOB_POLL_MS = 15_000;
+/** A job handler that has not settled by then is abandoned (it keeps running; its job is already gone). */
+export const MODULE_JOB_HANDLER_TIMEOUT_MS = 60_000;
+const JOB_KEY_MAX = 200;
+const JOB_PAYLOAD_MAX = 64 * 1024;
+type JobHandler = (job: ModuleJob) => void | Promise<void>;
 
 export interface HostAbility {
   moduleId: string;
@@ -39,10 +49,15 @@ export interface ModuleHostOptions {
   core: CoreOffer;
   runtimeDataPath: string;
   diagnostics: DiagnosticSink;
-  /** Returns a module's `INSTRUCTIONS.md`, undefined when missing or unreadable. */
-  readInstructions?: (id: string) => Promise<string | undefined>;
+  /** Returns a module's `INSTRUCTIONS.md` (in `path` for an external module), undefined when missing or unreadable. */
+  readInstructions?: (id: string, path?: string) => Promise<string | undefined>;
   /** Late-bound chat bridge: undefined until the application is ready and once the service stops. */
   chat?: () => ModuleChatBridge | undefined;
+  /** Late-bound store of module jobs (`ctx.schedule`); undefined where there is no state store (doctor). */
+  jobs?: () => ModuleJobStore | undefined;
+  jobPollIntervalMs?: number;
+  jobGraceMs?: number;
+  jobHandlerTimeoutMs?: number;
   stopTimeoutMs?: number;
   now?: () => number;
   /** The operating system modules are checked against; defaults to the running one. */
@@ -71,11 +86,14 @@ export interface ModuleHost {
 interface Slot {
   entry: ModuleEntry;
   definition?: ModuleDefinition;
+  /** Resolved folder of an external module (`modules.<id>.path`). */
+  path?: string;
   settings?: unknown;
   instructions?: string;
   health: ModuleHealth;
   instance?: ModuleInstance;
   controller?: AbortController;
+  jobHandlers: { due?: JobHandler; missed?: JobHandler };
 }
 
 /** User-facing (Ukrainian) cause and fix for host codes; module codes come from the module's `reasons`. */
@@ -86,6 +104,8 @@ const HOST_REASONS: Readonly<Record<string, (id: string, detail?: string) => Mod
     fix: `Перевірте назву modules.${id} у config.local.json або приберіть цей запис, потім виконайте make restart.` }),
   MODULE_PLATFORM_UNSUPPORTED: (id) => ({ cause: "Модуль поки не працює на цій платформі (зокрема в Docker); решта Densemble працює.",
     fix: `Вимкніть modules.${id} у config.local.json або запустіть Densemble нативно на Mac, потім перезапустіть сервіс.` }),
+  MODULE_PATH_INVALID: (id) => ({ cause: "Папка зовнішнього модуля відсутня, збирається не там, де очікується, перетинається зі службовими теками Densemble або не містить коректного модуля.",
+    fix: `Перевірте modules.${id}.path у config.local.json (потрібна зібрана тека з dist/index.js), зберіть модуль і виконайте make restart.` }),
   MODULE_SETTINGS_INVALID: (id) => ({ cause: "Налаштування модуля некоректні.",
     fix: `Виправте modules.${id}.settings за README модуля і виконайте make restart.` }),
   MODULE_DEPENDENCY_UNAVAILABLE: (_id, dependency) => ({
@@ -105,12 +125,12 @@ const HOST_REASONS: Readonly<Record<string, (id: string, detail?: string) => Mod
     fix: "Перегляньте журнал сервісу, усуньте причину і виконайте make restart." }),
 };
 
-/** Reads `src/modules/<id>/INSTRUCTIONS.md` under the code root (the same root from `src/` and `dist/`). */
-export function instructionsReader(codeRoot = fileURLToPath(new URL("../../", import.meta.url))): (id: string) => Promise<string | undefined> {
-  return async (id) => {
+/** Reads `src/modules/<id>/INSTRUCTIONS.md` under the code root (the same root from `src/` and `dist/`), or `<path>/INSTRUCTIONS.md` of an external module. */
+export function instructionsReader(codeRoot = fileURLToPath(new URL("../../", import.meta.url))): (id: string, path?: string) => Promise<string | undefined> {
+  return async (id, path) => {
     if (!MODULE_ID.test(id)) return undefined;
     try {
-      const text = await readFile(join(codeRoot, "src", "modules", id, "INSTRUCTIONS.md"), "utf8");
+      const text = await readFile(path === undefined ? join(codeRoot, "src", "modules", id, "INSTRUCTIONS.md") : join(path, "INSTRUCTIONS.md"), "utf8");
       return text.trim() ? text : undefined;
     } catch { return undefined; }
   };
@@ -131,7 +151,9 @@ export function createModuleHost(options: ModuleHostOptions): ModuleHost {
   const listeners = new Set<(id: string, health: ModuleHealth) => void>();
   const slots = new Map<string, Slot>();
   for (const entry of options.entries) {
-    if (!slots.has(entry.id)) slots.set(entry.id, { entry, health: { state: "starting", code: "MODULE_STARTING", since: now() } });
+    if (!slots.has(entry.id)) {
+      slots.set(entry.id, { entry, health: { state: "starting", code: "MODULE_STARTING", since: now() }, jobHandlers: {} });
+    }
   }
   const startOrder: Slot[] = [];
   const started: Slot[] = [];
@@ -139,8 +161,11 @@ export function createModuleHost(options: ModuleHostOptions): ModuleHost {
   let starting: Promise<void> | undefined;
   let stopping: Promise<{ incomplete: string[] }> | undefined;
   let resolved = false;
+  let jobTimer: NodeJS.Timeout | undefined;
+  let jobTick: Promise<void> | undefined;
 
   const requires = (slot: Slot): readonly string[] => slot.definition?.requires ?? [];
+  const optionalRequires = (slot: Slot): readonly string[] => slot.definition?.optionalRequires ?? [];
   const pending = (slot: Slot) => slot.health.state === "starting";
 
   function set(slot: Slot, state: ModuleState, code: string, detail?: string): void {
@@ -171,8 +196,16 @@ export function createModuleHost(options: ModuleHostOptions): ModuleHost {
     for (const slot of slots.values()) {
       if (!slot.entry.enabled) { set(slot, "disabled", "MODULE_DISABLED"); continue; }
       let definition: ModuleDefinition | undefined;
-      try { definition = await loader(slot.entry.id); } catch { definition = undefined; }
-      if (definition?.id !== slot.entry.id) { set(slot, "unavailable", "MODULE_UNKNOWN"); continue; }
+      if (slot.entry.path !== undefined) {
+        const path = externalPath(slot.entry.path);
+        if (path === undefined) { set(slot, "unavailable", "MODULE_PATH_INVALID"); continue; }
+        slot.path = path;
+      }
+      try { definition = await loader(slot.entry.id, slot.path); } catch { definition = undefined; }
+      if (definition?.id !== slot.entry.id) {
+        set(slot, "unavailable", slot.path === undefined ? "MODULE_UNKNOWN" : "MODULE_PATH_INVALID");
+        continue;
+      }
       if (definition.platforms && !definition.platforms.includes(os)) {
         set(slot, "unavailable", "MODULE_PLATFORM_UNSUPPORTED"); continue;
       }
@@ -186,6 +219,19 @@ export function createModuleHost(options: ModuleHostOptions): ModuleHost {
     }
     orderByDependencies(loaded);
     resolved = true;
+  }
+
+  /** The canonical module folder, or undefined when it is missing, not a directory, a symlink path or overlaps a service-owned root or any workspace. */
+  function externalPath(configured: string): string | undefined {
+    try {
+      const path = checkedPath(options.core.resolveFromConfig(configured), "directory");
+      for (const root of options.core.managedRoots) assertDisjoint(root, path);
+      // Agents write in workspaces: a module folder there would let an agent edit code that runs at the next restart.
+      for (const root of [...options.core.ownerWorkspaces, ...options.core.workspaces.map((workspace) => workspace.path)]) {
+        assertDisjoint(root, path);
+      }
+      return path;
+    } catch { return undefined; }
   }
 
   /** Duplicates first (across modules and core), then the `<id>_` naming rule. */
@@ -213,7 +259,7 @@ export function createModuleHost(options: ModuleHostOptions): ModuleHost {
     const definition = slot.definition;
     if (!definition || (!definition.instructions && !definition.abilities?.length)) return;
     let text: string | undefined;
-    try { text = await readInstructions(slot.entry.id); } catch { text = undefined; }
+    try { text = await readInstructions(slot.entry.id, slot.path); } catch { text = undefined; }
     if (text === undefined) set(slot, "unavailable", "MODULE_INSTRUCTIONS_MISSING");
     else slot.instructions = text;
   }
@@ -270,14 +316,32 @@ export function createModuleHost(options: ModuleHostOptions): ModuleHost {
     for (const slot of loaded) if (!color.has(slot)) walk(slot);
     for (const slot of cyclic) if (pending(slot)) set(slot, "unavailable", "MODULE_DEPENDENCY_CYCLE");
 
+    // Start-order edges: every hard edge, then each optional edge unless it would close a cycle with the edges
+    // already accepted (so an optional edge never overrides a hard one and never marks a module unavailable).
+    const edges = new Map<Slot, Slot[]>(loaded.map((slot) => [slot, []]));
+    const reaches = (from: Slot, target: Slot, seen = new Set<Slot>()): boolean => {
+      if (from === target) return true;
+      if (seen.has(from)) return false;
+      seen.add(from);
+      return (edges.get(from) ?? []).some((next) => reaches(next, target, seen));
+    };
+    for (const slot of loaded) {
+      for (const id of requires(slot)) {
+        const next = slots.get(id);
+        if (next?.definition) edges.get(slot)!.push(next);
+      }
+    }
+    for (const slot of loaded) {
+      for (const id of optionalRequires(slot)) {
+        const next = slots.get(id);
+        if (next?.definition && next !== slot && !reaches(next, slot)) edges.get(slot)!.push(next);
+      }
+    }
     const visited = new Set<Slot>();
     const visit = (slot: Slot): void => {
       if (visited.has(slot)) return;
       visited.add(slot);
-      for (const id of requires(slot)) {
-        const next = slots.get(id);
-        if (next?.definition) visit(next);
-      }
+      for (const next of edges.get(slot) ?? []) visit(next);
       if (!pending(slot)) return;
       const missing = requires(slot).find((id) => {
         const dependency = slots.get(id);
@@ -298,6 +362,7 @@ export function createModuleHost(options: ModuleHostOptions): ModuleHost {
       if (missing !== undefined) { set(slot, "unavailable", "MODULE_DEPENDENCY_UNAVAILABLE", missing); continue; }
       await startOne(slot);
     }
+    startJobs();
   }
 
   /** `ModuleChat` of one module: false without a bridge, after its stop, or when the bridge throws. */
@@ -324,6 +389,83 @@ export function createModuleHost(options: ModuleHostOptions): ModuleHost {
     };
   }
 
+  /** `ModuleSchedule` of one module over the core store; after the module stops it does nothing. */
+  function moduleSchedule(slot: Slot, signal: AbortSignal): ModuleSchedule {
+    const id = slot.entry.id;
+    const store = () => signal.aborted ? undefined : options.jobs?.();
+    return {
+      at(key, dueAt, payload) {
+        const target = store();
+        if (signal.aborted) return;
+        if (!target) throw new ModuleError("MODULE_SCHEDULER_UNAVAILABLE");
+        let text: string | undefined;
+        try { text = JSON.stringify(payload); } catch { text = undefined; }
+        if (typeof key !== "string" || !key || key.length > JOB_KEY_MAX || !Number.isSafeInteger(dueAt) || dueAt < 0 ||
+            text === undefined || text.length > JOB_PAYLOAD_MAX) throw new ModuleError("MODULE_JOB_INVALID");
+        target.put(id, key, dueAt, JSON.parse(text) as ModuleJob["payload"], now());
+      },
+      cancel(key) { return store()?.cancel(id, key) ?? false; },
+      list() { return (store()?.list(id) ?? []).map(({ key, dueAt, payload }) => ({ key, dueAt, payload })); },
+      onDue(handler) { slot.jobHandlers.due = handler; },
+      onMissed(handler) { slot.jobHandlers.missed = handler; },
+    };
+  }
+
+  /** One poll: every ready module's due jobs are taken (removed) first, then handed to its handler. */
+  async function pollJobs(startup: boolean): Promise<void> {
+    const store = options.jobs?.();
+    if (!store) return;
+    const grace = options.jobGraceMs ?? MODULE_JOB_GRACE_MS;
+    for (const slot of started) {
+      const id = slot.entry.id;
+      const due = slot.jobHandlers.due;
+      if (stopping || slot.controller?.signal.aborted || slot.health.state !== "ready" || !due) continue;
+      let jobs: ReturnType<ModuleJobStore["takeDue"]>;
+      const timestamp = now();
+      try { jobs = store.takeDue(id, timestamp); } catch { sink.record("MODULE_JOB_STORE_FAILED", { module: id }); continue; }
+      let dropped = 0;
+      for (const [index, job] of jobs.entries()) {
+        if (stopping || slot.controller?.signal.aborted) {
+          // Stopped mid-batch: keep the rest for the next start (overdue ones then go to `onMissed`).
+          try {
+            const present = new Set(store.list(id).map((item) => item.key));
+            for (const rest of jobs.slice(index)) if (!present.has(rest.key)) store.put(id, rest.key, rest.dueAt, rest.payload, now());
+          } catch { sink.record("MODULE_JOB_STORE_FAILED", { module: id }); }
+          break;
+        }
+        const { key, dueAt, payload } = job;
+        const handler = startup && timestamp - dueAt > grace ? slot.jobHandlers.missed : due;
+        if (!handler) { dropped += 1; continue; }
+        await runJobHandler(id, handler, { key, dueAt, payload });
+      }
+      if (dropped) sink.record("MODULE_JOB_DROPPED", { module: id, count: dropped });
+    }
+  }
+
+  /** Never throws; a throwing or hung (`MODULE_JOB_HANDLER_TIMEOUT_MS`) handler is only recorded. */
+  async function runJobHandler(id: string, handler: JobHandler, job: ModuleJob): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const outcome = await Promise.race([
+        Promise.resolve().then(() => handler(job)).then(() => "done" as const),
+        new Promise<"timeout">((resolve) => { timer = setTimeout(() => resolve("timeout"), options.jobHandlerTimeoutMs ?? MODULE_JOB_HANDLER_TIMEOUT_MS); }),
+      ]);
+      if (outcome === "timeout") sink.record("MODULE_JOB_TIMEOUT", { module: id });
+    } catch { sink.record("MODULE_JOB_FAILED", { module: id }); }
+    finally { clearTimeout(timer); }
+  }
+
+  function startJobs(): void {
+    if (stopping || jobTimer || !options.jobs) return;
+    const run = (startup: boolean) => {
+      if (jobTick || stopping) return;
+      jobTick = pollJobs(startup).catch(() => { sink.record("MODULE_JOB_POLL_FAILED"); }).finally(() => { jobTick = undefined; });
+    };
+    run(true);
+    jobTimer = setInterval(() => { run(false); }, options.jobPollIntervalMs ?? MODULE_JOB_POLL_MS);
+    jobTimer.unref();
+  }
+
   async function startOne(slot: Slot): Promise<void> {
     const definition = slot.definition;
     if (!definition) return;
@@ -345,6 +487,11 @@ export function createModuleHost(options: ModuleHostOptions): ModuleHost {
         }
         return target.instance.provides as T;
       },
+      optional<T>(dependency: string): T | undefined {
+        const target = slots.get(dependency);
+        if (!optionalRequires(slot).includes(dependency) || target?.health.state !== "ready" || !target.instance) return undefined;
+        return target.instance.provides as T;
+      },
       run(task) {
         (async () => { await task(); })().catch((error: unknown) => {
           if (!controller.signal.aborted) fail(slot, errorCode(error, "MODULE_FAILED"));
@@ -356,6 +503,7 @@ export function createModuleHost(options: ModuleHostOptions): ModuleHost {
       },
       signal: controller.signal,
       chat: moduleChat(slot, controller.signal),
+      schedule: moduleSchedule(slot, controller.signal),
     };
     let instance: ModuleInstance;
     try {
@@ -397,6 +545,13 @@ export function createModuleHost(options: ModuleHostOptions): ModuleHost {
 
   async function stopAll(): Promise<{ incomplete: string[] }> {
     for (const slot of slots.values()) slot.controller?.abort();
+    clearInterval(jobTimer);
+    jobTimer = undefined;
+    if (jobTick) {
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([jobTick, new Promise<void>((resolve) => { timer = setTimeout(resolve, stopTimeoutMs); })]);
+      clearTimeout(timer);
+    }
     // A start in flight sees the aborted signal; wait for it (bounded) so its instance is stopped too.
     if (starting) {
       let timer: NodeJS.Timeout | undefined;
@@ -472,6 +627,7 @@ export function createModuleHost(options: ModuleHostOptions): ModuleHost {
           ...(health.detail === undefined ? {} : { detail: health.detail }),
           ...(why ? { cause: why.cause, fix: why.fix } : {}),
           requires: [...requires(slot)],
+          optionalRequires: [...optionalRequires(slot)],
           agents: [...entry.agents],
           ...(status === undefined ? {} : { status }),
           ...(entry.movedSettings ? { movedSettings: { ...entry.movedSettings } } : {}),

@@ -26,6 +26,8 @@ const moduleEntrySchema = z.object({
   enabled: z.boolean().optional(),
   agents: z.array(nonempty).optional(),
   settings: z.unknown().optional(),
+  /** External module folder (built entry `dist/index.js`); absolute or relative to the config file's directory. */
+  path: nonempty.optional(),
 }).strict();
 const mcpSchema = z.discriminatedUnion("type", [
   z.object({
@@ -298,7 +300,8 @@ export function moduleEntries(config: Pick<ServiceConfig, "modules" | "recording
   const entries: ModuleEntry[] = [];
   for (const [id, entry] of Object.entries(config.modules ?? {})) {
     if (!MODULE_ID.test(id)) throw new ConfigError("MODULE_ID_INVALID");
-    entries.push({ id, enabled: entry.enabled ?? true, agents: [...entry.agents ?? []], settings: entry.settings });
+    entries.push({ id, enabled: entry.enabled ?? true, agents: [...entry.agents ?? []], settings: entry.settings,
+      ...(entry.path === undefined ? {} : { path: entry.path }) });
   }
   if (config.recordings !== undefined) {
     if (entries.some((entry) => entry.id === "recordings")) throw new ConfigError("MODULE_SETTINGS_DUPLICATED");

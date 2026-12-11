@@ -16,7 +16,7 @@ export type { Json, Scope } from "../domain.js";
 export {
   errorCode, FIXED_CODE, ModuleError,
   type AbilityCall, type AbilityResult, type AbilitySpec, type CoreOffer, type ModuleCheck, type ModuleContext,
-  type ModuleDefinition, type ModuleInstance, type ModuleReason, type PrepareResult,
+  type ModuleDefinition, type ModuleInstance, type ModuleJob, type ModuleReason, type ModuleSchedule, type PrepareResult,
 } from "./contract.js";
 export type { ModuleChat } from "./contract.js";
 export type { EndedRun, RunActivity, WorkspaceGate } from "../application/workspace-gate.js";

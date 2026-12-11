@@ -429,6 +429,42 @@ provision OAuth independently on a replacement machine. Restart recovery
 invalidates old callbacks and marks interrupted work without replaying it.
 
 
+## Owner-local module MCP
+
+The running native service exposes enabled, ready modules to local MCP clients without
+starting another service or scheduler. Configure your owner's local Claude session with
+a stdio server declaration like this (replace the placeholder paths; use a Node 24 binary):
+
+```json
+{
+  "mcpServers": {
+    "densemble": {
+      "command": "/absolute/path/to/node",
+      "args": [
+        "/absolute/path/to/Densemble/dist/main.js",
+        "mcp",
+        "--config",
+        "/absolute/path/to/config.local.json"
+      ]
+    }
+  }
+}
+```
+
+Use the executable directly, **not `npm start`**, whose banner would corrupt MCP stdout.
+The config must belong to the already-running instance. The bridge reads only its runtime
+data location, and supports `--config` or `DENSEMBLE_CONFIG`; there is no separate token.
+Both processes must run as the same OS user, with access to the private Unix socket.
+This is owner access, bypassing Telegram agent allowlists; do not configure it in untrusted
+agent sessions or forward the socket. Module-specific hard limits still apply.
+
+`LOCAL_MCP_NOT_RUNNING` means the private endpoint is absent/unreachable;
+`LOCAL_MCP_ACCESS_DENIED` means its ownership or permissions are unsafe;
+`LOCAL_MCP_CONNECTION_FAILED` means an established/attempted connection failed.
+Errors go to stderr, never protocol stdout. Reconnect after a service restart. Containers
+need the client process in the same container/user namespace; host-to-container socket
+forwarding and remote access are not provided. See the [complete contract](contracts.md#owner-local-mcp).
+
 ## Manual OAuth login for the service-only home
 
 From the repository root, explicitly provision a private, non-symlinked

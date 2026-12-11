@@ -68,6 +68,8 @@ describe("git-sync module", () => {
     settings: settings(), dataPath, diagnostics: { record: () => undefined }, core, signal: controller.signal,
     require: () => { throw new Error("none"); }, run: (task) => { tasks.push(task()); }, fail: () => undefined, recovered: () => undefined,
     chat: { send: () => false, sendFile: async () => false, wake: async () => false },
+    optional: () => undefined,
+    schedule: { at: () => undefined, cancel: () => false, list: () => [], onDue: () => undefined, onMissed: () => undefined },
   });
   const call = (owner = true): AbilityCall => ({ scope: { ownerId: 1, botId: "barry", chatId: 1, topicId: null }, agentId: "barry", userId: 1,
     owner, workspace: root, signal: new AbortController().signal });

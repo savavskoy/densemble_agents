@@ -44,6 +44,7 @@ export function fakeCore(overrides: Partial<CoreOffer> = {}): CoreOffer {
     notifyOwner: () => false,
     canNotifyOwner: false,
     wakeRunChat: async () => false,
+    secrets: { get: () => undefined },
     protectPaths: () => undefined,
     ...overrides,
   };

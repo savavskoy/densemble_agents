@@ -128,6 +128,16 @@ export interface ProactivityStore {
   settleOccurrence(id: string, outcome: ProactiveOccurrenceOutcome, now?: number): boolean;
   syntheticId(occurrenceId: string): number;
 }
+/** A module's scheduled job (`ModuleContext.schedule`); the store is scoped by `moduleId`. */
+export interface ModuleJobRecord { moduleId: string; key: string; dueAt: number; payload: Json }
+export interface ModuleJobStore {
+  /** Idempotent per (module, key): the same key replaces the job. */
+  put(moduleId: string, key: string, dueAt: number, payload: Json, now?: number): void;
+  cancel(moduleId: string, key: string): boolean;
+  list(moduleId: string): ModuleJobRecord[];
+  /** Removes and returns the module's jobs due at `now` in one transaction, so a job is handed out at most once. */
+  takeDue(moduleId: string, now: number): ModuleJobRecord[];
+}
 export interface Recovery {
   interruptedRuns: Run[];
   invalidatedRequests: number;
@@ -142,6 +152,7 @@ export interface StateStore {
   outbox: OutboxStore;
   attachments: AttachmentStore;
   proactivity: ProactivityStore;
+  moduleJobs: ModuleJobStore;
   recover(now?: number): Recovery;
   cleanup(options: { before: number; now?: number }): { inputs: number; requests: number; outbox: number };
   backup(destination: string): Promise<void>;

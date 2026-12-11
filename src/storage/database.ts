@@ -150,6 +150,12 @@ CREATE INDEX proactive_items_due ON proactive_items(status,next_due_at);
 CREATE INDEX proactive_items_conversation ON proactive_items(conversation_id,status);
 INSERT INTO proactive_occurrences SELECT * FROM proactive_occurrences_keep;
 DROP TABLE proactive_occurrences_keep;
+`, `
+CREATE TABLE module_jobs (
+ module_id TEXT NOT NULL, key TEXT NOT NULL, due_at INTEGER NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL,
+ PRIMARY KEY(module_id,key)
+);
+CREATE INDEX module_jobs_due ON module_jobs(module_id,due_at);
 `];
 
 export class Connection {

@@ -16,12 +16,14 @@ describe("explicit service CLI operations", () => {
     expect(parseArguments(["recordings-status"])).toEqual({ command: "recordings-status", config: "config.local.json" });
     expect(parseArguments(["modules-status", "--json"])).toEqual({ command: "modules-status", config: "config.local.json", json: true });
     expect(parseArguments(["modules-status"])).toEqual({ command: "modules-status", config: "config.local.json" });
+    expect(parseArguments(["mcp", "--config", "private.json"])).toEqual({ command: "mcp", config: "private.json" });
   });
   it.each([
     ["unknown"], ["start", "--config"], ["start", "--config", "--target"],
     ["backup"], ["start", "--target", "/private/backup"], ["doctor", "--verbose"],
     ["doctor", "--config", "a", "--config", "b"], ["doctor", "--json"], ["recordings-status", "--json", "--json"],
     ["recordings-status", "--target", "/x"], ["modules-status", "--json", "--json"], ["modules-status", "--target", "/x"],
+    ["mcp", "--json"], ["mcp", "--target", "/x"],
   ])("rejects unsupported or incomplete arguments %j", (...args) => {
     expect(() => parseArguments(args)).toThrow();
   });

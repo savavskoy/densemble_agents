@@ -296,7 +296,7 @@ module authors: [`src/modules/README.md`](../src/modules/README.md).
   (default `true`; `false` → nothing loaded, checked or run), `agents` (persona ids allowed to
   use the module's abilities, default `[]`; an unknown id → `MODULE_AGENT_UNKNOWN`) and
   `settings` (opaque to the core, validated by the module at start; relative paths resolve
-  from the config file's directory).
+  from the config file's directory) and `path` (optional, see "External modules").
 - `coordinatorAgentId` (optional) must be a persona with an owner private binding, else
   `COORDINATOR_BINDING_MISSING`.
 - Legacy top-level `recordings` = `modules.recordings` with `enabled: true`, `agents: []` and
@@ -306,12 +306,70 @@ module authors: [`src/modules/README.md`](../src/modules/README.md).
   start (unknown id, invalid settings, `prepare` path codes, missing prerequisites) affects
   only that module. Changes take effect on `make restart`; nothing switches a module at runtime.
 
+### Owner-local MCP
+
+- The running service exposes ready module abilities on a private Unix-domain socket at
+  `runtimeDataPath/modules/owner-mcp.sock` (socket mode `0600`; parent directory `0700`,
+  owned by the service's OS user, no symlink ancestors). It removes its socket on graceful
+  shutdown and replaces a stale socket only after confirming that no process is listening.
+  Socket paths must fit within 100 UTF-8 bytes.
+- `node dist/main.js mcp --config /absolute/config.local.json` bridges MCP stdio to that socket. Configure the
+  owner's local Claude session to launch this command; the Densemble service must already be
+  running. The bridge resolves only `runtimeDataPath` relative to the config file, without
+  loading secrets, agents or modules. It does not start a second service, poll Telegram,
+  run another scheduler, acquire the process lock or open another database.
+- This endpoint is local-owner access: ability calls use `agentId: "owner-local"`, the configured
+  owner id, and the owner's service workspace. The chat scope uses the owner's private binding
+  (prefer the coordinator), never another user's binding. If no owner-private binding exists,
+  chat operations still fail their usual live-scope checks. Clients cannot supply identity or
+  workspace. Agent allowlists do not apply; module-level owner checks and hard limits still do.
+  Only `ready` abilities are listed and calls go through the host's live readiness/input checks.
+- Trust boundary: the local OS account, **not** a Telegram login or MCP client name. Any process
+  with that account's privileges can invoke these owner abilities. Do not share the account,
+  forward the socket, or expose this command to untrusted managed agents. The proxy also checks
+  endpoint ownership and private modes before connecting; it refuses symlinks/non-sockets.
+- The dependency-free Node transport implements MCP `initialize`, `ping`, `tools/list`,
+  `tools/call`, and cancellation notifications. Messages are newline-delimited UTF-8 JSON-RPC.
+  Supported protocol versions: `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`;
+  an unsupported version negotiates `2025-11-25`. No resources/prompts/tasks are advertised.
+  Tool schemas describe **inputs** (including optional defaults), not transformed outputs.
+  Cancellation signals reach the module; modules must cooperate, and completed external effects
+  cannot be undone. Client EOF drains pending replies; service shutdown aborts active calls.
+- Limits: 1 MiB per message, 64 active requests per connection and 64 connections. Oversized
+  input or request overflow closes the connection; oversized output produces a fixed RPC error.
+  Malformed requests and thrown module errors never echo request contents or exception text.
+- No request or response is logged by the bridge. Invalid or unavailable module calls return
+  fixed protocol errors/results; core adds no secrets. Modules remain responsible for keeping
+  credentials out of their own results/instructions. Startup/connect failures use fixed
+  `LOCAL_MCP_*` codes on stderr only. See [native client setup](native-setup.md#owner-local-module-mcp).
+
+Transport/version decisions follow the MCP
+[stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#stdio)
+and [lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)
+contracts. This small tools-only adapter reuses the service's existing host; it does not
+instantiate an MCP SDK or a second module host in the client process.
+
+### External modules
+
+- `modules.<id>.path` (absolute or relative to the config file's directory) makes the host
+  import the module's built entry `<path>/dist/index.js`, else `<path>/index.js`, instead of
+  `src/modules/<id>/index.js`; its `INSTRUCTIONS.md` is read from `<path>/`. The same checks
+  apply: `module.id` equals the key and the definition has its shape.
+- The path must be an existing directory reached without symlinks and must not overlap any
+  service-owned root (`CoreOffer.managedRoots`: code root, config file, runtime data and home,
+  Copilot/Claude homes, secrets file) nor any workspace (`ownerWorkspaces` and every configured
+  workspace path): agents write there, and the module's code runs at the next restart. Anything wrong with it, including a folder that holds no
+  valid module, makes only that module `unavailable` with `MODULE_PATH_INVALID` (Ukrainian
+  cause and fix, as the other host codes). Without `path` an unknown id stays `MODULE_UNKNOWN`.
+- `ModuleLoader` is `(id: string, path?: string) => Promise<ModuleDefinition | undefined>`; the
+  host passes the canonical path. Tests inject a loader as before.
+
 ### Health
 
 | State | Codes |
 |---|---|
 | `disabled` | `MODULE_DISABLED` |
-| `unavailable` | `MODULE_UNKNOWN`, `MODULE_PLATFORM_UNSUPPORTED` (module's `platforms` excludes this OS), `MODULE_SETTINGS_INVALID`, `MODULE_DEPENDENCY_UNAVAILABLE` (`detail` = dependency id), `MODULE_DEPENDENCY_CYCLE`, `MODULE_ABILITY_DUPLICATE`, `MODULE_ABILITY_INVALID`, `MODULE_INSTRUCTIONS_MISSING`, module codes (e.g. `RECORDING_MODEL_MISSING`, `RECORDINGS_PATH_OUTSIDE_WORKSPACE`) |
+| `unavailable` | `MODULE_UNKNOWN`, `MODULE_PATH_INVALID` (see "External modules"), `MODULE_PLATFORM_UNSUPPORTED` (module's `platforms` excludes this OS), `MODULE_SETTINGS_INVALID`, `MODULE_DEPENDENCY_UNAVAILABLE` (`detail` = dependency id), `MODULE_DEPENDENCY_CYCLE`, `MODULE_ABILITY_DUPLICATE`, `MODULE_ABILITY_INVALID`, `MODULE_INSTRUCTIONS_MISSING`, module codes (e.g. `RECORDING_MODEL_MISSING`, `RECORDINGS_PATH_OUTSIDE_WORKSPACE`) |
 | `starting` | `MODULE_STARTING` |
 | `ready` | `MODULE_READY` |
 | `failed` | `MODULE_START_FAILED`, `MODULE_FAILED`, module codes from `ctx.fail` or a `ctx.run` rejection (e.g. `RECORDINGS_FOLDER_UNREADABLE`) |
@@ -323,11 +381,21 @@ module authors: [`src/modules/README.md`](../src/modules/README.md).
 - A module that leaves `ready` makes its dependents `unavailable`
   (`MODULE_DEPENDENCY_UNAVAILABLE`) until the next restart. `ctx.recovered()` returns a
   `failed` module to `ready`.
+- Optional dependencies: `optionalRequires: ["<id>", …]` on the definition. Enabled, resolved
+  optional modules start before the module; one that is missing, disabled, `unavailable` or
+  `failed` never changes the module's health, and a later failure of it does not take the module
+  down. `ctx.optional<T>(id)` returns that module's `provides` only while it is `ready` (and
+  only for a declared id), else `undefined`; `ctx.require` stays for hard `requires`. Optional
+  edges only order the start: all hard edges are honoured first, then an optional edge is used
+  only if it closes no cycle with the edges already accepted (so which of several conflicting
+  optional edges wins may depend on config order); a cycle of hard `requires` is still
+  `MODULE_DEPENDENCY_CYCLE`.
 - Every code has a Ukrainian `cause` and `fix` (host texts for `MODULE_*`, the module's
   `reasons` for its own). Codes are fixed strings; diagnostics carry the module id and state,
   never paths, content or secrets. Host diagnostics: the health codes above plus
   `MODULE_SETTINGS_ISSUES` (`count`), `MODULE_ABILITY_FAILED`, `MODULE_ABILITY_REFUSED`,
-  `MODULE_STATE_WRITE_FAILED`.
+  `MODULE_STATE_WRITE_FAILED`, `MODULE_JOB_FAILED`, `MODULE_JOB_TIMEOUT`, `MODULE_JOB_DROPPED`,
+  `MODULE_JOB_STORE_FAILED`, `MODULE_JOB_POLL_FAILED`.
 
 ### Files
 
@@ -340,7 +408,8 @@ runtimeDataPath/modules/notices.json { version: 1, modules: { <id>: { notified: 
 - `state.json` (0600, atomic) is written at start, on every health change and every 60 s;
   `modules-status [--json]` (`make modules-status`) reads it without the process lock and
   treats it as "service not running" when older than 3 minutes. A row: `id`, `version?`,
-  `enabled`, `state`, `code`, `detail?`, `cause?`, `fix?`, `requires`, `agents`, `status?`
+  `enabled`, `state`, `code`, `detail?`, `cause?`, `fix?`, `requires` (hard only),
+  `optionalRequires` (absent in snapshots of an older service), `agents`, `status?`
   (one line from the module), `movedSettings?`.
 - The owner's Telegram `/status` adds a «Модулі» section from the same rows. `doctor` adds
   `module:<id>` (`MODULE_DISABLED` ready for a disabled module, `MODULE_ENABLED` or the
@@ -380,6 +449,53 @@ runtimeDataPath/modules/notices.json { version: 1, modules: { <id>: { notified: 
   `module:<id>:<dedupKey>`; a wake's synthetic update id is derived from it). Before the
   application is ready, while stopping, after the module stops, or when the bridge throws
   (`MODULE_CHAT_FAILED`) it returns `false`.
+
+### Module scheduler
+
+- `ctx.schedule` keeps durable one-shot jobs of the module in the core state store (table
+  `module_jobs`, primary key `(module_id, key)`, so a module only ever sees its own):
+  `at(key, dueAt, payload: Json): void` (epoch ms; the same `key` replaces the job; key 1–200
+  characters, `dueAt` a non-negative integer, payload JSON ≤ 64 KB, else
+  `MODULE_JOB_INVALID`; `MODULE_SCHEDULER_UNAVAILABLE` where there is no state store),
+  `cancel(key): boolean`, `list(): { key, dueAt, payload }[]`, `onDue(handler)` and
+  `onMissed(handler)` (one handler each, a later call replaces it; register them in `start`).
+  A handler receives `{ key, dueAt, payload }`. After the module stops, `at`/`cancel`/`list` do
+  nothing.
+- The host polls every 15 s (and once right after the modules start). The due jobs of a ready
+  module are removed from the store in the same transaction that reads them, then the handler
+  runs: a job fires at most once, a crash or a throwing handler (`MODULE_JOB_FAILED`) never
+  repeats it. Handlers of one tick run one after another; one that has not settled after 60 s
+  is abandoned (`MODULE_JOB_TIMEOUT`; it keeps running, its job is already gone). If the
+  module stops mid-batch, the jobs not yet run are put back into the store (unless the module
+  already scheduled that key again) and are handled after the next start. Stopping waits for a
+  running handler only up to the stop timeout.
+- Only the first poll after the service starts distinguishes missed jobs: one overdue by more
+  than 120 s goes to `onMissed` (dropped when the module registered none: one
+  `MODULE_JOB_DROPPED` per module per poll, with `count` = jobs dropped); every other due job
+  goes to `onDue`. Register both handlers during `start()`: that poll runs right after all
+  modules have started, so a job `at()` schedules during `start()` with a time more than 120 s
+  in the past is delivered to `onMissed`, not `onDue`. Jobs of a module that is not ready, or has no
+  `onDue`, stay in the store. Quiet hours do not apply. The poller stops with the host.
+- Schema migration 5 adds `module_jobs`.
+
+### Module secrets
+
+- `core.secrets.get(name): string | undefined` returns a string from the root
+  `secrets.local.json` under `modules.<moduleId>.<name>`; the host fixes the module id, so a
+  module reads only its own keys, never other modules' or core secrets. `name` is
+  `^[A-Za-z0-9_-]{1,64}$` (no dots). Absent, empty, non-string values, a bad name or an
+  unreadable file give `undefined`; `prepare` and `doctor` get no secrets. The file is read on
+  every call (a rotated value needs no restart). Values never appear in the state report,
+  `densemble_state`, `state.json` or diagnostics; a module must not log them either. Read-only:
+  there is no setter.
+- The secrets file is always registered with the agent Git guard (`secretFiles`), whatever a
+  module passes to `core.protectPaths`; engines already deny agents the file itself.
+- The entire `runtimeDataPath/modules/` tree is registered as protected private data before
+  either agent engine starts, including disabled/future modules and refreshed credential
+  vaults. Module path registration updates (including clearing Git roots/keys) cannot remove
+  this baseline. Ordinary file, search and shell tool access is refused even for owner-context
+  managed agents; modules expose approved data through abilities or workspace exports instead.
+  This is a tool guard, not isolation from arbitrary processes running under the same OS user.
 
 ### Coordinator notices
 

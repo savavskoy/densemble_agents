@@ -21,6 +21,15 @@ async function main(): Promise<void> {
     return;
   }
   if (process.versions.node.split(".")[0] !== "24") throw new Error("NODE_24_REQUIRED");
+  if (args.command === "mcp") {
+    const { localModuleMcpSocket, proxyLocalModuleMcp } = await import("./modules/local-mcp.js");
+    await proxyLocalModuleMcp({
+      socketPath: await localModuleMcpSocket(args.config),
+      input: process.stdin,
+      output: process.stdout,
+    });
+    return;
+  }
   const config = loadConfig(args.config, { codeRoot });
   assertStateMounted(platform, [config.config.runtimeDataPath, config.config.runtimeHomePath,
     ...(config.config.claudeCode ? [config.config.claudeCode.homePath] : [])]);
