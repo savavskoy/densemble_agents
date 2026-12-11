@@ -1,9 +1,12 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_WORKSPACE_ID, workspacesFor, type WorkspaceConfig } from "../config/index.js";
+import { isWithin } from "../config/paths.js";
 import type { Scope, Session } from "../domain.js";
 
-type Config = WorkspaceConfig & { workspacePath: string; runtimeDataPath: string };
+type Config = WorkspaceConfig & {
+  workspacePath: string; runtimeDataPath: string; agents?: { id: string; canonicalPath: string }[] | undefined;
+};
 export type WorkspaceCommand =
   | { kind: "list" } | { kind: "select"; id: string } | { kind: "usage" };
 
@@ -35,10 +38,19 @@ export function workspaceRequiredText(config: Config, session: Session): string 
     : "Для вас не налаштовано жодного workspace. Зверніться до власника сервісу.";
 }
 
-/** The owner starts in the service workspace; others only in their single workspace, else an empty lobby. */
+/**
+ * The owner starts in the service workspace, unless the bot's agent is defined in another workspace
+ * (`agentSource`) that is the only one the bot offers: then the session starts there. Others start only
+ * in their single workspace, else an empty lobby.
+ */
 export function defaultSessionWorkspace(config: Config, scope: Scope): string {
-  if (scope.ownerId === config.ownerId) return config.workspacePath;
   const available = workspacesFor(config, scope.ownerId, scope.botId);
+  if (scope.ownerId === config.ownerId) {
+    const agentId = config.bots.find((bot) => bot.id === scope.botId)?.agentId;
+    const agent = config.agents?.find((entry) => entry.id === agentId);
+    const foreign = agent !== undefined && !isWithin(config.workspacePath, agent.canonicalPath);
+    return foreign && available.length === 1 ? available[0]!.path : config.workspacePath;
+  }
   if (available.length === 1) return available[0]!.path;
   const lobby = join(config.runtimeDataPath, "lobby");
   mkdirSync(lobby, { recursive: true, mode: 0o700 });
