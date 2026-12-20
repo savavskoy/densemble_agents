@@ -63,6 +63,8 @@ export interface Application extends IngressHandler {
    * coordinator chat exists or the application is stopping.
    */
   notifyCoordinator(text: string, dedupKey: string): boolean;
+  /** As `notifyCoordinator`, to the owner's private chat with a bot serving `agentId`; false when there is none. */
+  notifyAgent(agentId: string, text: string, dedupKey: string): boolean;
   /** Core side of `ModuleContext.chat` (spec 006); refuses once the application stops. */
   moduleChat: ModuleChatBridge;
   /**
@@ -829,8 +831,8 @@ export function createApplication(options: ApplicationOptions): Application {
     try { section = formatModulesSection(options.modules.report()); } catch { return ""; }
     return section ? `\n\n${section}` : "";
   }
-  function coordinatorScope(): Scope | undefined {
-    const agentId = config.config.coordinatorAgentId;
+  /** The owner's private chat with a bot serving `agentId` (a Copilot bot preferred). */
+  function ownerChatScope(agentId: string | undefined): Scope | undefined {
     if (agentId === undefined) return undefined;
     const ownerId = config.config.ownerId;
     const chats = config.config.bots.filter((bot) => bot.agentId === agentId).flatMap((bot) =>
@@ -842,8 +844,11 @@ export function createApplication(options: ApplicationOptions): Application {
     return { ownerId: scopeOwnerId(config.config, binding), botId: binding.botId, chatId: binding.chatId, topicId: binding.topicId };
   }
   function notifyCoordinator(value: string, dedupKey: string): boolean {
+    return notifyAgent(config.config.coordinatorAgentId, value, dedupKey);
+  }
+  function notifyAgent(agentId: string | undefined, value: string, dedupKey: string): boolean {
     if (stopped || closing || !value.trim() || !dedupKey.trim()) return false;
-    const scope = coordinatorScope();
+    const scope = ownerChatScope(agentId);
     if (!scope) return false;
     try {
       if (store.outbox.list(scope).some((item) => item.dedupKey === dedupKey)) return true;
@@ -1224,6 +1229,7 @@ export function createApplication(options: ApplicationOptions): Application {
     },
     triggerProactive,
     notifyCoordinator,
+    notifyAgent,
     moduleChat,
     wakeRunChat,
     shutdown() {

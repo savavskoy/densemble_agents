@@ -182,4 +182,16 @@ describe("Application.notifyCoordinator", () => {
       ]));
     } finally { await f.close(); }
   });
+
+  it("notifyAgent reaches the owner's private chat with the given agent, once per dedup key", async () => {
+    const f = fixture();
+    try {
+      expect(f.app.notifyAgent("unknown-agent", "Пост вийшов.", "post:1:head")).toBe(false);
+      expect(f.app.notifyAgent("synthetic-agent", "Пост вийшов.", "post:1:head")).toBe(true);
+      expect(f.app.notifyAgent("synthetic-agent", "Пост вийшов.", "post:1:head")).toBe(true);
+      expect(f.app.notifyAgent("synthetic-agent", " ", "post:1:text")).toBe(false);
+      const items = f.store.outbox.list(scope).filter((item) => item.dedupKey.startsWith("post:"));
+      expect(items.map((item) => item.payload)).toEqual([{ kind: "text", text: "Пост вийшов." }]);
+    } finally { await f.close(); }
+  });
 });

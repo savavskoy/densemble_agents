@@ -43,6 +43,7 @@ export function fakeCore(overrides: Partial<CoreOffer> = {}): CoreOffer {
     gate: createWorkspaceGate({ record: () => undefined }),
     notifyOwner: () => false,
     canNotifyOwner: false,
+    notifyOwnerAs: () => false,
     wakeRunChat: async () => false,
     secrets: { get: () => undefined },
     protectPaths: () => undefined,

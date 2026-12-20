@@ -54,6 +54,12 @@ export interface CoreOffer {
   /** Whether `notifyOwner` has a destination at all (a coordinator is configured). */
   canNotifyOwner: boolean;
   /**
+   * Fixed text, with the same outbox dedup, to the owner's private chat with `agentId`, one of the module's own
+   * `modules.<id>.agents`. False for any other agent, when that agent has no owner private chat, before ready or
+   * while stopping; a module falls back to `notifyOwner`.
+   */
+  notifyOwnerAs(agentId: string, text: string, dedupKey: string): boolean;
+  /**
    * Wakes the agent of `scope` with `[Densemble module <id>] <note>` as its own turn (same mechanics as
    * `ModuleChat.wake`), for a chat that is not necessarily the owner's. Allowed only when `scope` is a
    * configured binding whose current session workspace is `root` or links it; otherwise false. A repeated

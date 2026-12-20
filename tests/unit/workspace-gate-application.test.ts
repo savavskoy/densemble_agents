@@ -193,10 +193,11 @@ describe("CoreOffer workspace seam (spec 008)", () => {
       const { team } = withWorkspaces(f);
       const gate = createWorkspaceGate({ record: () => undefined });
       let notify: ((text: string, key: string) => boolean) | undefined;
+      const notifyAgent = vi.fn(() => true);
       const wake = vi.fn(async () => true);
       const protect = vi.fn();
       const core = createCoreOffer(f.config, new SpeechGate(), { gate, notifyOwner: () => notify,
-        wakeRunChat: () => wake, protectPaths: protect });
+        notifyAgent: () => notifyAgent, wakeRunChat: () => wake, protectPaths: protect });
       expect(core.workspaces.map((workspace) => workspace.id)).toEqual(["team", "shared", "other"]);
       expect(core.workspaces[0]).toEqual({ id: "team", name: "Team", path: team, ownerUserId: 101 });
       expect(core.notifyOwner("x", "k")).toBe(false);
@@ -204,6 +205,7 @@ describe("CoreOffer workspace seam (spec 008)", () => {
       expect(core.notifyOwner("x", "k")).toBe(true);
       // The shared offer has no module identity.
       expect(await core.wakeRunChat(userScope, team, "x", "k")).toBe(false);
+      expect(core.notifyOwnerAs("synthetic-agent", "x", "k")).toBe(false);
       core.protectPaths({ gitRoots: [team], secretFiles: [] });
       expect(protect).toHaveBeenCalledWith({ gitRoots: [team], secretFiles: [] });
       expect(Object.keys(core.gate).sort()).toEqual(["activeRuns", "exclusive", "onRunEnded"]);
@@ -224,6 +226,11 @@ describe("CoreOffer workspace seam (spec 008)", () => {
       expect(await seen!.wakeRunChat(userScope, team, "note", "key")).toBe(true);
       expect(wake).toHaveBeenCalledWith({ id: "git-sync" }, userScope, team, "note", "key");
       expect(await seen!.wakeRunChat(userScope, join(team, ".."), "note", "key2")).toBe(false);
+      // Only the module's own agents (spec 014).
+      expect(seen!.notifyOwnerAs("other-agent", "text", "key")).toBe(false);
+      expect(notifyAgent).not.toHaveBeenCalled();
+      expect(seen!.notifyOwnerAs("synthetic-agent", "text", "key")).toBe(true);
+      expect(notifyAgent).toHaveBeenCalledWith("synthetic-agent", "text", "key");
       await host.stop();
 
       const defaults = createCoreOffer(f.config, new SpeechGate());

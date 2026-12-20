@@ -57,6 +57,10 @@ optional `prepare(settings, core)` for path checks, optional `doctor(settings, c
   `ctx.agents.models(agentId, conversation)` gives the model of the next turn and the models the
   agent's engine offers; `ctx.agents.setModel(agentId, conversation, model)` switches it from the
   next turn, history kept (spec 005 FR-032–FR-033).
+- **Owner notices.** `ctx.core.notifyOwner(text, dedupKey)` sends fixed text to the coordinator
+  chat; `ctx.core.notifyOwnerAs(agentId, text, dedupKey)` to the owner's private chat with one of
+  this module's own agents (false otherwise: fall back to `notifyOwner`). A repeated `dedupKey` is
+  a no-op; a `false` means not sent, so keep the notice and retry.
 - **Secrets.** `ctx.core.secrets.get(name)` reads `modules.<id>.<name>` of the root
   `secrets.local.json` (this module's keys only, read-only, `undefined` when absent). Never put
   a value in diagnostics, status lines, ability results or files.

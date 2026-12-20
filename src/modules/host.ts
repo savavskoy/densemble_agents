@@ -516,7 +516,7 @@ export function createModuleHost(options: ModuleHostOptions): ModuleHost {
       settings: slot.settings,
       dataPath,
       diagnostics: { record: (code, metadata) => { sink.record(code, { ...metadata, module: id }); } },
-      core: moduleCore(options.core, id),
+      core: moduleCore(options.core, id, slot.entry.agents),
       require<T>(dependency: string): T {
         const target = slots.get(dependency);
         if (!requires(slot).includes(dependency) || target?.health.state !== "ready" || !target.instance) {

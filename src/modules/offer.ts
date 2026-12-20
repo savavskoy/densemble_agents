@@ -14,6 +14,7 @@ type ProtectedPaths = Parameters<CoreOffer["protectPaths"]>[0];
 export interface CoreOfferHooks {
   gate?: WorkspaceGate;
   notifyOwner?: () => ((text: string, dedupKey: string) => boolean) | undefined;
+  notifyAgent?: () => ((agentId: string, text: string, dedupKey: string) => boolean) | undefined;
   wakeRunChat?: () => WakeRunChat | undefined;
   protectPaths?: (paths: ProtectedPaths) => void;
 }
@@ -22,7 +23,11 @@ export interface CoreOfferHooks {
 const SECRET_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** The caller-aware parts behind each offer; `moduleCore` binds them to one module. */
-const bindings = new WeakMap<CoreOffer, { wake: WakeRunChat; secret: (moduleId: string, name: string) => string | undefined }>();
+const bindings = new WeakMap<CoreOffer, {
+  wake: WakeRunChat;
+  secret: (moduleId: string, name: string) => string | undefined;
+  notifyAs: (agentId: string, text: string, dedupKey: string) => boolean;
+}>();
 
 /** What the core offers modules, from the loaded configuration; tool defaults match voice transcription. */
 export function createCoreOffer(loaded: LoadedConfig, speechGate: SpeechGate, hooks: CoreOfferHooks = {}): CoreOffer {
@@ -72,24 +77,29 @@ export function createCoreOffer(loaded: LoadedConfig, speechGate: SpeechGate, ho
     },
     notifyOwner: (text, dedupKey) => hooks.notifyOwner?.()?.(text, dedupKey) ?? false,
     canNotifyOwner: config.coordinatorAgentId !== undefined,
+    // Unbound offer (prepare, doctor): no module identity, so no agents of its own.
+    notifyOwnerAs: () => false,
     // Unbound offer (prepare, doctor): no module identity, so no wake.
     wakeRunChat: async () => false,
     // Unbound offer (prepare, doctor): no module identity, so no secrets.
     secrets: { get: () => undefined },
     protectPaths: (paths) => hooks.protectPaths?.(paths),
   };
-  bindings.set(offer, { wake, secret });
+  const notifyAs = (agentId: string, text: string, dedupKey: string): boolean => {
+    try { return hooks.notifyAgent?.()?.(agentId, text, dedupKey) ?? false; } catch { return false; }
+  };
+  bindings.set(offer, { wake, secret, notifyAs });
   return offer;
 }
 
 /**
  * The offer as seen by one started module: `secrets` reads only `modules.<moduleId>` of the secrets file, and `wakeRunChat` carries its id and only reaches roots this module itself
- * registered through `protectPaths` (`gitRoots`); any other root is refused (false).
+ * registered through `protectPaths` (`gitRoots`); any other root is refused (false). `notifyOwnerAs` reaches only `agents`.
  */
-export function moduleCore(core: CoreOffer, moduleId: string): CoreOffer {
+export function moduleCore(core: CoreOffer, moduleId: string, agents: readonly string[] = []): CoreOffer {
   const bound = bindings.get(core);
   if (!bound) return core;
-  const { wake, secret } = bound;
+  const { wake, secret, notifyAs } = bound;
   const caller = { id: moduleId };
   let roots = new Set<string>();
   return {
@@ -100,5 +110,6 @@ export function moduleCore(core: CoreOffer, moduleId: string): CoreOffer {
     },
     wakeRunChat: async (scope, root, note, dedupKey) => roots.has(root) ? wake(caller, scope, root, note, dedupKey) : false,
     secrets: { get: (name) => secret(moduleId, name) },
+    notifyOwnerAs: (agentId, text, dedupKey) => agents.includes(agentId) ? notifyAs(agentId, text, dedupKey) : false,
   };
 }

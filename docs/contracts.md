@@ -562,6 +562,12 @@ runtimeDataPath/modules/notices.json { version: 1, modules: { <id>: { notified: 
   restarts, so a persisting failure is not re-sent.
 - During `quietHours` a notice waits (`pending`) and goes once per module after the window,
   unless the reason is `urgent`. Re-evaluated every 60 s. No coordinator → no notices.
+- A module's own notices: `CoreOffer.notifyOwner(text, dedupKey)` goes to the coordinator chat;
+  `CoreOffer.notifyOwnerAs(agentId, text, dedupKey)` (spec 014) goes, with the same fixed text and
+  outbox dedup, to the owner's private chat with `agentId` (a Copilot bot preferred). The host
+  binds the caller: only an agent of `modules.<id>.agents`; false for any other agent, an agent
+  with no owner private binding, before ready or while stopping, so a module falls back to
+  `notifyOwner`. Quiet hours are the module's own concern, as for `notifyOwner`.
 
 ## Recording transcription
 

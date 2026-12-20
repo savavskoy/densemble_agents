@@ -104,6 +104,10 @@ export async function startService(config: LoadedConfig, options: { shutdownTime
         const app = ready();
         return app && config.config.coordinatorAgentId !== undefined ? (text, key) => app.notifyCoordinator(text, key) : undefined;
       },
+      notifyAgent: () => {
+        const app = ready();
+        return app ? (agentId, text, key) => app.notifyAgent(agentId, text, key) : undefined;
+      },
       wakeRunChat: () => {
         const app = ready();
         return app ? (caller, scope, root, note, key) => app.wakeRunChat(caller, scope, root, note, key) : undefined;
