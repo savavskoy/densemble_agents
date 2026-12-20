@@ -12,6 +12,7 @@ import type { ControlledRuntime, ControlledSessionOptions, ProactivityRequest } 
 import { bounded, RuntimeError } from "./contracts.js";
 import { proactivityRequestSchema } from "./copilot.js";
 import { workspaceInstructions } from "./claude-env.js";
+import { conversationInstruction } from "./conversation.js";
 import { linkedWorkspacesInstruction } from "./workspace-guard.js";
 import type { GitProtection } from "./git-guard.js";
 import { abilityParameters, invokeGuarded, type ModuleToolGuard } from "./module-tools.js";
@@ -356,8 +357,10 @@ export function createCursorRuntime(options: CursorRuntimeOptions): ControlledRu
         return { scope: slot.scope, agentId: session.agentId, userId: user, owner, workspace: session.workspace,
           signal: turn.controller.signal };
       },
+      conversation: slot.options?.conversation,
     };
-    const telegram = owner
+    const conversation = slot.options?.conversation;
+    const telegram = conversation ? conversationInstruction(conversation) : owner
       ? `You are chatting with ${ownerLabel(config.config)} in Telegram. Do not use structured question forms. ` +
         "If you need clarification, ask in plain text, one question at a time, then end your turn and wait for their reply."
       : `You are chatting with ${userLabel(config.config.users?.find((entry) => entry.telegramUserId === user)?.displayName)} in Telegram. ` +

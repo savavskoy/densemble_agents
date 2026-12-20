@@ -15,6 +15,8 @@ export interface ModuleToolGuard {
    * (the engine checks the native session id where it has one).
    */
   call(invocation: { sessionId?: string; signal?: AbortSignal }): AbilityCall | undefined;
+  /** The module conversation this session belongs to; only that module's abilities learn its key. */
+  conversation?: { module: string; key: string } | undefined;
 }
 
 function refuse(guard: ModuleToolGuard, ability: SessionAbility, code: "MODULE_NOT_PERMITTED" | "MODULE_UNAVAILABLE",
@@ -38,7 +40,8 @@ export async function invokeGuarded(ability: SessionAbility, args: unknown, guar
     }
     if (view.health.state !== "ready") return refuse(guard, ability, "MODULE_UNAVAILABLE", "The module is not ready.");
   }
-  try { return await ability.invoke(args, call); }
+  const from = guard.conversation;
+  try { return await ability.invoke(args, from && from.module === ability.moduleId ? { ...call, conversation: from.key } : call); }
   catch {
     guard.diagnostics.record("MODULE_ABILITY_FAILED", ability.moduleId ? { module: ability.moduleId } : {});
     return { ok: false, code: "MODULE_FAILED", message: "The module failed to handle the request." };

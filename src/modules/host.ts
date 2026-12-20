@@ -5,7 +5,8 @@ import { assertDisjoint, checkedPath } from "../config/paths.js";
 import type { DiagnosticSink, ModuleJobStore } from "../ports.js";
 import {
   errorCode, FIXED_CODE, MODULE_ID, ModuleError,
-  type AbilityCall, type AbilityResult, type AbilitySpec, type CoreOffer, type ModuleChat, type ModuleChatBridge,
+  type AbilityCall, type AbilityResult, type AbilitySpec, type CoreOffer, type ModuleAgents, type ModuleAgentsBridge,
+  type ModuleChat, type ModuleChatBridge,
   type ModuleContext, type ModuleDefinition, type ModuleJob, type ModuleSchedule,
   type ModuleEntry, type ModuleHealth, type ModuleInstance, type ModuleReason, type ModuleState, type ModuleStateReport,
 } from "./contract.js";
@@ -53,6 +54,8 @@ export interface ModuleHostOptions {
   readInstructions?: (id: string, path?: string) => Promise<string | undefined>;
   /** Late-bound chat bridge: undefined until the application is ready and once the service stops. */
   chat?: () => ModuleChatBridge | undefined;
+  /** Late-bound module conversations: undefined until the application is ready and once the service stops. */
+  agents?: () => ModuleAgentsBridge | undefined;
   /** Late-bound store of module jobs (`ctx.schedule`); undefined where there is no state store (doctor). */
   jobs?: () => ModuleJobStore | undefined;
   jobPollIntervalMs?: number;
@@ -389,6 +392,40 @@ export function createModuleHost(options: ModuleHostOptions): ModuleHost {
     };
   }
 
+  /** `ModuleAgents` of one module: a turn stops with the module, and nothing runs without a bridge or after its stop. */
+  function moduleAgents(slot: Slot, signal: AbortSignal): ModuleAgents {
+    const caller = { id: slot.entry.id, agents: slot.entry.agents };
+    return {
+      async converse(request, turnSignal) {
+        const target = signal.aborted || stopping ? undefined : options.agents?.();
+        if (!target) return { ok: false, code: "MODULE_CONVERSATION_UNAVAILABLE" };
+        try { return await target.converse(caller, request, turnSignal ? AbortSignal.any([signal, turnSignal]) : signal); }
+        catch {
+          sink.record("MODULE_CONVERSATION_FAILED", { module: caller.id });
+          return { ok: false, code: "MODULE_CONVERSATION_UNAVAILABLE" };
+        }
+      },
+      async models(agentId, conversation) {
+        const target = signal.aborted || stopping ? undefined : options.agents?.();
+        if (!target) return { ok: false, code: "MODULE_CONVERSATION_UNAVAILABLE" };
+        try { return await target.models(caller, agentId, conversation); }
+        catch {
+          sink.record("MODULE_CONVERSATION_FAILED", { module: caller.id });
+          return { ok: false, code: "MODULE_CONVERSATION_UNAVAILABLE" };
+        }
+      },
+      async setModel(agentId, conversation, model) {
+        const target = signal.aborted || stopping ? undefined : options.agents?.();
+        if (!target) return { ok: false, code: "MODULE_CONVERSATION_UNAVAILABLE" };
+        try { return await target.setModel(caller, agentId, conversation, model); }
+        catch {
+          sink.record("MODULE_CONVERSATION_FAILED", { module: caller.id });
+          return { ok: false, code: "MODULE_CONVERSATION_UNAVAILABLE" };
+        }
+      },
+    };
+  }
+
   /** `ModuleSchedule` of one module over the core store; after the module stops it does nothing. */
   function moduleSchedule(slot: Slot, signal: AbortSignal): ModuleSchedule {
     const id = slot.entry.id;
@@ -504,6 +541,7 @@ export function createModuleHost(options: ModuleHostOptions): ModuleHost {
       signal: controller.signal,
       chat: moduleChat(slot, controller.signal),
       schedule: moduleSchedule(slot, controller.signal),
+      agents: moduleAgents(slot, controller.signal),
     };
     let instance: ModuleInstance;
     try {

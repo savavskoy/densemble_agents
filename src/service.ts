@@ -2,12 +2,14 @@ import { join } from "node:path";
 import type { LoadedConfig } from "./config/index.js";
 import { defaultQuietHours, moduleEntries } from "./config/index.js";
 import { createApplication, type Application } from "./application/index.js";
+import { createConversations, type Conversations } from "./application/conversations.js";
 import { createClaudeRuntime, createCopilotRuntime, createCursorRuntime, createEngineRouter, type ControlledRuntime } from "./agents/index.js";
 import { staticGitProtection } from "./agents/git-guard.js";
 import { bounded } from "./agents/contracts.js";
 import { createMediaPipeline } from "./media/index.js";
 import type { MediaPipeline } from "./media/index.js";
 import { createTelegramAdapter, type TelegramAdapter } from "./telegram/index.js";
+import type { EngineId, Scope } from "./domain.js";
 import type { StateStore } from "./ports.js";
 import { createProactiveScheduler } from "./scheduling/scheduler.js";
 import { openStore } from "./storage/index.js";
@@ -32,6 +34,7 @@ export async function startService(config: LoadedConfig, options: { shutdownTime
   let runtime: ControlledRuntime | undefined;
   let store: StateStore | undefined;
   let application: Application | undefined;
+  let conversations: Conversations | undefined;
   let telegram: TelegramAdapter | undefined;
   let maintenance: Promise<void> | undefined;
   let timer: NodeJS.Timeout | undefined;
@@ -55,6 +58,8 @@ export async function startService(config: LoadedConfig, options: { shutdownTime
         const { incomplete } = await modules?.stop() ?? { incomplete: [] };
         errors.push(...incomplete.map(() => new Error("MODULE_STOP_INCOMPLETE")));
       } catch (error) { errors.push(error); }
+      // Module conversation turns end before the engines shut down; modules have already aborted theirs.
+      try { await conversations?.shutdown(); } catch (error) { errors.push(error); }
       let confirmed = true;
       try { await maintenance; } catch (error) { errors.push(error); confirmed = false; }
       try { await telegram?.stop(); } catch (error) { errors.push(error); confirmed = false; }
@@ -110,6 +115,7 @@ export async function startService(config: LoadedConfig, options: { shutdownTime
     const host = createModuleHost({ entries, core,
       runtimeDataPath: config.config.runtimeDataPath, diagnostics,
       chat: () => ready()?.moduleChat,
+      agents: () => ready() ? conversations : undefined,
       // The store opens after the host is created and before modules start.
       jobs: () => closing ? undefined : store?.moduleJobs });
     modules = host;
@@ -117,12 +123,13 @@ export async function startService(config: LoadedConfig, options: { shutdownTime
     await host.resolve();
     moduleState = startModulesStateWriter({ host, runtimeDataPath: config.config.runtimeDataPath, diagnostics });
     const copilot = createCopilotRuntime({ config, diagnostics, modules: host, gitProtection });
+    const engines: Partial<Record<EngineId, ControlledRuntime>> = {
+      copilot,
+      ...(config.config.claudeCode ? { "claude-code": createClaudeRuntime({ config, diagnostics, modules: host, gitProtection }) } : {}),
+      ...(config.config.cursor ? { cursor: createCursorRuntime({ config, diagnostics, modules: host, gitProtection }) } : {}),
+    };
     runtime = createEngineRouter({
-      engines: {
-        copilot,
-        ...(config.config.claudeCode ? { "claude-code": createClaudeRuntime({ config, diagnostics, modules: host, gitProtection }) } : {}),
-        ...(config.config.cursor ? { cursor: createCursorRuntime({ config, diagnostics, modules: host, gitProtection }) } : {}),
-      },
+      engines,
       sessionEngine: (scope, sessionId) => store?.sessions.get(scope, sessionId)?.engine,
       // Process journals are engine-neutral; the Copilot runtime recovers all of them once.
       recoverOwnedProcesses: () => copilot.recoverOwnedProcesses(),
@@ -148,6 +155,15 @@ export async function startService(config: LoadedConfig, options: { shutdownTime
     };
     cleanState();
     await media.cleanup();
+    // Claude Code and Cursor list their models without a session; Copilot needs an open one, so it lists none here.
+    // A valid scope no chat uses: module conversations take -(8e15 + seq) with seq >= 1.
+    const catalogScope: Scope = { ownerId: config.config.ownerId, botId: "module-catalog", chatId: -8e15, topicId: null };
+    conversations = createConversations({ config, store, runtime, diagnostics, gate,
+      catalog: async (engine) => {
+        const target = engine === "copilot" ? undefined : engines[engine];
+        if (!target) throw new Error("MODEL_LIST_UNAVAILABLE");
+        return target.models(catalogScope, "module-catalog");
+      } });
     await host.start();
     application = createApplication({ config, store, runtime, media, delivery: telegram.transport, diagnostics,
       modules: host, gate });

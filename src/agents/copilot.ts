@@ -14,6 +14,7 @@ import type { DiagnosticSink } from "../ports.js";
 import { opaqueId, sanitizeParameters } from "../permissions/index.js";
 import type { ControlledRuntime, ControlledSessionOptions, ProactivityRequest } from "./contracts.js";
 import { bounded, RuntimeError } from "./contracts.js";
+import { conversationInstruction } from "./conversation.js";
 import { linkedWorkspacesInstruction, workspaceViolation } from "./workspace-guard.js";
 import { gitGuard, type GitProtection } from "./git-guard.js";
 import { copilotModuleTool, type ModuleToolGuard } from "./module-tools.js";
@@ -447,6 +448,7 @@ export function createCopilotRuntime(options: CopilotRuntimeOptions): Controlled
         return { scope: slot.scope, agentId: session.agentId, userId: user, owner, workspace: session.workspace,
           signal: invocation.signal ? AbortSignal.any([turn.controller.signal, invocation.signal]) : turn.controller.signal };
       },
+      conversation: supplied.conversation,
     };
     const models = await (await slot.host).client.listModels();
     const allowed = models.filter((model) => model.policy?.state !== "disabled").map((model) => model.id);
@@ -477,7 +479,7 @@ export function createCopilotRuntime(options: CopilotRuntimeOptions): Controlled
       remoteSession: "off", streaming: true, includeSubAgentStreamingEvents: true,
       availableTools: tools, excludedTools,
       // No user-input/elicitation handlers: do not advertise either SDK capability.
-      systemMessage: { mode: "append", content: (owner
+      systemMessage: { mode: "append", content: (supplied.conversation ? conversationInstruction(supplied.conversation) : owner
         ? `You are chatting with ${ownerLabel(config.config)} in Telegram. Do not use structured question forms. ` +
           "If you need clarification, ask in plain text, one question at a time, then end your turn and wait for their reply."
         : `You are chatting with ${userLabel(config.config.users?.find((entry) => entry.telegramUserId === user)?.displayName)} in Telegram. ` +

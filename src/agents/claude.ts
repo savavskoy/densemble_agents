@@ -23,6 +23,7 @@ import type { ServiceSkill } from "./claude-env.js";
 import { detachedAction, proactivityRequestSchema } from "./copilot.js";
 import { ProcessSupervisor } from "./supervisor.js";
 import type { ProcessFailure } from "./supervisor.js";
+import { conversationInstruction } from "./conversation.js";
 import { linkedWorkspacesInstruction, workspaceViolation } from "./workspace-guard.js";
 import { gitGuard, type GitProtection } from "./git-guard.js";
 import { claudeModuleTool, claudeModuleToolName, type ModuleToolGuard } from "./module-tools.js";
@@ -403,8 +404,9 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions): ControlledRu
         return { scope: slot.scope, agentId: session.agentId, userId: user, owner, workspace: session.workspace,
           signal: turn.controller.signal };
       },
+      conversation: supplied.conversation,
     };
-    const telegram = owner
+    const telegram = supplied.conversation ? conversationInstruction(supplied.conversation) : owner
       ? `You are chatting with ${ownerLabel(config.config)} in Telegram. Do not use structured question forms. ` +
         "If you need clarification, ask in plain text, one question at a time, then end your turn and wait for their reply."
       : `You are chatting with ${userLabel(config.config.users?.find((entry) => entry.telegramUserId === user)?.displayName)} in Telegram. ` +

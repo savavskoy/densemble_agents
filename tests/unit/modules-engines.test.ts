@@ -55,7 +55,8 @@ async function moduleHost(root: string, entries: ModuleEntry[]): Promise<{ host:
   return { host, definition };
 }
 
-async function copilot(options: { manual?: boolean; agents?: string[]; enabled?: boolean; tools?: string[] } = {}) {
+async function copilot(options: { manual?: boolean; agents?: string[]; enabled?: boolean; tools?: string[];
+  conversation?: { module: string; key: string; place: string } } = {}) {
   const { root, workspace, config } = base(options.manual ?? false);
   if (options.tools) config.agents[0]!.tools = options.tools;
   const { host: modules, definition } = await moduleHost(root,
@@ -85,7 +86,7 @@ async function copilot(options: { manual?: boolean; agents?: string[]; enabled?:
     abortGraceMs: 5, previewIntervalMs: 0, requestTimeoutMs: 200, modules });
   runtimes.push(runtime);
   const identity: RunIdentity = { scope, sessionId: session.id, runId: randomUUID(), generation: 1 };
-  await runtime.open({ session, onEvent: (event) => events.push(event) });
+  await runtime.open({ session, onEvent: (event) => events.push(event), ...(options.conversation ? { conversation: options.conversation } : {}) });
   await runtime.execute({ kind: "send", identity, input: { text: "Synthetic", images: [], notices: [], attachmentIds: [] } });
   const config_ = settings!;
   const tool = (name: string) => config_.tools?.find((candidate) => candidate.name === name) as Tool | undefined;
@@ -113,6 +114,15 @@ describe("module abilities in the Copilot engine", () => {
     expect(f.tool("fixture_publish")?.parameters).toMatchObject({ type: "object", required: ["target"] });
     expect(await f.invoke("fixture_status", {})).toEqual({ ok: true, status: "idle" });
     expect(readdirSync(f.workspace)).toEqual([]);
+  });
+
+  it("tells the agent in a module conversation where it talks instead of Telegram (spec 005 FR-028)", async () => {
+    const f = await copilot({ conversation: { module: "fixture", key: "post:1", place: "the chat of a post on the content board" } });
+    const content = (f.settings.systemMessage as { content: string }).content;
+    expect(content).toContain("You are talking in the chat of a post on the content board, not in Telegram;");
+    expect(content).toContain("Each message starts with the name of the person who wrote it");
+    expect(content).not.toContain("You are chatting with");
+    expect(content).toContain("# Module fixture v1.0.0\n");
   });
 
   it.each([

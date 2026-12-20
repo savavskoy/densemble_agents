@@ -68,6 +68,9 @@ describe("git-sync module", () => {
     settings: settings(), dataPath, diagnostics: { record: () => undefined }, core, signal: controller.signal,
     require: () => { throw new Error("none"); }, run: (task) => { tasks.push(task()); }, fail: () => undefined, recovered: () => undefined,
     chat: { send: () => false, sendFile: async () => false, wake: async () => false },
+    agents: { converse: async () => ({ ok: false, code: "MODULE_CONVERSATION_UNAVAILABLE" }),
+      models: async () => ({ ok: false, code: "MODULE_CONVERSATION_UNAVAILABLE" }),
+      setModel: async () => ({ ok: false, code: "MODULE_CONVERSATION_UNAVAILABLE" }) },
     optional: () => undefined,
     schedule: { at: () => undefined, cancel: () => false, list: () => [], onDue: () => undefined, onMissed: () => undefined },
   });

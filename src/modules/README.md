@@ -46,6 +46,17 @@ optional `prepare(settings, core)` for path checks, optional `doctor(settings, c
   that takes over 60 s is abandoned (`MODULE_JOB_TIMEOUT`). Jobs not yet run when the module
   stops are kept for the next start. Persist anything you need to retry
   yourself. Other modules' jobs are invisible to you.
+- **Conversations outside Telegram.** `ctx.agents.converse({ agentId, conversation, text, speaker, place })`
+  runs one turn of an agent from `modules.<id>.agents` in the module's own conversation (spec 005
+  FR-027–FR-031) and resolves with `{ ok: true, text }` or `{ ok: false, code }`; it never throws.
+  Each `conversation` key (`[a-z0-9][a-z0-9:._-]{0,119}`, e.g. `post:<id>`) keeps its own history
+  and never touches a Telegram chat; turns of one key run in order, at most two at once overall,
+  15 minutes each, and stop with the module. The agent has its persona, the owner's workspace and
+  its allowed abilities; permission requests are refused. Abilities of this module called from
+  the turn get `call.conversation` set to the key, so the module can apply its rules to `speaker`.
+  `ctx.agents.models(agentId, conversation)` gives the model of the next turn and the models the
+  agent's engine offers; `ctx.agents.setModel(agentId, conversation, model)` switches it from the
+  next turn, history kept (spec 005 FR-032–FR-033).
 - **Secrets.** `ctx.core.secrets.get(name)` reads `modules.<id>.<name>` of the root
   `secrets.local.json` (this module's keys only, read-only, `undefined` when absent). Never put
   a value in diagnostics, status lines, ability results or files.

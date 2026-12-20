@@ -138,6 +138,22 @@ export interface ModuleJobStore {
   /** Removes and returns the module's jobs due at `now` in one transaction, so a job is handed out at most once. */
   takeDue(moduleId: string, now: number): ModuleJobRecord[];
 }
+/** A module's conversation with one agent (spec 005 FR-027); `chatId` is its synthetic, negative scope id. */
+export interface ModuleConversationRecord {
+  moduleId: string; key: string; agentId: string; sessionId: string; engine: EngineId; model: string; workspace: string;
+  providerSessionId: string | null; chatId: number; turns: number; createdAt: number; updatedAt: number;
+}
+export interface ModuleConversationStore {
+  get(moduleId: string, key: string, agentId: string): ModuleConversationRecord | null;
+  /** The existing conversation, or a new one with these settings; only `setModel` changes an existing one's model. */
+  ensure(moduleId: string, key: string, options: { agentId: string; engine: EngineId; model: string; workspace: string },
+    now?: number): ModuleConversationRecord;
+  setProviderSessionId(sessionId: string, providerSessionId: string): boolean;
+  /** The model of the conversation's next turns (spec 005 FR-033); the engine never changes. */
+  setModel(sessionId: string, model: string, now?: number): boolean;
+  /** Counts one completed turn. */
+  turned(sessionId: string, now?: number): void;
+}
 export interface Recovery {
   interruptedRuns: Run[];
   invalidatedRequests: number;
@@ -153,6 +169,7 @@ export interface StateStore {
   attachments: AttachmentStore;
   proactivity: ProactivityStore;
   moduleJobs: ModuleJobStore;
+  moduleConversations: ModuleConversationStore;
   recover(now?: number): Recovery;
   cleanup(options: { before: number; now?: number }): { inputs: number; requests: number; outbox: number };
   backup(destination: string): Promise<void>;

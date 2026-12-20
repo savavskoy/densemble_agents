@@ -4,6 +4,7 @@ import type { StateStore } from "../ports.js";
 import { attachmentStore } from "./attachments.js";
 import { activeStates, Connection, StateError } from "./database.js";
 import { inboxStore } from "./inbox.js";
+import { moduleConversationStore } from "./module-conversations.js";
 import { moduleJobStore } from "./module-jobs.js";
 import { outboxStore } from "./outbox.js";
 import { proactivityStore } from "./proactivity.js";
@@ -36,6 +37,7 @@ export function openStore(options: { path: string }): StateStore {
   const store: StateStore = {
     sessions: sessionStore(db), inbox, runs: runStore(db, outbox), requests: requestStore(db),
     outbox, attachments: attachmentStore(db), proactivity: proactivityStore(db), moduleJobs: moduleJobStore(db),
+    moduleConversations: moduleConversationStore(db),
     recover(now = Date.now()) {
       return db.atomic(() => {
         const interruptedRuns = db.all(`SELECT * FROM runs WHERE status IN (${activeStates})`).map((row) => runRow(db, row));

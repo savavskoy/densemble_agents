@@ -173,6 +173,15 @@ CREATE TABLE IF NOT EXISTS module_jobs (
  PRIMARY KEY(module_id,key)
 );
 CREATE INDEX IF NOT EXISTS module_jobs_due ON module_jobs(module_id,due_at);
+`, `
+-- Module conversations (spec 005 FR-027): one agent session per (module, key, agent), outside every Telegram chat.
+CREATE TABLE module_conversations (
+ seq INTEGER PRIMARY KEY AUTOINCREMENT, module_id TEXT NOT NULL, key TEXT NOT NULL, agent_id TEXT NOT NULL,
+ session_id TEXT NOT NULL UNIQUE, engine TEXT NOT NULL CHECK(engine IN ('copilot','claude-code','cursor')),
+ model TEXT NOT NULL, workspace TEXT NOT NULL, provider_session_id TEXT,
+ turns INTEGER NOT NULL DEFAULT 0 CHECK(turns >= 0), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+ UNIQUE(module_id,key,agent_id)
+);
 `];
 
 export class Connection {

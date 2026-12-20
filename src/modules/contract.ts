@@ -94,6 +94,8 @@ export interface AbilityCall {
   owner: boolean;
   workspace: string;
   signal: AbortSignal;
+  /** The key of this module's own conversation the call comes from (`ModuleAgents.converse`); absent otherwise. */
+  conversation?: string;
 }
 
 export type AbilityResult =
@@ -138,6 +140,46 @@ export interface ModuleChatBridge {
   wake(caller: ModuleChatCaller, scope: Scope, note: string, dedupKey: string): Promise<boolean>;
 }
 
+/** One message to an agent in a module's own conversation, outside Telegram (spec 005 FR-027–FR-031). */
+export interface ConverseRequest {
+  /** One of `modules.<id>.agents`. */
+  agentId: string;
+  /** The module's own key, e.g. `post:<id>`: `[a-z0-9][a-z0-9:._-]{0,119}`. Each key keeps its own history. */
+  conversation: string;
+  /** Up to 32,000 characters. */
+  text: string;
+  /** Who wrote the message, as the module's own sign-in knows them (one line, up to 120 characters). */
+  speaker: string;
+  /** Where the agent is talking, in English, e.g. "the chat of a post on the content board" (one line, up to 200). */
+  place: string;
+}
+export type ConverseResult = { ok: true; text: string } | { ok: false; code: string };
+/** The model of a module conversation (spec 005 FR-032): `current` is what the next turn uses. */
+export type ConversationModels =
+  | { ok: true; current: string; models: { id: string; name: string }[] }
+  | { ok: false; code: string };
+export type SetModelResult = { ok: true; model: string } | { ok: false; code: string };
+
+/**
+ * Talks to the module's allowed agents in the module's own conversations. Never throws; a refusal or a failed turn is
+ * `{ ok: false, code }`: `MODULE_NOT_PERMITTED`, `MODULE_INPUT_INVALID`, `MODULE_CONVERSATION_UNAVAILABLE`,
+ * `MODULE_CONVERSATION_TIMEOUT`, `MODULE_CONVERSATION_STOPPED` or an engine code (e.g. `MODEL_UNAVAILABLE`).
+ */
+export interface ModuleAgents {
+  /** One turn: resolves with the agent's answer; turns of one conversation run one at a time. */
+  converse(request: ConverseRequest, signal?: AbortSignal): Promise<ConverseResult>;
+  /** The model the conversation's next turn uses and the models the agent's engine offers; starts no turn. */
+  models(agentId: string, conversation: string): Promise<ConversationModels>;
+  /** Sets the conversation's model from its next turn (after a running one); `MODEL_UNAVAILABLE` if not offered. */
+  setModel(agentId: string, conversation: string, model: string): Promise<SetModelResult>;
+}
+/** Core side of `ModuleAgents`; the host adds the calling module. */
+export interface ModuleAgentsBridge {
+  converse(caller: ModuleChatCaller, request: ConverseRequest, signal: AbortSignal): Promise<ConverseResult>;
+  models(caller: ModuleChatCaller, agentId: string, conversation: string): Promise<ConversationModels>;
+  setModel(caller: ModuleChatCaller, agentId: string, conversation: string, model: string): Promise<SetModelResult>;
+}
+
 /** A module's scheduled job as handed to `onDue` / `onMissed` and returned by `list()`. */
 export interface ModuleJob { key: string; dueAt: number; payload: Json }
 
@@ -179,6 +221,7 @@ export interface ModuleContext<S = unknown> {
   signal: AbortSignal;
   chat: ModuleChat;
   schedule: ModuleSchedule;
+  agents: ModuleAgents;
 }
 
 /** Method syntax keeps any `ModuleDefinition<S, P>` assignable to `ModuleDefinition`. */

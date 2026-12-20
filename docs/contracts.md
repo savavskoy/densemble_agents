@@ -477,6 +477,36 @@ runtimeDataPath/modules/notices.json { version: 1, modules: { <id>: { notified: 
   application is ready, while stopping, after the module stops, or when the bridge throws
   (`MODULE_CHAT_FAILED`) it returns `false`.
 
+### Module conversations
+
+- `ctx.agents.converse({ agentId, conversation, text, speaker, place }, signal?)` runs one turn of
+  an agent in the module's own conversation, outside Telegram (spec 005 FR-027–FR-031). It never
+  throws: `{ ok: true, text }` is the agent's answer; `{ ok: false, code }` is
+  `MODULE_NOT_PERMITTED` (agent not in `modules.<id>.agents`), `MODULE_INPUT_INVALID` (key, empty
+  or over 32,000 characters, speaker or place not one line), `MODULE_CONVERSATION_UNAVAILABLE`
+  (not ready, stopping), `MODULE_CONVERSATION_TIMEOUT` (15 minutes), `MODULE_CONVERSATION_STOPPED`
+  (the module, the caller's signal or the service stopped it) or an engine code.
+- Each (module, key, agent) has its own session, recorded in the state table
+  `module_conversations`, with the owner, the agent's bot and a synthetic chat id
+  (`-(8e15 + seq)`), so it never shares an engine slot, history, inbox or outbox with a Telegram
+  chat. The workspace is the owner's; the engine is fixed when the conversation is created, like a
+  session, and the model is the bot's `model`, else the engine's default, until the module sets
+  another.
+- `ctx.agents.models(agentId, conversation)` (spec 005 FR-032) returns `{ ok: true, current,
+  models: [{ id, name }] }`: `current` is the model of the next turn (before the first turn, the
+  one it would start on); nothing is created or run. `ctx.agents.setModel(agentId, conversation,
+  model)` (FR-033) records the model in `module_conversations.model`, creating the conversation
+  if needed, after the key's running turn; the next turn opens the session on it with its history.
+  Both return `{ ok: false, code }` with `MODULE_NOT_PERMITTED`, `MODULE_INPUT_INVALID`,
+  `MODULE_CONVERSATION_UNAVAILABLE`, `MODEL_UNAVAILABLE` (not offered by the engine) or
+  `MODEL_LIST_UNAVAILABLE` (the engine lists no models without a session: Copilot).
+- A turn enters the workspace gate (`requester` is the speaker), opens the session with
+  `conversation: { module, key, place }`, sends `<speaker>: <text>`, refuses every permission
+  request, waits for the answer and disconnects. Turns of one key run in order; at most two run
+  at once overall. The engine's service instructions say where the agent talks instead of
+  Telegram. A module ability called from the turn receives `call.conversation` = the key; other
+  modules' abilities do not.
+
 ### Module scheduler
 
 - `ctx.schedule` keeps durable one-shot jobs of the module in the core state store (table

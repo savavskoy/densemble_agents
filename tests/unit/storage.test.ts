@@ -46,7 +46,7 @@ describe("real SQLite migrations and scope isolation", () => {
     store.close();
     const raw = new Database(path);
     expect(raw.pragma("journal_mode", { simple: true })).toBe("wal");
-    expect(raw.pragma("user_version", { simple: true })).toBe(6);
+    expect(raw.pragma("user_version", { simple: true })).toBe(7);
     expect(raw.pragma("foreign_key_check")).toEqual([]);
     raw.close();
     store = openStore({ path });
@@ -508,6 +508,7 @@ describe("session engines", () => {
     const raw = new Database(legacyPath);
     raw.exec("ALTER TABLE sessions DROP COLUMN engine");
     raw.exec("DROP TABLE module_jobs");
+    raw.exec("DROP TABLE module_conversations");
     raw.pragma("user_version = 2");
     raw.close();
     const migrated = openStore({ path: legacyPath });
@@ -528,6 +529,7 @@ describe("session engines", () => {
     raw.prepare("INSERT INTO proactive_occurrences(id,item_id,due_at,late,outcome,settled_at,created_at) VALUES(?,?,?,?,?,?,?)")
       .run("occurrence-one", item.id, 90, 0, "sent", 91, 90);
     raw.exec("DROP TABLE module_jobs");
+    raw.exec("DROP TABLE module_conversations");
     raw.pragma("user_version = 3");
     raw.close();
     const migrated = openStore({ path: legacyPath });

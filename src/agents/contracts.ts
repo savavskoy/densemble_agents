@@ -38,7 +38,10 @@ export interface ControlledSessionOptions extends RuntimeSessionOptions {
   emptyHistory?: boolean;
   exportFile?: (identity: RunIdentity, path: string, signal: AbortSignal) => Promise<Attachment>;
   proactivity?: (scope: Scope, agentId: string, request: ProactivityRequest) => Promise<ProactivityResponse>;
+  /** Set for a module's own conversation (spec 005 FR-027): where the agent talks instead of Telegram. */
+  conversation?: SessionConversation;
 }
+export interface SessionConversation { module: string; key: string; place: string }
 export interface ControlledRuntime extends AgentRuntime {
   open(options: ControlledSessionOptions): Promise<{ providerSessionId: string }>;
   recoverOwnedProcesses(): Promise<void>;
