@@ -11,6 +11,8 @@ export { isQuietHours } from "../scheduling/quiet-hours.js";
 export { readBounded } from "../media/paths.js";
 /** Synchronous path rules used by config: throw an error with a fixed `code` (see `errorCode`). */
 export { assertDisjoint, checkedPath, isWithin } from "../config/paths.js";
+/** The running platform (`os`: `darwin` | `linux`); throws `PLATFORM_UNSUPPORTED` elsewhere. */
+export { currentPlatform, type PlatformOs } from "../platform/index.js";
 export type { DiagnosticSink } from "../ports.js";
 export type { Json, Scope } from "../domain.js";
 export {
@@ -18,5 +20,7 @@ export {
   type AbilityCall, type AbilityResult, type AbilitySpec, type CoreOffer, type ModuleCheck, type ModuleContext,
   type ModuleDefinition, type ModuleInstance, type ModuleJob, type ModuleReason, type ModuleSchedule, type PrepareResult,
 } from "./contract.js";
-export type { ModuleChat } from "./contract.js";
+export type {
+  ConversationModels, ConverseRequest, ConverseResult, ModuleAgents, ModuleChat, SetModelResult,
+} from "./contract.js";
 export type { EndedRun, RunActivity, WorkspaceGate } from "../application/workspace-gate.js";

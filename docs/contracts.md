@@ -718,6 +718,30 @@ runtimeDataPath/modules/reels/work/           overlay PNGs, removed at start and
   (`count`), `REELS_CUT_FAILED` (`code`), `REELS_JOBS_WRITE_FAILED`. Doctor: `reels-folder`,
   `reels-yt-dlp`.
 
+## Social
+
+The `social` module (spec 010; settings `modules.social.settings`, `optionalRequires:
+["analytics"]`, data `runtimeDataPath/modules/social/`, secrets `modules.social.*` in
+`secrets.local.json`) schedules, previews and publishes posts to Telegram, Threads and LinkedIn
+through one network-agnostic connector contract, with Cloudflare R2 for media fetched by link.
+`provides` (`social/api.ts`): `check`, `preview`, `schedule`, `accounts`, `outcomes`. Secrets
+are entered only with the owner-run CLI `npm run social-setup -- <command>`. Owner docs
+[`src/modules/social/README.md`](../src/modules/social/README.md), agent reference
+[`INSTRUCTIONS.md`](../src/modules/social/INSTRUCTIONS.md).
+
+## Content
+
+The `content` module (spec 012, 015; settings `modules.content.settings`, `optionalRequires:
+["social"]`, data `runtimeDataPath/modules/content/`) is a board from ideas to scheduled posts,
+in spaces, served on a local address (default `127.0.0.1:4710`) from a keyed link, with a chat
+with the space's agent in each post through module conversations. Posts for `social` accounts
+are checked and scheduled through `social`'s API; without it they are published by hand. Data
+lives in embedded Postgres (PGlite) or a Postgres server; daily backup restores with
+`npm run content-restore -- <backup.json> <module data folder>`. Owner docs
+[`src/modules/content/README.md`](../src/modules/content/README.md), agent reference
+[`INSTRUCTIONS.md`](../src/modules/content/INSTRUCTIONS.md), board API
+[`docs/http-api.md`](../src/modules/content/docs/http-api.md).
+
 ## Git sync
 
 The `git-sync` module (spec 008; settings `modules["git-sync"].settings.workspaces.<workspaceId>`,

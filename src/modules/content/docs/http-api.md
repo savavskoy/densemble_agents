@@ -1,0 +1,176 @@
+# Board HTTP API
+
+The module serves the board on `web.host:web.port` (default `127.0.0.1:4710`). The page `GET /` is one
+self-contained HTML file (`src/modules/content/web/ui.html`, served from `src/` also in a built service); everything else is JSON under
+`/api`, files under `/files` and network previews under `/preview`.
+
+## Access
+
+- On the owner's computer (`auth.mode: "local"`) the board opens from a link with a key,
+  `http://127.0.0.1:4710/?key=<key>` (the ability `content_board_link` returns it). The server answers with
+  a `content_session` cookie (HttpOnly, SameSite=Strict) and redirects to `/`. The visitor is the owner.
+- Every request must carry the cookie; a missing or wrong cookie gets `401 {ok:false, code:"CONTENT_DENIED"}`.
+- `POST` requests must send `Content-Type: application/json` (uploads: any type) and an `Origin` equal to the
+  board's own origin (browsers do this); otherwise `403`.
+- The `Host` header must be the configured host and port (DNS-rebinding guard).
+
+## Conventions
+
+- Success: `200 {ok:true, ...}`. Failure: `4xx {ok:false, code, message}`; `code` is a fixed `CONTENT_*` code,
+  `message` is Ukrainian text for people (cause + fix). `CONTENT_CONFLICT` (409) means someone saved a newer
+  version: reload the post and redo the change. `CONTENT_MISSING_MATERIALS` (409) carries `detail` with the
+  open items; repeat with `force: true` to move anyway.
+- Times are epoch milliseconds in responses; `at` in requests is an ISO 8601 string with time zone or epoch ms.
+- Authors are ids: `person:<email>` or `agent:<id>`; responses add `authorName` next to them.
+
+## Types
+
+```ts
+type Column = "drafts" | "work" | "ready" | "approved" | "scheduled" | "comment" | "published";
+// comment («Потребують першого коментаря», spec 014): every network is out, a first comment is still owed
+// "ready" (approval) exists only in a team space; "approved" is the Planning queue («Черга планування»).
+type PublishState = null | "waiting" | "handed" | "due" | "missed" | "failed";
+// waiting: scheduled, not yet due; handed: given to `social`, waiting for its outcome;
+// due: time came, publish by hand; missed: time passed while Densemble was off; failed: `social` failed (cause in code/cause).
+
+interface SpaceInfo {
+  id: string; name: string; kind: "simple" | "team";
+  role: "owner" | "member"; columns: Column[];
+  members: { email: string; name: string; approver: boolean }[]; agents: string[];   // approver: may approve in a team space
+  accounts: { account: string; label: string; network: string }[];   // network "manual" = always by hand
+  commands: { all: string[]; networks: Record<string, string[]> };    // quick commands above a post's chat
+}
+
+interface Wait { reason: "material" | "approval" | "schedule" | "publish_by_hand" | "first_comment"; detail?: string }
+
+/** One network of a post (a tab in the post window): its own text, shared media, checklist, approval and time. */
+interface Net {
+  account: string; label: string; network: string; on: boolean;      // off: its text stays, it is not published
+  state: "waiting" | "handed" | "due" | "missed" | "failed" | "published" | null;
+  code: string | null; cause: string | null; url: string | null;
+  comment: "owed" | "added" | null;                                  // its first comment once out (spec 014)
+  text?: string;                                                     // in PostView only
+  firstComment?: string; commentLimit?: number;                      // in PostView only; "" when none
+}
+
+interface Card {
+  id: string; ideaId: string; ideaTitle: string; title: string; why: string; format: string;
+  column: Column; version: number; nets: Net[];
+  cover: { materialId: string; kind: "photo" | "video"; url: string } | null;    // first media item
+  mediaCount: number;
+  missing: { id: string; description: string; assignee: string | null; expects: string | null }[];
+  at: number | null;                                                 // one time for all its networks
+  publishState: PublishState | null;                                 // the most urgent state of its networks
+  code: string | null; cause: string | null; url: string | null;
+  approvals: { step: "team" | "owner"; by: string; byName: string; via: string | null; version: number; at: number }[];
+  comments: number; thinking: boolean;                               // the agent is answering in its chat
+  commentsOwed: number;                                              // first comments not yet marked added
+  waits: Wait | null;                                                // what it waits on from the viewer
+  updatedAt: number;
+  publishedAt: number | null;                                        // when it was published (latest network), else null
+  elephants: string[];                                               // its idea's elephant ids, main first (spec 015)
+}
+
+interface ChecklistItem {
+  id: string; ideaId: string; postId: string | null; description: string;
+  assignee: string | null;                                           // member email
+  expects: "video" | "photo" | "audio" | "file" | null;              // a slot: accepts only that type
+  slot: number | null;                                               // place in the post's media for a slot of a post
+  done: boolean; materialId: string | null;
+}
+
+interface IdeaCard {
+  id: string; title: string; body: string; source: string; author: string; authorName: string;
+  state: "open" | "set_aside" | "done"; proposed: { account: string; format: string }[];
+  createdAt: number; openItems: number; posts: number; thinking: boolean;   // the agent is writing drafts from it
+  elephants: string[];                                               // elephant ids, main first (spec 015)
+}
+
+/** Spec 015: directions group elephants (big themes) and colour them. */
+interface DirectionInfo { id: string; name: string; color: string; position: number }   // ordered by position
+interface ElephantInfo {
+  id: string; name: string; direction: string | null;               // direction id; null: none (colour #80878A)
+  archived: boolean; favourite: number | null;                       // favourite order; null: not a favourite
+  createdAt: number; updatedAt: number;                              // active = not archived and not a favourite
+}
+// Palette: #7A5C9E #548A83 #3F6E9E #B8613D #4E8A5A #C3962C #A0466B. A new direction takes the first colour no
+// direction of the space uses, else palette[count % 7].
+
+interface MaterialInfo { id: string; name: string; mime: string; kind: "video" | "photo" | "audio" | "file"; bytes: number;
+  addedBy: string; addedByName: string; createdAt: number; url: string }   // url = /files/<id>
+
+interface Version { n: number; text: string; media: { materialId: string }[]; author: string; authorName: string; note: string; createdAt: number }
+
+interface CommentInfo { id: string; author: string; authorName: string; text: string; forAgent: boolean; createdAt: number }
+```
+
+## Endpoints
+
+| Method and path | Body / query | Response |
+| --- | --- | --- |
+| `GET /api/me` | | `{ me: {email, name}, owner: boolean, spaces: SpaceInfo[], waiting: number }` |
+| `GET /api/board?space=<id>` | | `{ space: SpaceInfo, ideas: IdeaCard[] (open), posts: Card[], directions: DirectionInfo[], elephants: ElephantInfo[] }` |
+| `GET /api/waiting` | | `{ items: (Card & { spaceId, spaceName })[] }` — everything waiting on the viewer |
+| `GET /api/set-aside?space=<id>` | | `{ ideas: IdeaCard[] }` |
+| `GET /api/ideas/<id>` | | `{ idea: IdeaCard, checklist: ChecklistItem[], materials: MaterialInfo[], posts: Card[], space: SpaceInfo, comments }` |
+| `POST /api/ideas/<id>/ask` | `{ text? }` | `{ idea: IdeaCard }` — the space's agent writes drafts from the idea (its own conversation); `idea.thinking` while it works |
+| `POST /api/ideas` | `{ space, title, body?, elephants?: string[] }` | `{ idea: IdeaCard }` |
+| `POST /api/ideas/<id>/elephants` | `{ elephants: string[] }` | `{ idea: IdeaCard }` — replaces the idea's elephants in order (first = main; repeats dropped); any column, including published; no version, approvals, column or `updatedAt` change |
+| `POST /api/ideas/<id>` | `{ title?, body?, state?: "open" \| "set_aside" }` | `{ idea: IdeaCard }` |
+| `POST /api/ideas/<id>/delete` | | `{ deleted: true }` — the idea with its posts, checklist, comments and material files; only while none of its posts went past In work (`CONTENT_WRONG_COLUMN`) |
+| `POST /api/ideas/<id>/checklist` | `{ description, expects?, assignee?, postId? }` | `{ item: ChecklistItem }` |
+| `POST /api/checklist/<id>` | `{ done?: boolean, remove?: true }` | `{}` |
+| `GET /api/posts/<id>` | | `PostView` (below) |
+| `POST /api/posts/<id>/version` | `{ texts?: {account: text}, media?: {materialId}[], on?: {account: boolean}, textOnly?: {account: boolean}, firstComments?: {account: text}, title?, expectedVersion }` | `PostView` — only In work; omitted parts stay; a blank first comment clears it; over the network's comment limit → `CONTENT_COMMENT_TOO_LONG` |
+| `POST /api/posts/<id>/comment-added` | `{ account, added?: boolean }` | `PostView` — marks a published network's first comment added (`added: false` undoes it while the post is in `comment`); when none is owed the post is published |
+| `POST /api/posts` | `{ idea?, space?, title?, accounts: string[], column: "drafts" \| "work" }` | `PostView` — a post a person starts by hand, with empty texts for `accounts`: from `idea`, or from `space` with an optional `title` (a new idea of that title holds it; without one the post and idea are untitled — shown as «Без назви» — until the first saved text names them by its first line, at most 6 words); it goes to review only with text or media in every network that is on (`CONTENT_EMPTY_POST`) |
+| `POST /api/posts/<id>/title` | `{ title }` | `PostView` — renames the card in any column but Published; not a version, so the column, approvals and place on the board stay |
+| `POST /api/posts/<id>/action` | `{ action, version?, force?, comment?, at?, url?, account? }` | `PostView`, or `{deleted:true}` |
+| `POST /api/posts/<id>/comments` | `{ text, forAgent: boolean, screen?: { network?, unsaved?: {account: text}, review?: {position, total} } }` | `PostView`; with `forAgent` the post's agent answers in the chat (its own conversation, not Telegram), and `screen` (what the writer has open: FR-034) goes to it with this message only, never stored; accounts not of the post are ignored. With `forAgent`, `/stop` and `/model [name]` are commands (FR-030): nothing is saved, and the reply adds `notice` (text for the person) |
+| `GET /api/posts/<id>/model` | | `{ available, canChange, agentId?, current?, models?: {id, name}[], reason? }`: the model the post's agent answers with in this chat (FR-029); `available: false` when the core cannot list models |
+| `POST /api/posts/<id>/model` | `{ model }` | same as GET; owner only (`CONTENT_ROLE_REQUIRED`), from the next message, this post only; `CONTENT_MODEL_UNKNOWN` for a model not offered |
+| `POST /api/upload?idea=<id>&item=<itemId?>&name=<file name>` | raw file bytes, `Content-Type` of the file | `{ material: MaterialInfo }` |
+| `GET /files/<materialId>` | `Range` supported; `?download=1` for attachment | the file |
+| `POST /api/spaces` | `{ name, kind }` (owner) | `{ space: SpaceInfo }` |
+| `POST /api/spaces/<id>` | `{ name? }` (owner) | `{ space: SpaceInfo }` |
+| `POST /api/spaces/<id>/members` | `{ email, name?, approver? }` add or change (`approver` omitted keeps it), `{ email, remove: true }` remove (owner) | `{ space: SpaceInfo }` |
+| `POST /api/spaces/<id>/agents` | `{ agentId, remove?: true }` (owner) | `{ space: SpaceInfo }` |
+| `POST /api/spaces/<id>/accounts` | `{ account, label, network }` add, `{ account, remove: true }` (owner) | `{ space: SpaceInfo }` |
+| `POST /api/spaces/<id>/commands` | `{ network?, commands: string[] }`: replaces the shared set, or one network kind's set (`[]` drops it); up to 12, 1–80 characters (owner or member) | `{ space: SpaceInfo }` |
+| `POST /api/spaces/<id>/directions` | `{ name }` | `Zoo` |
+| `POST /api/directions/<id>` | `{ name?, color?, position? }`: `color` from the palette; `position` moves it, the others are renumbered | `Zoo` |
+| `POST /api/directions/<id>/delete` | | `Zoo` — its elephants stay, without a direction |
+| `POST /api/spaces/<id>/elephants` | `{ name, direction?: id \| null }` | `Zoo & { elephant: ElephantInfo }` |
+| `POST /api/elephants/<id>` | `{ name?, direction?: id \| null, state?: "favourite" \| "active" \| "archived", favourite?: number }`: a new favourite goes last; archiving drops it from favourites; `favourite` moves a favourite to that place | `Zoo` |
+| `POST /api/elephants/<id>/delete` | | `Zoo` — detached from all ideas; ideas and posts stay |
+| `GET /api/export?space=<id>` | (owner) | JSON download of the space |
+
+`Zoo` is `{ directions: DirectionInfo[], elephants: ElephantInfo[] }`, the whole space's. Directions and elephants
+are managed by anyone with a role in the space (owner, members, its agents); names are trimmed and must not be
+empty (`CONTENT_BAD_INPUT`); an id of another space or unknown is `CONTENT_ELEPHANT_UNKNOWN` (404).
+
+`action` values:
+
+- `work` — Drafts → In work. `drafts` — In work → Drafts. `delete` — delete a post in Drafts or In work.
+- `ready` — from In work: to Ready in a team space; straight to the Planning queue in a simple space, owner only, recorded as his approval (`force: true` to move with open checklist items).
+- `approve` — with `version` (the version the viewer saw). `send_back` — with `comment`, Ready → In work. Both only in a team space, by an approver or the owner.
+- `back` — back to In work without a comment, from review (who may approve) or from the Planning queue / Scheduled before any network went out (who may schedule).
+- `schedule` — with `at`; also reschedules a scheduled post. `unschedule` — back to the Planning queue.
+- `published` — mark a scheduled post's network (`account`, optional `url`) published by hand; without `account`, every network not out yet.
+
+```ts
+interface PostView {
+  post: Card; idea: IdeaCard; space: SpaceInfo;
+  nets: Net[];                                    // with each network's text of the current version
+  media: (MaterialInfo & { alt: string | null; item: string | null })[];   // shared media, in order
+  memes: (MaterialInfo & { template: string | null; inMedia: boolean })[];  // suggested by an agent; not part of the post
+  current: Version; versions: Version[];          // Version: { n, texts: {account: text}, media, textOnly, firstComments: {account: text}, author, note }; oldest first
+  checklist: ChecklistItem[]; materials: MaterialInfo[];
+  approvals: Card["approvals"];                   // including cleared ones? no: current only
+  comments: CommentInfo[];                        // oldest first; forAgent ones are messages to the agent
+  agentThinking: boolean;                         // the agent is answering in this post's chat; re-read until false
+  allowed: { edit: boolean; work: boolean; drafts: boolean; ready: boolean; approve: boolean; send_back: boolean;
+             schedule: boolean; unschedule: boolean; published: boolean; delete: boolean; rename: boolean;
+             comment_added: boolean };
+}
+```

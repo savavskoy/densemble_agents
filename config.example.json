@@ -159,6 +159,37 @@
         "maxHeight": 1080
       }
     },
+    "social": {
+      "enabled": false,
+      "agents": [
+        "example-agent"
+      ],
+      "settings": {
+        "accounts": [
+          {
+            "id": "tg-main",
+            "network": "telegram",
+            "displayName": "Telegram",
+            "permittedAgents": [
+              "example-agent"
+            ]
+          }
+        ],
+        "timeZone": "Europe/Kyiv"
+      }
+    },
+    "content": {
+      "enabled": false,
+      "agents": [
+        "example-agent"
+      ],
+      "settings": {
+        "owner": {
+          "email": "owner@example.com"
+        },
+        "timeZone": "Europe/Kyiv"
+      }
+    },
     "git-sync": {
       "enabled": false,
       "agents": [

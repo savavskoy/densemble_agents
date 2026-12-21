@@ -52,3 +52,9 @@ coverage/
 /models/*
 /.reels-scratch/
 /.scratch-diar/
+
+# Scratch folders of the social module tests (removed after each run; left only by an interrupted run)
+/tests/unit/social/**/.setup-test-*/
+/tests/unit/social/**/.scratch-*/
+/tests/unit/social/**/.fixture-*/
+/tests/unit/social/**/.fixtures-*/

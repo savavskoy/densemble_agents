@@ -83,6 +83,12 @@ configuration:
 - **Reels** (`reels`): an agent prepares a YouTube or workspace video, reads its
   transcript and cuts the requested clips into 9:16 videos with subtitles.
   [Module README](../src/modules/reels/README.md).
+- **Social** (`social`): agents schedule, preview and publish posts to Telegram,
+  Threads and LinkedIn, and read their history and statistics.
+  [Module README](../src/modules/social/README.md).
+- **Content** (`content`): a board from ideas to scheduled posts, in spaces, with a
+  chat with the agent in each post; publishes through `social` or by hand.
+  [Module README](../src/modules/content/README.md).
 
 Every agent can read module state (`densemble_state`) and explain the cause and
 fix of a problem; a coordinator agent tells the owner when a module stops or

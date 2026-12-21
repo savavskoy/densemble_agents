@@ -1,0 +1,2030 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Контент</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{--paper:#ECE6DA;--stone:#F6F2EA;--card:#fff;--graphite:#303C42;--ink:#1F292E;--muted:#80878A;--line:#E5DED0;--line2:#D3C9B6;
+    --terra:#B8613D;--terra-d:#9C4E2F;--terra-l:#F7E4DA;--agent:#D07A2C;--agent-l:#FBEBDB;--human:#3F6E9E;--human-l:#E2EBF5;
+    --ok:#4E8A5A;--ok-l:#E3F0E5;--warn:#B5832A;--warn-l:#F7EDD5;--teal:#548A83;--teal-l:#E0EDEB;--plum:#7A5C9E;--plum-l:#EDE6F5;--gold:#C3962C;--gold-l:#F7EFD9;
+    --sh1:0 1px 2px rgba(38,50,56,.07),0 1px 1px rgba(38,50,56,.04);--sh2:0 10px 24px -10px rgba(38,50,56,.28);--sh3:0 30px 70px -15px rgba(20,28,32,.45);
+    --font:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;--disp:Manrope,Inter,-apple-system,sans-serif}
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;font:14px/1.45 var(--font);background:var(--paper);color:var(--graphite);display:flex;flex-direction:column;overflow:hidden;-webkit-font-smoothing:antialiased}
+  button{font:inherit;cursor:pointer;color:inherit}
+  a{color:inherit}
+  .grow{flex:1}
+  .hide{display:none!important}
+  small{color:var(--muted);font-weight:400}
+  /* stage colours */
+  .s-ideas{--c:var(--gold);--cl:var(--gold-l)}.s-drafts{--c:var(--agent);--cl:var(--agent-l)}.s-work{--c:var(--human);--cl:var(--human-l)}
+  .s-ready{--c:var(--warn);--cl:var(--warn-l)}.s-approved{--c:var(--ok);--cl:var(--ok-l)}
+  .s-scheduled{--c:var(--teal);--cl:var(--teal-l)}.s-comment{--c:var(--terra);--cl:var(--terra-l)}.s-published{--c:var(--graphite);--cl:#E4E7E8}.s-aside{--c:var(--muted);--cl:#ECEAE6}
+
+  /* ── header */
+  .top{flex:0 0 auto;display:flex;align-items:center;gap:14px;padding:0 20px;height:60px;background:linear-gradient(180deg,#34424A,#2B363C);color:var(--paper)}
+  .brand{display:flex;align-items:center;gap:10px;font:700 16px var(--disp);letter-spacing:-.01em}
+  .logo{width:32px;height:32px;border-radius:10px;background:linear-gradient(135deg,#C9734D,#9C4E2F);display:flex;align-items:center;justify-content:center;font:800 17px var(--disp);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
+  .sep{width:1px;height:24px;background:#4C5A61}
+  .space{display:flex;align-items:center;gap:8px;font-weight:600;font-size:13.5px}
+  .space small{color:#9AA5AA;font-size:12px;padding:2px 8px;border:1px solid #4C5A61;border-radius:20px}
+  .cta{display:flex;align-items:center;gap:8px;border:0;border-radius:11px;padding:9px 14px;background:var(--terra);color:#fff;font-weight:600;font-size:13.5px;box-shadow:0 6px 18px -6px rgba(208,122,44,.9);transition:transform .15s,background .15s}
+  .cta:hover{background:#C66C46;transform:translateY(-1px)}
+  .cta .n{min-width:20px;padding:1px 6px;border-radius:10px;background:rgba(255,255,255,.95);color:var(--terra);font-size:11.5px;font-weight:700;text-align:center}
+  .rv{font-size:12px;font-weight:600;color:var(--muted);display:flex;align-items:center;gap:6px}
+  .rv i{width:18px;height:4px;border-radius:2px;background:var(--line)}.rv i.on{background:var(--terra)}
+  .avs{display:flex}.avs .ava{margin-left:-7px;box-shadow:0 0 0 2px #2F3B41}.avs .ava:first-child{margin-left:0}
+  .ava{width:28px;height:28px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;font:700 12px var(--disp);color:#fff;background:var(--human);position:relative}
+  .ava.agent{background:linear-gradient(135deg,#E0913F,#C0661F)}
+  .ava.agent::after{content:'✦';position:absolute;right:-3px;bottom:-3px;width:13px;height:13px;border-radius:50%;background:#fff;color:var(--agent);font-size:8px;line-height:13px;text-align:center}
+  .ava.xs{width:18px;height:18px;font-size:9.5px}.ava.xs::after{display:none}
+  .ava.sm{width:22px;height:22px;font-size:10.5px}.ava.sm::after{display:none}
+  .ava.h1{background:#3F6E9E}.ava.h2{background:#548A83}.ava.h3{background:#7A5C9E}.ava.h4{background:#B8613D}
+
+  /* ── toolbar */
+  .bar{flex:0 0 auto;display:flex;align-items:center;gap:14px;padding:14px 20px 4px}
+  .seg{display:flex;background:rgba(255,255,255,.55);border:1px solid rgba(255,255,255,.8);border-radius:12px;padding:3px;box-shadow:var(--sh1)}
+  .seg button{border:0;background:none;border-radius:9px;padding:6px 13px;font-weight:600;font-size:13px;color:var(--muted);display:flex;align-items:center;gap:7px}
+  .seg button:hover{color:var(--graphite)}
+  .seg button.on{background:#fff;color:var(--graphite);box-shadow:var(--sh1)}
+  .seg .c{font-size:11.5px;font-weight:700;padding:0 6px;border-radius:8px;background:var(--line);color:var(--graphite)}
+  .seg .c.hot{background:var(--terra);color:#fff}
+
+  /* ── board */
+  .board{flex:1;min-height:0;display:flex;gap:14px;padding:12px 20px 20px;overflow-x:auto;scroll-snap-type:x proximity;scroll-padding:0 20px}
+  .col{flex:0 0 288px;display:flex;flex-direction:column;min-height:0;background:rgba(255,255,255,.4);border:1px solid rgba(255,255,255,.65);border-radius:18px;scroll-snap-align:start}
+  .col-h{display:flex;align-items:center;gap:9px;padding:13px 14px 10px;font:700 13.5px var(--disp);color:var(--ink)}
+  .cdot{width:9px;height:9px;border-radius:50%;background:var(--c);box-shadow:0 0 0 4px var(--cl)}
+  .col-h .cn{margin-left:auto;font:700 11.5px var(--font);color:var(--c);background:var(--cl);border-radius:20px;padding:1px 8px}
+  .col-b{flex:1;min-height:0;overflow-y:auto;padding:2px 10px 12px;display:flex;flex-direction:column;gap:9px}
+  .col-b::-webkit-scrollbar,.board::-webkit-scrollbar{width:8px;height:8px}.col-b::-webkit-scrollbar-thumb,.board::-webkit-scrollbar-thumb{background:rgba(48,60,66,.15);border-radius:8px}
+  .empty{border:1.5px dashed var(--line2);border-radius:14px;padding:22px 12px;text-align:center;color:var(--muted);font-size:12.5px}
+  .col.ideas{background:linear-gradient(180deg,rgba(247,239,217,.75),rgba(255,255,255,.35))}
+  .col.folded{flex:0 0 52px;align-items:center;gap:10px;padding:14px 0;cursor:pointer;transition:background .15s}
+  .col.folded:hover{background:rgba(247,239,217,.95)}
+  .col.folded .cn{font:700 11.5px var(--font);color:var(--c);background:var(--cl);border-radius:20px;padding:1px 8px}
+  .col.folded .vt{writing-mode:vertical-rl;transform:rotate(180deg);font:700 13.5px var(--disp);color:var(--ink)}
+  .qadd{background:#fff;border-radius:14px;padding:4px;box-shadow:var(--sh1);border:1px solid transparent;transition:border-color .15s,box-shadow .15s}
+  .qadd:focus-within{border-color:var(--gold);box-shadow:0 0 0 4px var(--gold-l)}
+  .qadd textarea{border:0;background:none;min-height:42px;padding:8px 10px;resize:none;font-size:13.5px}
+  .qadd textarea:focus{outline:0;box-shadow:none}
+  .qadd .row{display:flex;align-items:center;gap:6px;padding:0 4px 4px 10px;font-size:11.5px;color:var(--muted)}
+  .idea{background:#fff;border-radius:14px;padding:11px 13px;cursor:pointer;font-size:13.5px;line-height:1.4;box-shadow:var(--sh1);transition:transform .15s,box-shadow .15s;color:var(--ink)}
+  .idea:hover{transform:translateY(-2px);box-shadow:var(--sh2)}
+  .who-row{display:flex;align-items:center;gap:6px;margin-top:9px;font-size:12px;color:var(--muted)}
+
+  /* ── cards */
+  .card{background:#fff;border-radius:14px;overflow:hidden;cursor:pointer;box-shadow:var(--sh1);transition:transform .15s,box-shadow .15s;position:relative;flex:0 0 auto}
+  .card:hover{transform:translateY(-2px);box-shadow:var(--sh2)}
+  .card.mine{box-shadow:0 0 0 2px var(--terra),var(--sh1)}
+  .card.mine:hover{box-shadow:0 0 0 2px var(--terra),var(--sh2)}
+  .card.static{cursor:default}.card.static:hover{transform:none}
+  .cover{height:104px;background:#DDD5C6 center/cover;position:relative}
+  .cover .mc{position:absolute;right:8px;bottom:8px;font-size:11px;font-weight:600;background:rgba(20,28,32,.65);color:#fff;border-radius:8px;padding:2px 7px;backdrop-filter:blur(4px)}
+  .c-b{padding:11px 13px 12px}
+  .mine-tag{display:flex;align-items:center;gap:5px;font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--terra);margin-bottom:7px}
+  .mine-tag::before{content:'';width:6px;height:6px;border-radius:50%;background:var(--terra);animation:pulse 1.8s infinite}
+  @keyframes pulse{50%{box-shadow:0 0 0 4px var(--terra-l)}}
+  .nets{display:flex;gap:4px;align-items:center}
+  .nb{width:20px;height:20px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:#fff;font:700 10.5px var(--font);flex:0 0 auto}
+  .nb.off{opacity:.3}
+  .card .t{font:700 14.5px/1.3 var(--disp);color:var(--ink);margin:8px 0 9px;letter-spacing:-.005em}
+  .c-f{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+  .pill{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:20px;background:var(--stone);color:var(--muted);white-space:nowrap}
+  .pill.miss{background:var(--warn-l);color:var(--warn)}.pill.when{background:var(--teal-l);color:var(--teal)}
+  .pill.ok{background:var(--ok-l);color:var(--ok)}.pill.ag{background:var(--agent-l);color:var(--agent)}
+  .dots i{display:inline-block;width:4px;height:4px;border-radius:50%;background:currentColor;margin:0 1px;animation:dt 1s infinite}
+  .dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
+  @keyframes dt{50%{opacity:.2;transform:translateY(-2px)}}
+  .shimmer{background:linear-gradient(90deg,var(--agent-l) 0%,#fff 50%,var(--agent-l) 100%) 0 0/200% 100%;animation:sh 1.4s linear infinite}
+  @keyframes sh{to{background-position:-200% 0}}
+  .asidev{display:block;overflow-y:auto}
+  .asidev h2{font:800 22px var(--disp);margin:6px 0 4px;color:var(--ink)}
+  .asidev>p{margin:0 0 16px;color:var(--muted)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+  .rej-r{font-size:12.5px;color:var(--muted);background:var(--stone);border-radius:10px;padding:7px 10px;margin:-2px 0 10px}
+
+  /* ── modal */
+  .ov{position:fixed;inset:0;background:rgba(26,34,38,.5);backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;z-index:10;padding:24px;animation:fd .18s ease-out}
+  @keyframes fd{from{opacity:0}}
+  @keyframes pop{from{opacity:0;transform:translateY(10px) scale(.985)}}
+  .modal{background:#fff;border-radius:22px;width:min(640px,100%);max-height:92vh;display:flex;flex-direction:column;box-shadow:var(--sh3);position:relative;animation:pop .22s ease-out;overflow:hidden}
+  .modal.drag::after{content:'Кидай файли сюди';position:absolute;inset:8px;border:3px dashed var(--terra);border-radius:18px;background:rgba(247,228,218,.6);display:flex;align-items:center;justify-content:center;font:700 18px var(--disp);color:var(--terra);pointer-events:none;z-index:9}
+  .x{position:absolute;right:14px;top:14px;width:34px;height:34px;border-radius:50%;background:var(--stone);border:0;font-size:20px;line-height:1;color:var(--muted);z-index:6;display:flex;align-items:center;justify-content:center}
+  .x:hover{background:var(--line);color:var(--graphite)}
+  .mh{padding:22px 60px 0 24px}
+  .mb{padding:10px 24px 20px;overflow-y:auto}
+  .acts{padding:14px 24px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--stone)}
+  .acts:empty{display:none}
+  .im-k{display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--muted)}
+  .im-t{font:600 21px/1.35 var(--disp);color:var(--ink);margin:12px 0 6px;letter-spacing:-.01em}
+  .ie input,.ie textarea{display:block;width:100%;box-sizing:border-box;font:inherit;color:var(--ink);padding:9px 12px;border:1px solid var(--line);border-radius:11px;background:#FDFBF7}
+  .ie input{font:600 19px/1.35 var(--disp);margin:12px 0 8px}.ie textarea{min-height:160px;resize:vertical;font-size:14px;line-height:1.5}
+  .ie input:focus,.ie textarea:focus{outline:0;border-color:var(--terra);box-shadow:0 0 0 4px var(--terra-l);background:#fff}
+  .linked{display:flex;flex-direction:column;gap:8px}
+  .linked .card{box-shadow:0 0 0 1px var(--line)}
+
+  .modal.wide{width:min(1320px,100%);height:min(900px,94vh);max-height:none}
+  .modal.wide .mh{padding:0;border-bottom:1px solid var(--line)}
+  .modal.wide .mb{flex:1;padding:0;overflow:hidden;display:flex;min-height:0}
+  .modal.wide .acts{display:none}
+  .tb{display:flex;align-items:flex-start;gap:16px;padding:16px 64px 10px 24px}
+  .tb-t{min-width:0}
+  .tb-k{display:flex;align-items:center;gap:8px;margin-bottom:5px}
+  .tb h2{margin:0;font:800 21px/1.25 var(--disp);color:var(--ink);letter-spacing:-.015em}
+  .tb h2.rn{cursor:text;border-radius:8px;margin:0 -6px;padding:0 6px}.tb h2.rn:hover{background:#FDFBF7;box-shadow:0 0 0 1px var(--line)}
+  .tb h2.rn .pen{font-size:14px;color:var(--muted);margin-left:6px;opacity:0}.tb h2.rn:hover .pen{opacity:1}
+  .tb .tt-in{display:block;width:min(640px,100%);margin:0 -7px;font:800 21px/1.25 var(--disp);color:var(--ink);letter-spacing:-.015em;padding:0 6px;border:1px solid var(--terra);border-radius:8px;box-shadow:0 0 0 4px var(--terra-l);background:#fff;outline:0}
+  .tb-a{display:flex;align-items:center;gap:6px;flex:0 0 auto;padding-top:4px}
+  .st{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;padding:3px 10px;border-radius:20px;background:var(--cl);color:var(--c);white-space:nowrap}
+  .st::before{content:'';width:6px;height:6px;border-radius:50%;background:var(--c)}
+  .steps{display:flex;gap:4px;padding:0 24px 14px}
+  .step{flex:1;min-width:0}
+  .step i{display:block;height:4px;border-radius:2px;background:var(--line)}
+  .step span{display:block;font-size:11px;color:var(--muted);margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .step.done i{background:var(--c)}.step.on i{background:var(--c);box-shadow:0 0 0 3px var(--cl)}
+  .step.on span{color:var(--ink);font-weight:700}
+  .planbox{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 24px;background:var(--teal-l);border-top:1px solid #CFE2DF;animation:fd .2s}
+  .pl-days{flex-basis:100%;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+  .pl-d{display:flex;flex-direction:column;gap:1px;min-height:54px;padding:5px 6px;border:1px solid #CFE2DF;border-radius:8px;background:#fff;font-size:11.5px;cursor:pointer;overflow:hidden}
+  .pl-d:hover{border-color:var(--teal)}.pl-d.on{border-color:var(--teal);box-shadow:0 0 0 2px var(--teal)}
+  .pl-d.full{background:transparent;cursor:default;opacity:.55}.pl-d.full:hover{border-color:#CFE2DF}
+  .pl-d .dn{font-weight:700;color:var(--muted)}.pl-d.we .dn{color:var(--terra)}
+  .pl-d .ev{display:flex;align-items:center;gap:2px;color:var(--teal);font-weight:700;white-space:nowrap}.pl-d .ev .nb{width:14px;height:14px;font-size:8px;border-radius:4px}.pl-d .ev .tm{margin-left:2px}.pl-d .ev.o{color:var(--muted);font-weight:400}.pl-d .fr{color:var(--ok)}
+  .pl-k{flex-basis:100%;font-size:11.5px;color:var(--muted)}
+  .planbox b{font:700 13.5px var(--disp);color:var(--teal);margin-right:4px}
+  .planbox .qk{border:1px solid #BCD6D2;background:#fff;border-radius:20px;padding:5px 11px;font-size:12.5px;font-weight:600;color:var(--teal)}
+  .planbox .qk:hover{border-color:var(--teal)}
+  #planAt{font:inherit;padding:7px 10px;border:1px solid #BCD6D2;border-radius:10px;background:#fff}
+
+  .L{flex:1 1 0;min-width:0;display:flex;flex-direction:column;min-height:0;overflow-y:auto;padding:18px 24px 24px;background:var(--stone) radial-gradient(rgba(48,60,66,.09) 1px,transparent 1.2px) 0 0/18px 18px}
+  .ntabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px;justify-content:center}
+  .ntab{display:inline-flex;align-items:center;gap:7px;padding:5px 13px 5px 5px;border-radius:20px;background:#fff;border:1px solid var(--line);font-size:13px;font-weight:600;color:var(--graphite);box-shadow:var(--sh1);transition:all .15s}
+  .ntab:hover{border-color:var(--line2)}
+  .ntab.on{background:var(--graphite);color:#fff;border-color:var(--graphite)}
+  .ntab .wd{width:7px;height:7px;border-radius:50%;background:#C0392B}
+  .stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:safe center;padding-bottom:28px}
+  .stage.tg{border-radius:18px;padding:18px;background:#9FBDA2 linear-gradient(160deg,#B6CFAE,#8FB49E);box-shadow:inset 0 0 0 1px rgba(0,0,0,.04)}
+  .pv{width:100%;max-width:470px;background:#fff;border-radius:16px;font-size:14px;color:#1d2226;cursor:text;box-shadow:0 18px 40px -18px rgba(38,50,56,.4),0 1px 2px rgba(0,0,0,.06);overflow:hidden;transition:box-shadow .15s}
+  .pv:hover{box-shadow:0 0 0 2px var(--human-l),0 18px 40px -18px rgba(38,50,56,.4)}
+  .pv .tx{white-space:pre-wrap;word-wrap:break-word}
+  .pv img{display:block;width:100%}
+  .pa{width:42px;height:42px;border-radius:50%;background:var(--graphite);color:var(--paper);display:flex;align-items:center;justify-content:center;font-weight:700;flex:0 0 auto}
+  .li-h{display:flex;gap:10px;padding:14px 14px 10px;line-height:1.25}.li-h small{display:block;font-size:12px}
+  .li-t{padding:0 14px 12px}.more{color:#666;cursor:pointer}
+  .li-f{display:flex;justify-content:space-around;padding:10px;border-top:1px solid #eee;color:#666;font-size:13px}
+  .th-p{display:flex;gap:10px;padding:14px 14px 4px}.th-l{display:flex;flex-direction:column;align-items:center}
+  .th-l .ln2{flex:1;width:2px;background:#ddd;margin-top:6px}
+  .th-i{color:#777;font-size:15px;letter-spacing:10px;padding:6px 0 4px}
+  .tg-b{border-radius:14px 14px 14px 4px;max-width:380px}
+  .tg-t{padding:8px 11px 4px}
+  .tg-f{text-align:right;color:#8a9a8f;font-size:11.5px;padding:0 11px 7px}
+  .tg-h{text-align:center;font-weight:700;font-size:13px;margin-bottom:12px;color:#fff;background:rgba(0,0,0,.18);border-radius:20px;padding:3px 12px}
+
+  .R{flex:1 1 0;display:flex;flex-direction:column;min-width:0;min-height:0;background:#fff;border-left:1px solid var(--line)}
+  .R-top{flex:1;overflow-y:auto;padding:20px 24px}
+  .sec{margin-bottom:22px}
+  .sec h4{display:flex;align-items:center;gap:8px;margin:0 0 9px;font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
+  .sec h4 .cn{margin-left:auto;text-transform:none;letter-spacing:0;font-weight:600}
+  textarea{width:100%;font:inherit;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:#FDFBF7;color:var(--ink);resize:vertical;transition:border-color .15s,box-shadow .15s}
+  textarea:focus{outline:0;border-color:var(--terra);box-shadow:0 0 0 4px var(--terra-l);background:#fff}
+  #txt{min-height:240px;font-size:14px;line-height:1.6}
+  .inrow{display:flex;gap:8px;margin-top:8px;align-items:center}
+  .cnt{font-size:11.5px;color:var(--muted)}.cnt.over{color:#c0392b;font-weight:600}
+  .cbar{width:64px;height:4px;border-radius:2px;background:var(--line);overflow:hidden}.cbar i{display:block;height:100%;background:var(--ok);border-radius:2px;transition:width .2s}
+  .cbar.over i{background:#c0392b}
+  .emo-w{position:relative}.emo-b{font-size:17px;line-height:1;padding:5px 8px}
+  .emo{position:absolute;left:0;top:calc(100% + 6px);z-index:30;width:316px;max-width:calc(100vw - 32px);background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 30px rgba(31,41,46,.16);padding:8px}
+  .emo-t{display:flex;gap:2px;border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:6px}
+  .emo-t button{flex:1;border:0;background:none;border-radius:8px;font-size:16px;padding:4px 0;cursor:pointer;opacity:.55}.emo-t button.on{opacity:1;background:var(--stone)}
+  .emo-g{display:grid;grid-template-columns:repeat(8,1fr);gap:2px;max-height:216px;overflow-y:auto}
+  .emo-g button{border:0;background:none;border-radius:8px;font-size:21px;line-height:1;padding:5px 0;cursor:pointer}.emo-g button:hover{background:var(--stone)}
+  .emo-e{grid-column:1/-1;color:var(--muted);font-size:12px;padding:10px 4px}
+  .mstrip{display:flex;gap:10px;flex-wrap:wrap}
+  .mt[draggable]{cursor:grab}.mt.dragging{opacity:.35}
+  .mt.before::before{content:'';position:absolute;left:-7px;top:0;bottom:0;width:3px;border-radius:2px;background:var(--terra)}
+  .mt{position:relative;width:76px;height:76px}
+  .mt .mi{width:76px;height:76px;border-radius:12px;box-shadow:var(--sh1)}
+  .mt .bot{position:absolute;left:-5px;bottom:-5px;font-size:12px;background:#fff;border-radius:50%;width:22px;height:22px;text-align:center;line-height:22px;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+  .rm{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:2px solid #fff;background:var(--graphite);color:#fff;font-size:12px;line-height:18px;padding:0;opacity:0;transition:opacity .15s}
+  .mt:hover .rm,.file:hover .rm,.ct:hover .rm{opacity:1}
+  .mms{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px}
+  .mm{position:relative;aspect-ratio:1;border-radius:12px;background:#222 center/cover;box-shadow:var(--sh1);cursor:grab}
+  .mm.dragging{opacity:.35}.mm.in{outline:2px solid var(--ok);outline-offset:-2px}
+  .mm .ok{position:absolute;top:5px;left:5px;width:18px;height:18px;border-radius:50%;background:var(--ok);color:#fff;font-size:11px;line-height:18px;text-align:center}
+  .mm .tpl{position:absolute;right:6px;bottom:6px;width:28px;height:28px;border-radius:50%;background:#fff;color:var(--ink);text-decoration:none;font-size:14px;line-height:28px;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.25);opacity:0;transition:opacity .15s}
+  .mm:hover .tpl{opacity:1}
+  .msec.over .mstrip{outline:2px dashed var(--terra);outline-offset:4px;border-radius:12px}
+  .madd{width:76px;height:76px;border-radius:12px;border:2px dashed var(--line2);background:none;font-size:26px;color:var(--muted);transition:all .15s}
+  .madd:hover{border-color:var(--terra);color:var(--terra);background:var(--terra-l)}
+  .mi{position:relative;background:#222 center/cover;overflow:hidden}
+  .mi video{width:100%;height:100%;object-fit:cover;display:block}
+  .mi .pl{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:22px;text-shadow:0 1px 4px rgba(0,0,0,.6)}
+  #modal [data-g]{cursor:zoom-in}
+  .lb{position:fixed;inset:0;z-index:200;background:rgba(14,18,20,.94);display:flex;flex-direction:column;color:#fff;user-select:none}
+  .lb-h{display:flex;align-items:center;gap:12px;padding:12px 16px;font-size:13px}
+  .lb-h .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.8}
+  .lb-h a,.lb-h button{color:#fff;background:rgba(255,255,255,.12);border:0;border-radius:10px;padding:7px 12px;font:600 13px var(--font);text-decoration:none;cursor:pointer}
+  .lb-h a:hover,.lb-h button:hover{background:rgba(255,255,255,.22)}
+  .lb-s{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;padding:0 64px}
+  .lb-s img,.lb-s video{max-width:100%;max-height:100%;object-fit:contain;border-radius:6px;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+  .lb-a{position:absolute;top:50%;transform:translateY(-50%);width:48px;height:48px;border-radius:50%;border:0;background:rgba(255,255,255,.14);color:#fff;font-size:28px;line-height:1;cursor:pointer}
+  .lb-a:hover{background:rgba(255,255,255,.26)}.lb-a.l{left:12px}.lb-a.r{right:12px}
+  .lb-t{display:flex;gap:6px;justify-content:center;padding:12px 16px 16px;overflow-x:auto}
+  .lb-t .mi{width:56px;height:56px;flex:0 0 auto;border-radius:8px;cursor:pointer;opacity:.5;border:2px solid transparent}
+  .lb-t .mi.on{opacity:1;border-color:#fff}
+  @media (max-width:640px){.lb-s{padding:0 8px}.lb-a{width:40px;height:40px;font-size:22px}}
+  .mi .plus{position:absolute;inset:0;background:rgba(0,0,0,.5);color:#fff;font-size:28px;font-weight:700;display:flex;align-items:center;justify-content:center}
+  .m-g{display:grid;gap:2px}
+  .m-g.one .mi{aspect-ratio:1}
+  .m-g.li.n2,.m-g.tg{grid-template-columns:1fr 1fr}.m-g.li.n2 .mi,.m-g.tg .mi{aspect-ratio:1}
+  .m-g.li.n3{grid-template-columns:1fr 1fr}.m-g.li.n3 .mi:first-child{grid-column:1/3;aspect-ratio:16/10}.m-g.li.n3 .mi{aspect-ratio:1}
+  .m-g.li.n4{grid-template-columns:1fr 1fr 1fr}.m-g.li.n4 .mi:first-child{grid-column:1/4;aspect-ratio:16/10}.m-g.li.n4 .mi{aspect-ratio:1}
+  .m-g.tg.three .mi:first-child{grid-column:1/3;aspect-ratio:16/10}
+  .m-th{display:flex;gap:6px;overflow-x:auto;margin-top:8px}.m-th .mi{flex:0 0 auto;width:150px;height:200px;border-radius:10px}
+  .m-ig{position:relative}.m-ig .mi{aspect-ratio:1}
+  .ig-n{position:absolute;right:10px;top:10px;background:rgba(0,0,0,.6);color:#fff;border-radius:10px;padding:1px 8px;font-size:12px}
+  .ig-a{position:absolute;top:50%;transform:translateY(-50%);width:28px;height:28px;border-radius:50%;border:0;background:rgba(255,255,255,.9);font-size:16px;padding:0}
+  .ig-a.l{left:8px}.ig-a.r{right:8px}
+  .ig-d{display:flex;justify-content:center;gap:4px;padding-top:8px}.ig-d i{width:6px;height:6px;border-radius:50%;background:#ccc}.ig-d i.on{background:#3897f0}
+  .ck{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:12px;border:1px solid var(--line);margin-bottom:6px;transition:background .15s}
+  .ck.over{background:var(--terra-l);border-color:var(--terra)}
+  .ck input{width:17px;height:17px;accent-color:var(--ok);margin:0}
+  .ck label{flex:1;font-size:13.5px}.ck.done{background:var(--stone)}.ck.done label{color:var(--muted);text-decoration:line-through}
+  .slot{display:flex;gap:12px;align-items:center;padding:12px 14px;border:2px dashed var(--line2);border-radius:16px;margin-bottom:8px;cursor:pointer;transition:all .15s}
+  .slot:hover,.slot.over{border-style:solid;border-color:var(--terra)}
+  .slot.me{border-color:var(--terra);background:var(--terra-l)}
+  .slot.me .si{animation:pulse 1.8s infinite}
+  .slot b{display:block;color:var(--ink);font-size:13.5px}.slot small{display:block;font-size:12px;margin-top:2px}
+  .slot.me small{color:var(--terra-d)}
+  .col-h .padd{flex:0 0 auto;width:24px;height:24px;border-radius:50%;border:0;background:none;color:var(--muted);font-size:18px;line-height:1;padding:0;cursor:pointer}
+  .col-h .padd:hover{background:var(--cl);color:var(--c)}
+  .ckx{flex:0 0 auto;width:26px;height:26px;border-radius:50%;border:0;background:none;color:var(--muted);font-size:17px;line-height:1;padding:0}
+  .ckx:hover{background:rgba(48,60,66,.08);color:var(--graphite)}
+  .si{width:48px;height:48px;border-radius:12px;background:#fff;display:flex;align-items:center;justify-content:center;font-size:24px;flex:0 0 auto;box-shadow:var(--sh1)}
+  .slot.done{border-style:solid;border-color:#BFDCC4;background:var(--ok-l);cursor:default}
+  .slot.done .si{color:var(--ok);font-weight:800}
+  .sth{display:flex;gap:4px;flex:0 0 auto}.sth .mi{width:48px;height:48px;border-radius:10px}
+  .mi.ph{background:var(--stone);border:2px dashed var(--line2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center;padding:14px;color:var(--muted);font-size:12.5px;min-height:150px}
+  .m-g.one .mi.ph{aspect-ratio:auto;min-height:200px}
+  .mi.ph[data-act]{cursor:pointer}.mi.ph .ic{font-size:30px}.mi.ph b{color:var(--ink);font-size:13.5px}
+  .mi.ph.me{background:var(--terra-l);border-color:var(--terra);color:var(--terra-d)}
+  .mi.ph.over,.mi.ph[data-act]:hover{border-style:solid;background:#F3D6C8}
+  .who{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--human)}
+  .ib{background:#fff;border:1px solid var(--line);border-radius:9px;padding:4px 9px;font-size:13px}
+  .ib:hover{border-color:var(--line2);background:var(--stone)}
+  .prog{height:4px;border-radius:2px;background:var(--line);margin:-2px 0 10px;overflow:hidden}.prog i{display:block;height:100%;background:var(--ok)}
+  .drop{border:2px dashed var(--line2);border-radius:14px;padding:16px;text-align:center;color:var(--muted);cursor:pointer;font-size:13px;transition:all .15s}
+  .drop:hover{border-color:var(--terra);color:var(--terra);background:var(--terra-l)}
+  .files{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+  .file{width:92px;font-size:11px;text-align:center;position:relative}
+  .file .th{width:92px;height:68px;border-radius:10px;background:var(--stone) center/cover;display:flex;align-items:center;justify-content:center;font-size:22px;border:1px solid var(--line)}
+  .file .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:4px}
+  .appr{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:12px;background:var(--ok-l);margin-bottom:6px;font-size:13px}
+  .appr .ok{margin-left:auto;color:var(--ok);font-weight:700}
+  .appr.wait{background:var(--stone);color:var(--muted)}
+  .bigcard{border-radius:14px;padding:14px 16px;margin-bottom:20px;display:flex;align-items:center;gap:12px;background:var(--cl);color:var(--c)}
+  .bigcard .ic{font-size:24px}.bigcard b{display:block;font:800 18px var(--disp)}.bigcard small{color:inherit;opacity:.8}
+
+  /* чат з агентом — окрема колонка справа на всю висоту */
+  .chat{flex:0 0 330px;display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--line);padding:14px 16px 16px;background:#FBF9F5}
+  .chat-h{display:flex;align-items:center;gap:8px;font:700 13.5px var(--disp);color:var(--ink);padding-bottom:12px;margin-bottom:10px;border-bottom:1px solid var(--line)}
+  .chat .msgs{flex:1;max-height:none;min-height:0}
+  .mdl{margin-left:auto;max-width:150px;font:600 11.5px var(--font);color:var(--muted);background:transparent;border:1px solid var(--line2);border-radius:8px;padding:3px 6px;text-overflow:ellipsis}
+  select.mdl{cursor:pointer}select.mdl:disabled{opacity:.6;cursor:wait}
+  .lk .R-top{flex:1}
+  .lk .L{flex:1}.lk .R{flex:0 0 400px}
+  .msgs{max-height:210px;overflow-y:auto;display:flex;flex-direction:column;gap:6px}
+  .msgs:not(:empty){margin-bottom:10px}
+  .msg{max-width:85%;padding:8px 12px;border-radius:16px;font-size:13px;animation:pop .2s}
+  .msg.me{align-self:flex-end;background:var(--human);color:#fff;border-bottom-right-radius:5px}
+  .msg.ag{align-self:flex-start;background:var(--agent-l);color:#5F3F1C;border-bottom-left-radius:5px}
+  .msg .s{display:block;font-size:10.5px;opacity:.7}
+  .sugs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+  .sug{border:1px solid var(--line);background:#fff;border-radius:20px;padding:5px 11px;font-size:12.5px;color:var(--graphite)}
+  .sug:hover{border-color:var(--agent);color:var(--agent);background:var(--agent-l)}
+  .sug:disabled{opacity:.45;pointer-events:none}
+  .sug .nb{width:14px;height:14px;font-size:8px;margin-right:4px;vertical-align:-2px}
+  .sug.ed{padding-right:6px}.cmd-x{margin-left:5px;padding:0 3px;color:var(--muted);font-weight:600;cursor:pointer}.cmd-x:hover{color:#c0392b}
+  .sug.tool{border-style:dashed;color:var(--muted)}
+  .sug-add{display:flex;gap:6px;align-items:center;flex-wrap:wrap;width:100%;font-size:12px;color:var(--graphite)}
+  .sug-add input[type=text]{flex:1;min-width:140px;border:1px solid var(--line);border-radius:20px;padding:5px 11px;font-size:12.5px}
+  .cts{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:5px}.cts.pend{margin-bottom:8px}
+  .ct{position:relative;width:64px;height:64px;border-radius:10px;overflow:visible;background:#0002}
+  .ct .mi{width:100%;height:100%;border-radius:10px;background-size:cover;background-position:center}.ct video{width:100%;height:100%;object-fit:cover}
+  .topost,.ct .ok{position:absolute;left:0;right:0;bottom:0;font:600 10.5px var(--font);padding:3px 0;border:0;background:#303C42d8;color:#fff;cursor:pointer;text-align:center;border-radius:0 0 10px 10px}
+  .topost:hover{background:var(--terra)}
+  .cin{display:flex;gap:6px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:16px;padding:5px 5px 5px 6px;transition:border-color .15s,box-shadow .15s}
+  .cin:focus-within{border-color:var(--agent);box-shadow:0 0 0 4px var(--agent-l)}
+  .cin input{flex:1;min-width:0;border:0;outline:0;font:inherit;padding:7px 4px;background:none}
+  .cin .ib{border:0;font-size:16px;padding:5px 7px;background:none}
+  .send{width:36px;height:36px;border-radius:12px;border:0;background:var(--agent);color:#fff;font-size:17px;font-weight:700}
+  .send:hover{background:#B8661F}
+  .send.stop{background:var(--graphite)}.send.stop:hover{background:#1F292E}
+  .msg.sys{align-self:stretch;max-width:none;background:var(--stone);color:var(--graphite);border:1px dashed var(--line2);white-space:pre-wrap;font-size:12.5px}
+
+  .b{border:1px solid var(--line);background:#fff;color:var(--graphite);border-radius:11px;padding:8px 14px;font-weight:600;font-size:13.5px;white-space:nowrap;transition:all .15s}
+  .b:hover{background:var(--stone);border-color:var(--line2)}
+  .b.p{background:var(--terra);border-color:var(--terra);color:#fff;box-shadow:0 6px 16px -8px rgba(184,97,61,.9)}
+  .b.p:hover{background:var(--terra-d);border-color:var(--terra-d)}
+  .b.g{background:var(--graphite);border-color:var(--graphite);color:#fff}.b.g:hover{background:var(--ink)}
+  .b.gh{background:none;border-color:transparent;color:var(--muted)}.b.gh:hover{background:var(--stone);color:var(--graphite)}
+  .b.ic{padding:8px 10px}
+  .b.del{background:#B23B3B;border-color:#B23B3B;color:#fff}
+  .menu{position:relative}.menu summary{list-style:none;cursor:pointer;width:38px;height:38px;border-radius:11px;display:flex;align-items:center;justify-content:center;font-size:18px;color:var(--muted);border:1px solid var(--line)}
+  .menu summary::-webkit-details-marker{display:none}.menu[open] summary,.menu summary:hover{background:var(--stone)}
+  .dd{position:absolute;right:0;top:calc(100% + 6px);background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:var(--sh2);padding:5px;min-width:210px;z-index:8;animation:pop .15s}
+  .dd button{display:block;width:100%;text-align:left;background:none;border:0;padding:9px 11px;border-radius:9px;font:inherit;font-size:13.5px}
+  .dd button:hover{background:var(--stone)}.dd [data-act="del"]{color:#B23B3B}
+
+  .dlg{position:fixed;inset:0;background:rgba(26,34,38,.4);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;z-index:30;padding:20px}
+  .dlg-b{background:#fff;border-radius:18px;padding:20px 22px 16px;width:min(400px,100%);box-shadow:var(--sh3);animation:pop .18s}
+  .dlg-b h3{margin:0 0 8px;font:800 17px var(--disp);color:var(--ink)}
+  .dlg-t{color:var(--muted);font-size:13.5px}.dlg-t ul{margin:6px 0 10px;padding-left:18px;color:var(--graphite)}
+  .dlg-a{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,12px);background:var(--ink);color:var(--paper);padding:11px 18px;border-radius:14px;opacity:0;transition:all .22s;z-index:40;pointer-events:none;font-weight:500;box-shadow:var(--sh2)}
+  .toast.on{opacity:1;transform:translate(-50%,0)}
+
+  /* розкадровка (формати рілс) */
+  .sum{font-size:12.5px;margin-bottom:6px}.sum b{background:var(--terra);color:#fff;border-radius:10px;padding:1px 8px}.sum .okk{color:var(--ok);font-weight:600}
+  .tl{display:flex;height:10px;gap:2px;margin-bottom:8px}
+  .tl span{background:#CFC8BA;border-radius:3px;cursor:pointer}.tl span.need{background:var(--terra)}.tl span.mine2{background:#9DB5CE}
+  .tl span.cur{outline:2px solid var(--terra);outline-offset:1px}
+  .shots{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}
+  .shot{flex:0 0 112px;font-size:12px}.shot.over .th9{outline:3px solid var(--terra)}
+  .th9{position:relative;height:190px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:4px;text-align:center;padding:8px;font-size:12px;background:#DCD5C7 center/cover;color:var(--graphite);overflow:hidden}
+  .th9 .ic{font-size:20px;opacity:.55}.th9.vid{padding:0;background:#000}
+  .th9 video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  .th9.need{background:var(--terra);color:#fff;font-weight:700;font-size:13px}.th9.need .ic{font-size:30px;opacity:1}
+  .th9.part{box-shadow:0 0 0 3px var(--terra)}
+  .shot.todo .tm,.shot.todo .ln{color:var(--terra);font-weight:600}
+  .shot .sb .ib.go{background:var(--terra);border-color:var(--terra);color:#fff;font-weight:600}
+  .th9 .circ{position:absolute;right:7px;bottom:7px;width:46px;height:46px;border-radius:50%;border:2px solid #fff;background:var(--terra);color:#fff;display:flex;align-items:center;justify-content:center;font-size:18px}
+  .th9 .mic{position:absolute;bottom:8px;left:6px;right:6px;border-radius:8px;padding:4px;background:var(--terra);color:#fff;font-weight:700;font-size:12px}
+  .shot .tm{color:var(--muted);font-size:11px;margin-top:4px;display:flex;justify-content:space-between}.shot .ln{font-style:italic}
+  .shot .sb{display:flex;gap:4px;margin-top:4px}.shot .sb .ib{flex:1;padding:3px 0;font-size:12px}.shot .sb .rec{border-color:var(--terra);color:var(--terra)}
+  .blink{animation:bl 1s infinite}@keyframes bl{50%{opacity:.3}}
+  .player{display:flex;gap:14px;align-items:center;margin-bottom:10px;background:#fff;border-radius:12px;padding:10px}
+  .player .th9{flex:0 0 170px;height:300px;font-size:15px}.player .th9 .ic{font-size:40px}
+  .player .sub{position:absolute;left:8px;right:8px;bottom:58px;background:rgba(0,0,0,.6);color:#fff;border-radius:6px;padding:4px;font-size:12px;font-weight:500}
+  .slides{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}
+  .slide{flex:0 0 120px;height:150px;border-radius:10px;padding:10px;font-size:12px;font-weight:600;display:flex;flex-direction:column;justify-content:space-between}
+  .slide i{font-style:normal;font-weight:400;opacity:.7;font-size:11px}
+
+  /* аватарки й налаштування простору */
+  .ava.img{background-size:cover;background-position:center}
+  .ava.lg{width:44px;height:44px;font-size:18px}
+  .calb{width:38px;height:38px;border-radius:12px;border:1px solid rgba(255,255,255,.8);background:rgba(255,255,255,.55);font-size:17px;box-shadow:var(--sh1);transition:all .15s}
+  .calb:hover{background:#fff}.calb.on{background:var(--graphite);border-color:var(--graphite);box-shadow:0 0 0 3px var(--teal-l)}
+  .gear{width:34px;height:34px;border-radius:10px;border:1px solid #4C5A61;background:none;color:#C9D1D4;font-size:16px}
+  .gear:hover{background:#3A474E;color:#fff}
+  #space{cursor:pointer;border-radius:8px;padding:4px 8px;margin:0 -8px}#space:hover{background:#3A474E}
+  .fl{display:block;font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:4px 0 14px}
+  .fl input{display:block;width:100%;margin-top:6px;font:500 15px var(--font);color:var(--ink);padding:9px 12px;border:1px solid var(--line);border-radius:11px;background:#FDFBF7;text-transform:none;letter-spacing:0}
+  .fl input:focus{outline:0;border-color:var(--terra);box-shadow:0 0 0 4px var(--terra-l);background:#fff}
+  .avr{display:flex;align-items:center;gap:12px;padding:8px 0;border-top:1px solid var(--stone)}
+  .avr .nm{flex:1;min-width:0;font-weight:600;color:var(--ink)}.avr .nm small{display:block;font-weight:400}
+  .dlg-b.wide{width:min(440px,100%)}
+  .clash{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;background:var(--warn-l);color:var(--ink);margin:6px 0;font-size:13px}
+  .clash b{font-variant-numeric:tabular-nums}
+
+  /* календар: лише показ */
+  .board.calv{overflow:hidden;scroll-snap-type:none;gap:14px}
+  .s-due{--c:var(--terra);--cl:var(--terra-l)}.s-missed{--c:var(--warn);--cl:var(--warn-l)}.s-failed{--c:#B23B3B;--cl:#F6E0E0}
+  .kc{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;gap:10px}
+  .kc-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .kc-h h2{margin:0 4px;font:800 19px var(--disp);color:var(--ink);min-width:150px;text-transform:capitalize}
+  .kc-b{width:32px;height:32px;border-radius:10px;border:1px solid var(--line2);background:#fff;font-size:15px;box-shadow:var(--sh1)}
+  .kc-b.t{width:auto;padding:0 12px;font-weight:600;font-size:13px}
+  .kc-b:hover{background:var(--stone)}
+  .seg button.off{opacity:.4}
+  .kc-m{flex:1;min-height:0;display:flex;flex-direction:column;background:rgba(255,255,255,.45);border:1px solid rgba(255,255,255,.7);border-radius:18px;overflow:hidden}
+  .kc-wd{display:grid;grid-template-columns:repeat(7,1fr);font:700 11.5px var(--font);color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+  .kc-wd div{padding:9px 10px 6px}
+  .kc-g{flex:1;min-height:0;display:grid;grid-template-columns:repeat(7,1fr);grid-auto-rows:1fr;gap:1px;background:var(--line);border-top:1px solid var(--line)}
+  .kc-d{background:rgba(255,255,255,.78);padding:5px 5px 3px;min-height:0;display:flex;flex-direction:column;gap:3px;overflow:hidden}
+  .kc-d.out{background:rgba(246,242,234,.6)}.kc-d.out .kc-n{color:#B9B2A5}.kc-d.we{background:rgba(255,255,255,.6)}
+  .kc-n{font:700 12.5px var(--disp);color:var(--ink);padding:1px 3px 2px}
+  .kc-d.today .kc-n b{background:var(--terra);color:#fff;border-radius:8px;padding:0 7px}
+  .kc-e{display:flex;align-items:center;gap:4px;font-size:12px;padding:3px 6px 3px 4px;border-radius:7px;background:var(--cl);color:var(--ink);cursor:pointer;white-space:nowrap;overflow:hidden;border-left:3px solid var(--c);flex:0 0 auto;transition:transform .12s}
+  .kc-e:hover{transform:translateX(2px)}.kc-e .nb{width:16px;height:16px;font-size:9px;border-radius:4px}
+  .kc-e .tm{font-weight:700;color:var(--c);font-variant-numeric:tabular-nums;margin-left:2px}
+  .kc-e .tt{overflow:hidden;text-overflow:ellipsis}.kc-e.s-published{opacity:.75}
+  .kc-more{font-size:11.5px;font-weight:700;color:var(--muted);padding:1px 6px;cursor:pointer;border-radius:6px}
+  .kc-more:hover{background:var(--stone);color:var(--graphite)}
+  .kc-l{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:14px;padding-right:4px}
+  .kc-l h3{margin:0 0 8px;font:700 13.5px var(--disp);color:var(--ink);text-transform:capitalize}
+  .kc-l h3 small{font:500 12px var(--font);color:var(--muted);text-transform:none;margin-left:6px}
+  .kc-r{display:flex;align-items:center;gap:12px;background:#fff;border-radius:14px;padding:10px 12px;box-shadow:var(--sh1);cursor:pointer;margin-bottom:7px;border-left:4px solid var(--c);transition:transform .12s,box-shadow .12s}
+  .kc-r:hover{transform:translateY(-1px);box-shadow:var(--sh2)}
+  .kc-r .tm{font:800 15px var(--disp);color:var(--ink);width:48px;font-variant-numeric:tabular-nums}
+  .kc-r .cv{width:44px;height:44px;border-radius:9px;background:#DDD5C6 center/cover;flex:0 0 auto}
+  .kc-r .tx{min-width:0;flex:1}.kc-r .tx b{display:block;font:700 13.5px var(--disp);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .kc-r .tx span{font-size:12px;color:var(--muted)}
+  .kc-s{flex:0 0 290px;display:flex;flex-direction:column;gap:12px;min-height:0;overflow-y:auto}
+  .kc-box{background:#fff;border-radius:16px;padding:14px;box-shadow:var(--sh1)}
+  .kc-box h4{margin:0 0 10px;font:700 13px var(--disp);color:var(--ink);display:flex;gap:8px}
+  .kc-box h4 small{margin-left:auto;font:500 11.5px var(--font)}
+  .kc-f{display:flex;align-items:center;gap:8px;font-size:13px;padding:5px 0;border-top:1px solid var(--stone)}
+  .kc-f:first-of-type{border-top:0}.kc-f b{margin-left:auto;color:var(--teal)}
+  .kc-a{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;padding:8px;border-radius:10px;background:var(--cl);margin-top:6px;cursor:pointer}
+  .kc-a .k{font-weight:700;color:var(--c)}
+  .kc-hint{font-size:12px;color:var(--muted);margin:8px 0 0}
+  .pill.due{background:var(--terra-l);color:var(--terra)}.pill.missed{background:var(--warn-l);color:var(--warn)}.pill.failed{background:#F6E0E0;color:#B23B3B}
+
+  @media (max-width:900px){
+    .board.calv{flex-direction:column;overflow-y:auto}.kc-s{flex:none}.kc-m{min-height:520px}.kc-g{grid-auto-rows:minmax(80px,auto)}.kc-e .tt{display:none}
+    .top{gap:10px;padding:0 16px}.sep,.space small,.avs{display:none}
+    .bar{padding:12px 16px 4px;overflow-x:auto}
+    .board{padding:10px 16px 16px;gap:10px}
+    .col{flex-basis:84vw}
+    .ov{padding:0}
+    .modal,.modal.wide{width:100%;height:100%;max-height:none;border-radius:0}
+    .modal.wide .mb{flex-direction:column;overflow-y:auto}
+    .L,.R,.chat{flex:none;overflow:visible}.R,.chat{border-left:0;border-top:1px solid var(--line)}.R-top{overflow:visible}.chat .msgs{max-height:300px}
+    .tb{flex-direction:column;gap:10px;padding:16px 60px 10px 16px}
+    .steps{padding:0 16px 12px}.step span{display:none}.step.on span{display:block;overflow:visible}
+    .L{padding:16px}
+  }
+  /* дошка на справжніх даних: поля налаштувань */
+  .avr input[type=checkbox],.avr input[type=radio]{width:18px;height:18px;accent-color:var(--terra)}
+  .fl input:disabled{opacity:.7}
+  .appr .ib{margin-left:4px}
+  /* перший коментар (spec 014): поле під текстом мережі, прев'ю під постом і рядки в колонці «Потребують першого коментаря» */
+  .fc-in{width:100%;min-height:58px;resize:vertical}
+  .fc-pv{width:min(100%,420px);margin-top:10px;padding:9px 12px;border-radius:12px;background:#fff;border:1px dashed var(--line);font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+  .fc-pv small{display:block;margin-bottom:3px}
+  .fc-row{flex-wrap:wrap}.fc-row .fc-t{flex-basis:100%;white-space:pre-wrap;overflow-wrap:anywhere;background:#fff;border-radius:9px;padding:7px 9px;color:var(--graphite)}
+  .fc-row .ib{text-decoration:none;color:inherit}
+
+  /* ── слони (spec 015, mockup.html): вибір у панелі, теги карток, слони у вікні, картка слона, зоопарк */
+  .bar,.im-k,.tb-k,.qadd .row{flex-wrap:wrap}
+  .b.sm{padding:5px 11px;font-size:12.5px}
+  .esw{position:relative;display:flex;align-items:center;gap:4px}
+  .esel{--e:var(--graphite);display:inline-flex;align-items:center;gap:8px;border:1px solid rgba(255,255,255,.8);background:rgba(255,255,255,.55);border-radius:12px;padding:7px 12px;font-weight:600;font-size:13.5px;color:var(--graphite);box-shadow:var(--sh1);max-width:min(340px,calc(100vw - 32px))}
+  .esel:hover{background:#fff}
+  .esel .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .esel .d{width:9px;height:9px;border-radius:50%;background:var(--e);flex:0 0 auto}
+  .esel.on{background:var(--e);border-color:var(--e);color:#fff}.esel.on .d{background:#fff}
+  .esel .cv{font-size:11px;opacity:.7}
+  .epop{position:absolute;top:calc(100% + 6px);left:0;z-index:8;width:min(360px,calc(100vw - 32px));background:#fff;border-radius:16px;box-shadow:var(--sh3);padding:8px;animation:pop .15s ease-out}
+  .epop input{width:100%;font:inherit;padding:8px 12px;border:1px solid var(--line);border-radius:11px;background:#FDFBF7;color:var(--ink)}
+  .epop input:focus{outline:0;border-color:var(--terra);box-shadow:0 0 0 4px var(--terra-l);background:#fff}
+  .elist{max-height:min(380px,55vh);overflow-y:auto;margin-top:6px;display:flex;flex-direction:column;gap:1px}
+  .eh{font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:8px 10px 4px}
+  .eo{--e:var(--muted);display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;border-radius:10px;padding:7px 10px;font-size:13.5px;text-align:left;color:var(--ink)}
+  .eo:hover{background:var(--stone)}
+  .eo.on{background:color-mix(in srgb,var(--e) 14%,#fff);font-weight:600}
+  .eo .d{width:10px;height:10px;border-radius:50%;background:var(--e);flex:0 0 auto}
+  .eo .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .eo .cn{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .eo .i{width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:12px;color:var(--muted)}
+  .eo .i:hover{background:var(--line);color:var(--graphite)}
+  .eo.arch{opacity:.7}
+  .eo.sub{padding-left:30px}
+  .eo .dn{font-size:11.5px;color:var(--muted);white-space:nowrap}
+  .eg{display:flex;align-items:center;gap:2px;width:100%;border-radius:10px;padding:2px 10px 2px 2px}
+  .eg:hover{background:var(--stone)}
+  .eg.on{background:var(--graphite)}.eg.on .nm,.eg.on .cv,.eg.on .cn{color:#fff}
+  .eg .cv{width:28px;height:28px;border:0;background:none;border-radius:8px;color:var(--muted);font-size:12px;flex:0 0 auto}
+  .eg .cv:hover{background:var(--line);color:var(--ink)}
+  .eg .nm{flex:1;min-width:0;border:0;background:none;text-align:left;font:700 12.5px var(--disp);color:var(--ink);padding:6px 4px;border-radius:8px}
+  .eg .nm:hover{text-decoration:underline}
+  .eg .cn{font:600 12px var(--font);color:var(--muted);white-space:nowrap}
+  .edd{width:10px;height:10px;border-radius:50%;flex:0 0 auto;margin:0 4px}
+  .efoot{display:flex;gap:6px;border-top:1px solid var(--line);margin-top:6px;padding-top:6px}
+  mark{background:var(--gold-l);color:var(--ink);border-radius:3px;padding:0 1px}
+  .etag{--e:var(--graphite);display:inline-flex;align-items:center;gap:5px;max-width:100%;font-size:11.5px;font-weight:700;padding:2px 8px 2px 6px;border-radius:20px;color:var(--e);background:color-mix(in srgb,var(--e) 12%,#fff);border:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .etag::before{content:'';width:7px;height:7px;border-radius:50%;background:var(--e);flex:0 0 auto}
+  .etag:hover{background:color-mix(in srgb,var(--e) 22%,#fff)}
+  .etag.more{padding:2px 7px;color:var(--e);cursor:default}.etag.more::before{display:none}
+  .etag.big{font-size:12.5px;padding:4px 11px 4px 8px}
+  .etag .star{font-size:10px;opacity:.8}
+  .idea .c-f{margin-top:8px}
+  .picker{display:flex;flex-direction:column;gap:4px;margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:14px;background:#fff}
+  .pkw{padding:0 24px 12px}.pkw .picker{margin-top:0;max-height:38vh;overflow-y:auto}
+  .pk{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:10px;font-size:13.5px;cursor:pointer}
+  .pk:hover{background:var(--stone)}
+  .pk .d{width:10px;height:10px;border-radius:50%;background:var(--e)}
+  .pk .mn{margin-left:auto;border:0;background:none;font-size:12px;font-weight:600;color:var(--muted);padding:2px 6px;border-radius:8px}
+  .pk .mn.on{color:var(--terra)}
+  .pk input{accent-color:var(--terra)}
+  .modal.el-m{width:min(780px,100%)}
+  .modal.mgr-m{width:min(780px,100%)}
+  .el-h{display:flex;align-items:center;gap:12px}
+  .el-h .big{width:44px;height:44px;border-radius:14px;background:var(--e);display:flex;align-items:center;justify-content:center;font-size:22px;flex:0 0 auto}
+  .el-h h2{margin:0;font:800 22px/1.2 var(--disp);color:var(--ink);text-wrap:balance}
+  .dsel{font:inherit;font-size:12.5px;border:0;background:var(--stone);border-radius:8px;padding:2px 6px;color:var(--graphite)}
+  .funnel{display:grid;grid-template-columns:repeat(var(--n,6),minmax(0,1fr));gap:6px;margin-top:16px}
+  .fn{border-radius:12px;background:var(--cl);padding:8px 10px;color:var(--c);min-width:0}
+  .fn b{display:block;font:800 20px var(--disp);font-variant-numeric:tabular-nums}
+  .fn span{font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+  .sec.elsec{margin:18px 0 0}
+  .rows{display:flex;flex-direction:column;gap:6px}
+  .rw{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:12px;border:1px solid var(--line);cursor:pointer;background:#fff}
+  .rw:hover{border-color:var(--line2);background:#FDFBF7}
+  .rw .tt{flex:1;min-width:0;font-weight:600;color:var(--ink);font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .rw .dt{font-size:12px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+  .rw .oth{flex:0 0 auto}
+  .newi{display:flex;gap:8px;margin-top:10px}
+  .newi input{flex:1;min-width:0;font:inherit;padding:8px 12px;border:1px solid var(--line);border-radius:11px;background:#FDFBF7;color:var(--ink)}
+  .newi input:focus{outline:0;border-color:var(--terra);box-shadow:0 0 0 4px var(--terra-l);background:#fff}
+  .zhint{color:var(--muted);font-size:13px;margin-bottom:12px}
+  .zoo{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;align-items:start}
+  .zpen{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--line);border-top:3px solid var(--e);border-radius:14px;background:#fff;min-width:0}
+  .zpen-h{display:flex;align-items:center;gap:6px}
+  .pdot{width:12px;height:12px;border-radius:50%;background:var(--e);border:0;padding:0;flex:0 0 auto}
+  button.pdot:hover{box-shadow:0 0 0 3px color-mix(in srgb,var(--e) 25%,transparent)}
+  .pname{flex:1;min-width:0;font:800 15px var(--disp);color:var(--ink);border:1px solid transparent;border-radius:8px;padding:3px 6px;background:none}
+  input.pname:hover,input.pname:focus{border-color:var(--line);background:#FDFBF7;outline:0}
+  .zpen-h .cn{font-size:12px;color:var(--muted);font-weight:600}
+  .zone{border-radius:10px;padding:6px 6px 8px;background:var(--stone);transition:background .12s}
+  .zone.shut{padding-bottom:6px}
+  .zone.over{background:color-mix(in srgb,var(--e) 14%,#fff);box-shadow:inset 0 0 0 1.5px var(--e)}
+  .zl{display:block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);border:0;background:none;padding:0 2px 5px;text-align:left}
+  .zone.shut .zl{padding-bottom:0}
+  .zc{display:flex;flex-wrap:wrap;gap:5px}
+  .ze{font-size:12px;color:var(--muted);padding:3px 2px}
+  .zel{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:4px 9px;border-radius:9px;background:#fff;border:1px solid var(--line);font-size:13px;font-weight:600;color:var(--ink);cursor:grab;user-select:none}
+  .zel:hover{border-color:var(--e)}
+  .zel .cn{font-size:11.5px;color:var(--muted)}
+  .zel.on{border-color:var(--e);box-shadow:0 0 0 2px color-mix(in srgb,var(--e) 30%,transparent)}
+  .zel.arch{color:var(--muted);font-weight:500}
+  .zel.dragging{opacity:.35}
+  .zpadd{display:flex;gap:4px}
+  .zpadd input,.newpen input{flex:1;min-width:0;font:inherit;font-size:13px;padding:6px 10px;border:1px solid var(--line);border-radius:9px;background:#FDFBF7;color:var(--ink)}
+  .zpadd input:focus,.newpen input:focus,.zsel .ename:focus,.zsel select:focus{outline:0;border-color:var(--terra);box-shadow:0 0 0 4px var(--terra-l);background:#fff}
+  .newpen{flex-direction:row;align-items:center;border:1.5px dashed var(--line2);background:none}
+  .zsel{display:flex;align-items:center;gap:6px;flex:1;flex-wrap:wrap}
+  .zsel .ename{flex:1 1 180px;min-width:0;font:inherit;font-weight:600;color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:6px 10px;background:#fff}
+  .zsel select{font:inherit;font-size:13px;border:1px solid var(--line);border-radius:9px;padding:5px 8px;background:#fff;color:var(--graphite)}
+  @media (max-width:900px){.epop{position:fixed;top:112px;left:16px}}
+  @media (max-width:640px){.funnel{grid-template-columns:repeat(3,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">D</span>Контент</div>
+  <span class="sep"></span>
+  <div class="space" id="space" data-act="settings" title="Налаштування простору"></div>
+  <div class="grow"></div>
+  <div class="avs" id="members" data-act="settings" style="cursor:pointer" title="Аватарки"></div>
+  <button class="gear" data-act="settings" title="Налаштування простору">⚙</button>
+</header>
+<nav class="bar"><div class="seg" id="seg"></div><div class="esw" id="ebar"></div>
+  <button class="cta hide" id="reviewBtn" data-act="review">▶ Переглянути чернетки <span class="n" id="reviewN"></span></button><div class="grow"></div><button class="calb" id="calBtn" data-act="calToggle" title="Календар">📅</button></nav>
+<main class="board" id="board"></main>
+<div class="ov hide" id="ov"><div class="modal" id="modal">
+  <button class="x" id="close" title="Закрити (Esc)">×</button>
+  <div class="mh" id="mh"></div>
+  <div class="mb" id="mb"></div>
+  <div class="acts" id="acts"></div>
+</div></div>
+<input type="file" id="fileIn" multiple class="hide">
+<input type="file" id="avIn" accept="image/*" class="hide">
+<div class="dlg hide" id="dlg"><div class="dlg-b" id="dlgB"></div></div>
+<div class="toast" id="toast"></div>
+<script>
+// Дошка контенту: макет spec 012 (mockup.html) на справжніх даних модуля content (docs/http-api.md).
+const FMT = {reel:['🎬','Рілс'], carousel:['🖼','Каруселька'], post:['📝','Пост']};
+// мережі: назва, значок, колір, ліміт тексту
+const NETW = {
+  telegram:['Telegram','➤','#2AABEE',4096], threads:['Threads','@','#111',500], linkedin:['LinkedIn','in','#0A66C2',3000],
+  facebook:['FB','f','#1877F2',63206], instagram:['IG','◎','linear-gradient(45deg,#F58529,#DD2A7B,#8134AF)',2200],
+  x:['X','𝕏','#000',280], youtube:['YouTube','▶','#FF0000',5000], tiktok:['TikTok','♪','#111',2200], manual:[null,'✋','#888',63206]};
+const COLNAME = {drafts:'Чернетки', work:'В роботі', ready:'На апрув', approved:'Черга планування', scheduled:'Заплановано', comment:'Потребують першого коментаря', published:'Опубліковано'};
+const SLOT = {video:['🎬','відео','video/*'], photo:['📷','фото','image/*'], audio:['🎙','аудіо','audio/*'], file:['📄','файл','']};
+const CAL_ST = {scheduled:'Заплановано', published:'Опубліковано', due:'Час публікувати вручну', missed:'Пропущено', failed:'Збій публікації'};
+const GAP = 4 * 36e5; // пости одного акаунта — щонайменше через 4 год
+
+const S = {me:null, owner:false, spaces:[], spaceId:null, board:null, denied:false,
+  ideasOpen:false, mine:false, cal:false, calView:'month', calMonth:new Date(new Date().getFullYear(), new Date().getMonth(), 1), calOff:new Set(),
+  sel:null, view:null, renaming:null, npIdea:null, ideaEdit:null, idea:null, ideaView:null, review:false, slide:0, plan:null, tab:{}, draft:{}, sent:{}, more:{}, ig:{}, busy:false, model:{},
+  emo:false, emoTab:1, notice:null, cmdEdit:false,
+  // слони (spec 015): фільтр дошки, випадний список, вікно слона чи зоопарку, вибір слонів у вікні
+  elFilter:null, elFor:null, elDrop:false, elQ:'', openDirs:new Set(), archOpen:new Set(), elView:null, elPick:false, zooSel:null, penNew:null, drag:null};
+let AV = {}; // аватарки: ім'я → картинка (лише в цьому браузері)
+try{ AV = JSON.parse(localStorage.getItem('content.avatars') || '{}'); }catch(_){ AV = {}; }
+// панель смайликів у редакторі тексту поста; «Недавні» живуть лише в цьому браузері
+const EMO = [
+  ['🕘', 'Недавні', ''],
+  ['😀', 'Емоції', '😀 😃 😄 😁 😆 😅 🤣 😂 🙂 😉 😊 😇 🥰 😍 🤩 😘 😋 😜 🤪 🤗 🤭 🤫 🤔 🤨 😐 😏 🙄 😬 😌 😴 😎 🤓 🧐 😕 😟 😮 😲 😳 🥺 😢 😭 😱 😤 😡 🤯 🥳 🫡 🤝 🙏 💪 👍 👎 👏 🙌 👋 ✌️ 🤞 👉 👇 👀 🧠'],
+  ['❤️', 'Символи', '❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 ❤️‍🔥 💯 ✅ ☑️ ✔️ ❌ ❗ ❓ ⚠️ 🔥 ✨ ⭐ 🌟 ⚡ 💥 🎯 🏆 🥇 🎉 🎊 🎁 📌 📍 🔗 🔔 📣 📢 💬 💡 ➡️ ⬅️ ⬆️ ⬇️ ↗️ 🔝 🆕 🆓 ‼️ ⁉️ 🔴 🟢 🔵 🟡 ▶️ ⏳ ⏰'],
+  ['💻', 'Робота', '💻 🖥️ 📱 ⌨️ 🖱️ 🧑‍💻 👨‍💻 🤖 ⚙️ 🛠️ 🔧 🧩 🐛 🚀 📈 📉 📊 💼 📅 🗓️ 📝 ✏️ 📚 📖 🎓 🏫 🧪 🔬 📷 🎥 🎬 🎙️ 🎧 📺 ▶️ 🔍 🔒 🔑 💰 💸 💳 🏦 📦 🗂️ 📎 ✉️ 📨 ☕'],
+  ['🌍', 'Інше', '🇺🇦 💙💛 🌍 🌞 🌙 ☀️ 🌧️ ❄️ 🌱 🌸 🍀 🍕 🍔 🍰 🍎 ☕ 🍷 🏰 🏠 🚗 ✈️ 🗺️ ⚽ 🏀 🎮 🎲 🎸 🎵 🐶 🐱 🦄 🐝 🎄 🎃 🥂 🍾 🕯️'],
+];
+let EMO_RECENT = []; try{ EMO_RECENT = JSON.parse(localStorage.getItem('content.emoji') || '[]'); }catch(_){ EMO_RECENT = []; }
+const saveAv = () => { try{ localStorage.setItem('content.avatars', JSON.stringify(AV)); }catch(_){ /* storage blocked */ } };
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const pad = n => String(n).padStart(2,'0');
+const short = (s,n=60) => (s = String(s ?? '')).length>n ? s.slice(0,n-1)+'…' : s;
+const dots = '<span class="dots"><i></i><i></i><i></i></span>';
+let tt; const toast = (m, bad) => { const t=$('toast'); t.textContent=m; t.classList.add('on'); clearTimeout(tt); tt=setTimeout(()=>t.classList.remove('on'), bad ? 5000 : 2200); };
+const fail = e => toast(e && e.message ? e.message : 'Не вдалося', true);
+const agentName = () => (S.board?.space.agents || [])[0] || 'Агент';
+
+// мережа поста: {account, label, network, on, text?, state, url}
+const netInfo = n => NETW[n.network] || NETW.manual;
+const netTitle = n => netInfo(n)[0] || n.label || n.account;
+const nb = (n, off) => { const [, ic, bg] = netInfo(n);
+  return `<span class="nb ${off?'off':''}" style="background:${bg}" title="${esc(netTitle(n))}">${esc(ic || (n.label||'?')[0])}</span>`; };
+// мережа «лише текст» (textOnly) іде без медіа поста
+const mediaCountOf = (v, n) => n.textOnly ? 0 : v.media.length;
+const limitOf = (n, mediaCount) => n.network==='telegram' && mediaCount ? 1024 : netInfo(n)[3] || 3000;
+const hue = name => 'h' + (1 + [...String(name)].reduce((m,c)=>m+c.charCodeAt(0),0) % 4);
+// ava(ім'я, розмір, агент?)
+const ava = (name, size='', agent=false) => { const img = AV[name];
+  return `<span class="ava ${size} ${agent?'agent':hue(name)} ${img?'img':''}" title="${esc(name)}"${img ? ` style="background-image:url('${img}')"` : ''}>${img ? '' : esc(String(name||'?')[0])}</span>`; };
+const isAgentId = author => String(author||'').startsWith('agent:');
+
+/* ── API */
+async function api(path, body, raw){
+  const r = await fetch(path, body === undefined ? {} : raw ? {method:'POST', body, headers:{'content-type': body.type || 'application/octet-stream'}}
+    : {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(body)});
+  let data = null; try{ data = await r.json(); }catch(_){ data = null; }
+  if(r.status === 401){ S.denied = true; denied(); throw Object.assign(new Error('Потрібне посилання з ключем'), {code:'DENIED'}); }
+  if(!data || data.ok === false) throw Object.assign(new Error(data?.message || `Помилка ${r.status}`), {code:data?.code, detail:data?.detail, status:r.status});
+  return data;
+}
+function denied(){
+  document.body.innerHTML = `<div style="margin:auto;max-width:420px;text-align:center;padding:24px">
+    <h2 style="font:800 22px var(--disp);color:var(--ink)">Потрібне посилання з ключем</h2>
+    <p style="color:var(--muted)">Попросіть агента: «дай посилання на дошку контенту» — і відкрийте його в цьому браузері.</p></div>`;
+}
+const space = () => S.board?.space;
+const posts = () => S.board?.posts || [];
+const post = id => posts().find(p => p.id === id);
+
+async function boot(){
+  try{
+    const me = await api('/api/me');
+    S.me = me.me; S.owner = me.owner; S.spaces = me.spaces;
+    let saved = null; try{ saved = localStorage.getItem('content.space'); }catch(_){ saved = null; }
+    S.spaceId = (S.spaces.find(s => s.id === saved) || S.spaces[0])?.id || null;
+    if(S.spaceId) await loadBoard(); else render();
+    // посилання прямо на пост, ідею чи календар: #p-…, #i-…, #cal
+    const hash = location.hash.slice(1);
+    if(hash === 'cal'){ S.cal = true; render(); }
+    else if(hash.startsWith('p-')) await openPost(hash);
+    else if(hash.startsWith('i-')) await openIdea(hash);
+    setInterval(() => { if(document.visibilityState === 'visible') refresh(false); }, 20000);
+  }catch(e){ if(!S.denied) { $('board').innerHTML = `<div class="empty" style="margin:auto">${esc(e.message)}</div>`; } }
+}
+async function loadBoard(quiet){
+  if(!S.spaceId) return render();
+  const id = S.spaceId, b = await api('/api/board?space=' + encodeURIComponent(id));
+  if(id !== S.spaceId) return;
+  if(quiet && JSON.stringify(b) === JSON.stringify(S.board)) return;
+  S.board = b; elSync();
+  const i = S.spaces.findIndex(s => s.id === b.space.id); if(i >= 0) S.spaces[i] = b.space;
+  render();
+}
+// не перемальовуємо, поки людина щось пише
+const typing = () => { const a = document.activeElement; return !!a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && !!a.value; };
+async function refresh(force){
+  if(S.denied || S.busy || S.drag) return;
+  if(!force && (typing() || !$('dlg').classList.contains('hide'))) return;
+  try{
+    await loadBoard(true);
+    if(S.sel) await loadPost(S.sel, true);
+    if(S.idea) await loadIdea(S.idea, true);
+  }catch(_){ /* the next poll tries again */ }
+}
+// поки агент пише, перечитуємо частіше
+let fastT = null;
+function watch(){
+  clearTimeout(fastT);
+  const busy = posts().some(p => p.thinking) || (S.board?.ideas || []).some(i => i.thinking) || S.view?.agentThinking || S.ideaView?.idea.thinking;
+  if(busy) fastT = setTimeout(() => refresh(false).finally(watch), 3000);
+}
+async function loadPost(id, quiet){
+  const v = await api('/api/posts/' + encodeURIComponent(id));
+  if(S.sel !== id) return;
+  if(quiet && JSON.stringify(v) === JSON.stringify(S.view)) return;
+  dropAnswered(S.view, v);
+  S.view = v;
+  if(!quiet) S.plan = null;
+  render();
+}
+// що бачить агент (FR-034): відкрита мережа, незбережені тексти і місце чернетки в перегляді
+function screenOf(v){
+  const unsaved = {};
+  for(const n of v.nets){ const k = textKey(v, n), t = S.draft[k];
+    if(t !== undefined && t !== (n.text ?? '')){ unsaved[n.account] = t; S.sent[k] = t; } }
+  const left = draftsLeft(), pos = left.indexOf(v.post.id);
+  return {network:curNet(v).account, ...(Object.keys(unsaved).length ? {unsaved} : {}),
+    ...(S.review && pos >= 0 ? {review:{position:pos + 1, total:left.length}} : {})};
+}
+// агент записав версію з надісланого незбереженого тексту (FR-038): якщо після надсилання нічого не дописано, показуємо його версію
+function dropAnswered(was, v){
+  if(!was || was.post.id !== v.post.id) return;
+  for(const n of v.nets){ const k = textKey(v, n); if(S.sent[k] === undefined) continue;
+    if(was.nets.find(x => x.account === n.account)?.text === n.text) continue;
+    if(S.draft[k] === S.sent[k]) delete S.draft[k];
+    delete S.sent[k]; }
+}
+async function loadIdea(id, quiet){
+  const v = await api('/api/ideas/' + encodeURIComponent(id));
+  if(S.idea !== id) return;
+  if(quiet && JSON.stringify(v) === JSON.stringify(S.ideaView)) return;
+  S.ideaView = v; render();
+}
+async function openPost(id){ S.sel = id; S.emo = false; S.notice = null; S.idea = null; S.ideaView = null; S.view = null; S.elView = null; S.elPick = false; try{ await loadPost(id); void loadModel(id); }catch(e){ S.sel = null; fail(e); } }
+// модель, якою агент відповідає в чаті цього поста (FR-029); список моделей може вантажитись кілька секунд
+async function loadModel(id){
+  try{ const m = await api(`/api/posts/${encodeURIComponent(id)}/model`); S.model[id] = m; if(S.sel === id) render(); }catch(_){ /* без моделі чат працює як раніше */ }
+}
+async function setModel(id, model){
+  const was = S.model[id]; S.model[id] = {...was, busy:true}; render();
+  try{ S.model[id] = await api(`/api/posts/${encodeURIComponent(id)}/model`, {model}); toast('Модель змінено: ' + modelName(S.model[id])); }
+  catch(e){ S.model[id] = was; fail(e); }
+  if(S.sel === id) render();
+}
+const modelName = m => (m.models || []).find(x => x.id === m.current)?.name || m.current;
+function modelHTML(id){
+  const m = S.model[id]; if(!m || !m.available) return '';
+  if(!m.canChange) return `<span class="mdl" title="Модель агента">${esc(modelName(m))}</span>`;
+  const list = m.models.some(x => x.id === m.current) ? m.models : [{id:m.current, name:m.current}, ...m.models];
+  return `<select class="mdl" data-act="model" title="Модель, якою агент відповідає в цьому чаті" ${m.busy ? 'disabled' : ''}>${list.map(x =>
+    `<option value="${esc(x.id)}" ${x.id === m.current ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`;
+}
+async function openIdea(id){ S.ideaEdit = null; S.idea = id; S.sel = null; S.view = null; S.elView = null; S.elPick = false; try{ await loadIdea(id); }catch(e){ S.idea = null; fail(e); } }
+// дія з постом: оновлює вікно і дошку
+async function postAct(body, msg){
+  S.busy = true;
+  try{
+    const r = await api(`/api/posts/${encodeURIComponent(S.sel)}/action`, body);
+    if(r.deleted){ S.busy = false; return r; }
+    S.view = r; if(msg) toast(msg);
+    await loadBoard();
+    return r;
+  }catch(e){
+    if(e.code === 'CONTENT_MISSING_MATERIALS') return missingDlg(e.message);
+    fail(e); return null;
+  }finally{ S.busy = false; watch(); }
+}
+// нова версія: тексти мереж, медіа або увімкнені мережі
+async function saveVersion(patch, msg){
+  const v = S.view; S.busy = true;
+  try{
+    S.view = await api(`/api/posts/${encodeURIComponent(v.post.id)}/version`, {...patch, expectedVersion:v.current.n});
+    if(msg) toast(msg);
+    await loadBoard();
+    return true;
+  }catch(e){
+    if(e.code === 'CONTENT_CONFLICT'){ toast('Пост уже змінили — показую нову версію', true); await loadPost(v.post.id, true); return false; }
+    fail(e); return false;
+  }finally{ S.busy = false; }
+}
+async function uploadFiles(ideaId, files, itemId){
+  const out = [];
+  for(const f of files){
+    const q = `idea=${encodeURIComponent(ideaId)}&name=${encodeURIComponent(f.name)}` + (itemId ? `&item=${encodeURIComponent(itemId)}` : '');
+    try{ out.push((await api('/api/upload?' + q, f, true)).material); }
+    catch(e){ fail(e); }
+  }
+  return out;
+}
+
+/* ── слони (spec 015): теми, з яких виростають пости; напрями групують слонів і дають їм колір */
+const NO_DIR = '#80878A';
+const PAL = ['#7A5C9E','#548A83','#3F6E9E','#B8613D','#4E8A5A','#C3962C','#A0466B'];
+const zooOn = () => Array.isArray(S.board?.elephants);
+const elsAll = () => S.board?.elephants || [];
+const dirsAll = () => [...(S.board?.directions || [])].sort((a, b) => a.position - b.position);
+const elById = id => elsAll().find(e => e.id === id);
+const dirById = id => id ? (S.board?.directions || []).find(d => d.id === id) : undefined;
+const colorOf = e => dirById(e?.direction)?.color || NO_DIR;
+// вибір слонів, ще не підтверджений сервером: ідея → список (головний перший)
+const EL_PEND = new Map(), EL_RUN = new Map(), EL_SENT = new WeakSet();
+const elsOf = c => (EL_PEND.get(c?.ideaId || c?.id) || c?.elephants || []).filter(elById);
+const isDir = f => typeof f === 'string' && f.startsWith('dir:');
+const elFilterEl = () => S.elFilter && S.elFilter !== 'none' && !isDir(S.elFilter) ? elById(S.elFilter) : null;
+const elMatch = (c, f = S.elFilter) => f == null ? true : f === 'none' ? !elsOf(c).length
+  : isDir(f) ? elsOf(c).some(x => elById(x)?.direction === f.slice(4)) : elsOf(c).includes(f);
+const elOk = c => elMatch(c);
+// картки дошки для лічильників і фільтра: відкриті ідеї без постів і всі пости
+const ideaCards = () => (S.board?.ideas || []).filter(i => !i.posts);
+const elCards = () => [...ideaCards(), ...posts()];
+const countOf = id => elCards().filter(c => elsOf(c).includes(id)).length;
+const whenOf = c => c.publishedAt || c.at || c.updatedAt || c.createdAt || 0;
+// останній рух по слону: найсвіжіша дата його карток
+const lastOf = id => elCards().filter(c => elsOf(c).includes(id)).reduce((m, c) => Math.max(m, whenOf(c)), 0);
+const fresh = (a, b) => lastOf(b.id) - lastOf(a.id) || (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
+const favs = () => elsAll().filter(e => e.favourite != null && !e.archived).sort((a, b) => a.favourite - b.favourite);
+const elKey = () => 'content.elFilter.' + S.spaceId;
+function setElFilter(f){
+  S.elFilter = f || null;
+  try{ if(S.elFilter) localStorage.setItem(elKey(), S.elFilter); else localStorage.removeItem(elKey()); }catch(_){ /* storage blocked */ }
+}
+// фільтр живе окремо для кожного простору; слона чи напряму вже немає — показуємо всі картки
+function elSync(){
+  if(S.elFor !== S.spaceId){ S.elFor = S.spaceId; S.openDirs = new Set(); S.elDrop = false;
+    let f = null; try{ f = localStorage.getItem(elKey()); }catch(_){ f = null; } S.elFilter = f || null; }
+  const f = S.elFilter;
+  if(f && f !== 'none' && !(isDir(f) ? dirById(f.slice(4)) : elById(f))) setElFilter(null);
+  if(S.elView?.kind === 'el' && !elById(S.elView.id)) S.elView = null;
+  if(S.zooSel && !elById(S.zooSel)) S.zooSel = null;
+}
+const etag = (id, cls = '') => { const e = elById(id); if(!e) return '';
+  return `<button type="button" class="etag ${cls}" style="--e:${colorOf(e)}" data-act="elFilter" data-e="${esc(e.id)}" title="Показати все про слона">${esc(e.name)}${e.archived ? ' · архів' : ''}</button>`; };
+const etags = c => { const l = elsOf(c); if(!l.length) return '';
+  return etag(l[0]) + (l.length > 1 ? `<span class="etag more" style="--e:var(--muted)" title="${esc(l.slice(1).map(x => elById(x).name).join(', '))}">+${l.length - 1}</span>` : ''); };
+function strip(){
+  const bar = $('ebar'); if(!bar) return;
+  if(!space() || !zooOn()){ bar.innerHTML = ''; return; }
+  const f = S.elFilter, e = elFilterEl(), fc = e ? colorOf(e) : isDir(f) ? dirById(f.slice(4))?.color : null;
+  const label = e ? '🐘 ' + esc(e.name) : f === 'none' ? 'Без слона' : isDir(f) ? '📁 ' + esc(dirById(f.slice(4))?.name) : '🐘 Усі слони';
+  bar.innerHTML = `<button type="button" class="esel ${fc ? 'on' : ''}" ${fc ? `style="--e:${fc}"` : ''} data-act="elDrop" aria-expanded="${!!S.elDrop}">
+      ${fc ? '<span class="d"></span>' : ''}<span class="nm">${label}</span><span class="cv">▾</span></button>
+    ${e ? `<button type="button" class="b sm gh" data-act="elOpen" data-e="${esc(e.id)}" title="Картка слона">ⓘ</button>` : ''}${f ? '<button type="button" class="b sm gh" data-act="elFilter" data-e="" title="Показати всі картки">×</button>' : ''}
+    ${S.elDrop ? `<div class="epop"><input id="eq" placeholder="Знайти слона…" value="${esc(S.elQ || '')}" autocomplete="off"><div class="elist" id="elist">${elist()}</div>
+      <div class="efoot"><div class="grow"></div><button type="button" class="b sm gh" data-act="elMgr">⚙ Керувати слонами</button></div></div>` : ''}`;
+}
+const hl = (s, q) => { const t = esc(s); if(!q) return t; const k = t.toLowerCase().indexOf(esc(q).toLowerCase()); return k < 0 ? t : t.slice(0, k) + '<mark>' + t.slice(k, k + esc(q).length) + '</mark>' + t.slice(k + esc(q).length); };
+// пошук по назвах: спершу назва слона, потім напрям
+function score(e, q){
+  const n = e.name.toLowerCase(), d = (dirById(e.direction)?.name || '').toLowerCase();
+  return n.startsWith(q) ? 4 : n.includes(q) ? 3 : d.includes(q) ? 2 : 0;
+}
+function elist(){
+  const q = (S.elQ || '').trim().toLowerCase(), all = elsAll(), cards = elCards();
+  const row = (e, o = {}) => `<button type="button" class="eo ${o.cls || ''} ${S.elFilter === e.id ? 'on' : ''}" style="--e:${colorOf(e)}" data-act="elPick" data-e="${esc(e.id)}">
+    <span class="d"></span><span class="nm">${hl(e.name, o.q)}</span>${o.dir && dirById(e.direction) ? `<span class="dn">${hl(dirById(e.direction).name, o.q)}</span>` : ''}
+    <span class="cn">${countOf(e.id)}</span><span class="i" data-act="elOpen" data-e="${esc(e.id)}" title="Картка слона">ⓘ</span></button>`;
+  if(q){
+    const found = all.map(e => [e, score(e, q)]).filter(([, s]) => s).sort((a, b) => b[1] - a[1] || lastOf(b[0].id) - lastOf(a[0].id));
+    return found.map(([e]) => row(e, {q, dir:true, cls:e.archived ? 'arch' : ''})).join('')
+      || `<div class="eh" style="text-transform:none;letter-spacing:0">Нічого не знайшлось за «${esc(S.elQ.trim())}»</div>`;
+  }
+  // у напрямі: активні від найсвіжішого руху, потім архівні
+  const inDir = key => { const l = all.filter(e => key === 'other' ? !dirById(e.direction) : e.direction === key);
+    return [...l.filter(e => !e.archived).sort(fresh), ...l.filter(e => e.archived).sort(fresh)]; };
+  const group = (key, name, list) => { if(!list.length) return ''; const open = S.openDirs.has(key);
+    const real = key !== 'other', on = S.elFilter === 'dir:' + key;
+    // стрілка лише розгортає; назва справжнього напряму фільтрує дошку по всіх його слонах
+    return `<div class="eg ${on ? 'on' : ''}"><button type="button" class="cv" data-act="elTogDir" data-d="${esc(key)}" title="${open ? 'Згорнути' : 'Показати слонів'}">${open ? '▾' : '▸'}</button>
+      <span class="edd" style="background:${real ? dirById(key).color : NO_DIR}"></span><button type="button" class="nm" data-act="${real ? 'elPick' : 'elTogDir'}" data-e="dir:${esc(key)}" data-d="${esc(key)}" title="${real ? 'Показати весь напрям на дошці' : ''}">${esc(name)}</button>
+      <span class="cn">${list.length} сл.${real ? ` · ${cards.filter(c => elMatch(c, 'dir:' + key)).length}` : ''}</span></div>`
+      + (open ? list.map(e => row(e, {cls:'sub' + (e.archived ? ' arch' : '')})).join('') : ''); };
+  return `<button type="button" class="eo ${S.elFilter == null ? 'on' : ''}" data-act="elPick" data-e=""><span class="nm">Усі картки</span><span class="cn">${cards.length}</span></button>
+    <button type="button" class="eo ${S.elFilter === 'none' ? 'on' : ''}" data-act="elPick" data-e="none"><span class="nm">Без слона</span><span class="cn">${cards.filter(c => !elsOf(c).length).length}</span></button>
+    <div class="eh">★ Обрані</div>${favs().map(e => row(e)).join('') || `<button type="button" class="eo" data-act="elMgr"><span class="nm" style="color:var(--muted)">Позначте обраних у ⚙ Керувати</span></button>`}<div class="eh">Напрями</div>`
+    + dirsAll().map(d => group(d.id, d.name, inDir(d.id))).join('')
+    + group('other', 'Інше', inDir('other'));
+}
+// слони у вікні ідеї чи поста: теги, кнопка і вибір
+function elHead(list){
+  if(!zooOn()) return '';
+  return list.map((x, k) => `<button type="button" class="etag big" style="--e:${colorOf(elById(x))}" data-act="elOpen" data-e="${esc(x)}" title="Картка слона">🐘 ${esc(elById(x).name)}${list.length > 1 && k === 0 ? ' <span class="star">★ головний</span>' : ''}</button>`).join('')
+    + `<button type="button" class="b sm gh" data-act="elPickTog">${list.length ? '✎ Слони' : '＋ Прив’язати до слона'}</button>`;
+}
+function pickerHTML(list){
+  if(!S.elPick || !zooOn()) return '';
+  const l = elsAll().filter(e => !e.archived || list.includes(e.id));
+  return `<div class="picker">${l.map(e => { const on = list.includes(e.id), main = list[0] === e.id;
+    return `<label class="pk" style="--e:${colorOf(e)}"><input type="checkbox" data-act="togEl" data-e="${esc(e.id)}" ${on ? 'checked' : ''}><span class="d"></span>${esc(e.name)}
+      ${on && list.length > 1 ? `<button type="button" class="mn ${main ? 'on' : ''}" data-act="mainEl" data-e="${esc(e.id)}">${main ? '★ головний' : '☆ зробити головним'}</button>` : ''}</label>`; }).join('')
+    || '<button type="button" class="eo" data-act="elMgr"><span class="nm" style="color:var(--muted)">Слонів ще немає: ⚙ Керувати слонами</span></button>'}
+    <small style="color:var(--muted);padding:4px 8px">Головний слон дає картці колір. Картка видна в кожного свого слона.</small></div>`;
+}
+// слони відкритого вікна: ідея (її id) або пост (його ідея)
+function winEls(){
+  if(S.idea && S.ideaView){ const i = S.ideaView.idea, b = (S.board?.ideas || []).find(x => x.id === i.id);
+    return {ideaId:i.id, list:(EL_PEND.get(i.id) ?? b?.elephants ?? i.elephants ?? []).filter(elById)}; }
+  if(S.sel && S.view){ const p = S.view.post, b = post(p.id);
+    return {ideaId:p.ideaId, list:(EL_PEND.get(p.ideaId) ?? b?.elephants ?? p.elephants ?? []).filter(elById)}; }
+  return null;
+}
+// швидкі кліки не губляться: вибір одразу в EL_PEND, запити однієї ідеї йдуть по черзі й шлють найсвіжіший список
+function setEls(ideaId, list){
+  if(!ideaId) return;
+  EL_PEND.set(ideaId, list); render();
+  const run = (EL_RUN.get(ideaId) || Promise.resolve()).then(async () => {
+    const want = EL_PEND.get(ideaId);
+    if(want && !EL_SENT.has(want)){
+      EL_SENT.add(want);
+      let got;
+      try{ got = (await api(`/api/ideas/${encodeURIComponent(ideaId)}/elephants`, {elephants:want})).idea?.elephants || want; }
+      catch(e){ EL_PEND.delete(ideaId); if(EL_RUN.get(ideaId) === run) EL_RUN.delete(ideaId); fail(e); await loadBoard(true); return; }
+      (S.board?.ideas || []).forEach(i => { if(i.id === ideaId) i.elephants = got; });
+      posts().forEach(p => { if(p.ideaId === ideaId) p.elephants = got; });
+      if(S.view?.post.ideaId === ideaId) S.view.post.elephants = got;
+      if(S.ideaView?.idea.id === ideaId) S.ideaView.idea.elephants = got;
+    }
+    if(EL_RUN.get(ideaId) !== run) return;
+    EL_RUN.delete(ideaId); if(EL_PEND.get(ideaId) === want) EL_PEND.delete(ideaId);
+    render(); await loadBoard(true);
+  });
+  EL_RUN.set(ideaId, run);
+  return run;
+}
+// картка слона: лічильники по колонках простору і всі його картки
+function elModal(e){
+  const cols = ['ideas', ...space().columns], name = c => c === 'ideas' ? 'Ідеї' : COLNAME[c];
+  const colOf = c => c.column || 'ideas';
+  const mine = elCards().filter(c => elsOf(c).includes(e.id));
+  $('modal').classList.remove('wide','lk','pub','mgr-m'); $('modal').classList.add('el-m');
+  $('mh').innerHTML = `<div class="el-h" style="--e:${colorOf(e)}"><span class="big">🐘</span><div><div class="im-k">Слон · ${mine.length} карток${e.archived ? ' · в архіві' : ''}
+    · 📁 <select class="dsel" data-chg="elMoveDir" data-e="${esc(e.id)}" aria-label="Напрям">${dirOpts(e.direction)}</select></div><h2>${esc(e.name)}</h2></div></div>`;
+  const funnel = `<div class="funnel" style="--n:${cols.length}">${cols.map(c => `<div class="fn s-${c}"><b>${mine.filter(i => colOf(i) === c).length}</b><span>${name(c)}</span></div>`).join('')}</div>`;
+  const day = ms => { const t = new Date(ms); return `${pad(t.getDate())}.${pad(t.getMonth()+1)}.${t.getFullYear()}`; };
+  const groups = cols.map(c => { const list = mine.filter(i => colOf(i) === c).sort((a, b) => whenOf(b) - whenOf(a));
+    if(!list.length) return '';
+    return `<div class="sec elsec"><h4><span class="st s-${c}">${name(c)}</span><span class="cn">${list.length}</span></h4><div class="rows">${list.map(i => { const out = c === 'published' || c === 'comment', at = out ? i.publishedAt || i.at : i.at;
+      return `<div class="rw" data-act="elRow" ${c === 'ideas' ? `data-idea="${esc(i.id)}"` : `data-id="${esc(i.id)}"`} tabindex="0">
+      <span class="tt">${esc(i.title)}</span><span class="oth">${elsOf(i).filter(x => x !== e.id).map(x => etag(x)).join(' ')}</span>
+      ${at ? `<span class="dt">${out ? day(at) : fmtAt(at)}</span>` : ''}</div>`; }).join('')}</div></div>`; }).join('');
+  $('mb').innerHTML = funnel + `<div class="newi"><input id="elIdea" placeholder="Новий кут про «${esc(e.name)}»"><button class="b sm" type="button" data-act="elIdeaAdd">💡 Додати ідею</button></div>` + groups;
+  $('acts').innerHTML = `<button type="button" class="b gh" data-act="elArch" data-e="${esc(e.id)}">${e.archived ? '↩ Повернути з архіву' : '📦 В архів'}</button><div class="grow"></div>
+    <button type="button" class="b p" data-act="elShow" data-e="${esc(e.id)}">Показати на дошці</button>`;
+}
+const dirOpts = sel => dirsAll().map(d => `<option value="${esc(d.id)}" ${d.id === sel ? 'selected' : ''}>${esc(d.name)}</option>`).join('') + `<option value="" ${!dirById(sel) ? 'selected' : ''}>Інше (без напряму)</option>`;
+// зоопарк: загін = напрям; у кожному загоні обрані, активні слони і свій архів
+const zchip = e => `<div class="zel ${S.zooSel === e.id ? 'on' : ''} ${e.archived ? 'arch' : ''}" style="--e:${colorOf(e)}" draggable="true" role="button" tabindex="0" data-act="elZooSel" data-e="${esc(e.id)}">🐘 ${esc(e.name)}<span class="cn">${countOf(e.id)}</span></div>`;
+const zone = (key, z, label, list) => `<div class="zone" data-pen="${esc(key)}" data-zone="${z}"><div class="zl">${label}</div>
+  <div class="zc">${list.map(zchip).join('') || '<span class="ze">Перетягніть сюди</span>'}</div></div>`;
+function pen(key, d){
+  const mine = elsAll().filter(e => key === 'other' ? !dirById(e.direction) : e.direction === key);
+  const fav = mine.filter(e => e.favourite != null && !e.archived).sort((a, b) => a.favourite - b.favourite);
+  const live = mine.filter(e => !e.archived && e.favourite == null), arch = mine.filter(e => e.archived), open = S.archOpen.has(key);
+  return `<section class="zpen" style="--e:${d ? d.color : NO_DIR}">
+    <div class="zpen-h">${d ? `<button type="button" class="pdot" data-act="elPenColor" data-d="${esc(key)}" title="Змінити колір"></button>
+      <input class="pname" id="dn-${esc(key)}" data-chg="dirRename" data-d="${esc(key)}" value="${esc(d.name)}" aria-label="Назва напряму">` : '<span class="pdot"></span><b class="pname">Без напряму</b>'}
+      <span class="cn">${fav.length + live.length}</span><button type="button" class="b sm gh" data-act="elPenPlus" data-d="${esc(key)}" title="Новий слон">＋</button>${d ? `<button type="button" class="b sm gh" data-act="elPenDel" data-d="${esc(key)}" title="Видалити напрям">🗑</button>` : ''}</div>
+    ${S.penNew === key ? `<div class="zpadd"><input id="pin-${esc(key)}" placeholder="Ім’я слона і Enter" aria-label="Ім’я нового слона"></div>` : ''}
+    ${zone(key, 'fav', '★ Обрані', fav)}${zone(key, 'act', 'Активні', live)}
+    <div class="zone ${open ? '' : 'shut'}" data-pen="${esc(key)}" data-zone="arch"><button type="button" class="zl" data-act="elArchTog" data-d="${esc(key)}">${open ? '▾' : '▸'} Архів · ${arch.length}</button>
+      ${open ? `<div class="zc">${arch.map(zchip).join('') || '<span class="ze">Перетягніть сюди</span>'}</div>` : ''}</div>
+  </section>`;
+}
+function mgrModal(){
+  $('modal').classList.remove('wide','lk','pub'); $('modal').classList.add('el-m','mgr-m');
+  $('mh').innerHTML = `<div class="im-k">⚙ Керування</div><div class="im-t" style="margin:8px 0 2px">Зоопарк слонів</div>
+    <div class="zhint">Загін = напрям. Перетягуйте слонів між загонами і зонами. Клацніть слона, щоб перейменувати чи видалити.</div>`;
+  $('mb').innerHTML = `<div class="zoo">${dirsAll().map(d => pen(d.id, d)).join('')}${pen('other', null)}
+    <div class="zpen newpen"><input id="dirIn" placeholder="Новий загін (напрям)"><button type="button" class="b sm" data-act="elAddDir">＋</button></div></div>`;
+  const e = S.zooSel && elById(S.zooSel);
+  $('acts').innerHTML = !e ? '<small style="color:var(--muted)">Зміни зберігаються одразу. ★ Обрані стоять угорі випадного списку.</small>'
+    : `<div class="zsel" style="--e:${colorOf(e)}"><span>🐘</span><input class="ename" id="zn-${esc(e.id)}" data-chg="elRename" data-e="${esc(e.id)}" value="${esc(e.name)}" aria-label="Назва слона">
+      <select data-chg="elMoveDir" data-e="${esc(e.id)}" aria-label="Загін">${dirOpts(e.direction)}</select>
+      ${e.archived ? '' : `<button type="button" class="b sm gh" data-act="elQuickTog" data-e="${esc(e.id)}">${e.favourite != null ? '★ Обраний' : '☆ В обрані'}</button>`}
+      <button type="button" class="b sm gh" data-act="elArchRow" data-e="${esc(e.id)}">${e.archived ? '↩ З архіву' : '📦 В архів'}</button>
+      <button type="button" class="b sm gh" data-act="elOpen" data-e="${esc(e.id)}">ⓘ Картка</button>
+      <button type="button" class="b sm gh" data-act="elDel" data-e="${esc(e.id)}">🗑</button><div class="grow"></div>
+      <button type="button" class="b sm" data-act="elZooSelNo">Готово</button></div>`;
+}
+// зміни зоопарку зберігаються одразу; відповідь — свіжий зоопарк
+async function zoo(path, body, msg){
+  try{
+    const r = await api(path, body);
+    if(S.board){ if(r.directions) S.board.directions = r.directions; if(r.elephants) S.board.elephants = r.elephants; }
+    elSync(); if(msg) toast(msg); render(); return r;
+  }catch(e){ fail(e); render(); return null; }
+}
+const elPath = id => `/api/elephants/${encodeURIComponent(id)}`, dirPath = id => `/api/directions/${encodeURIComponent(id)}`;
+const stateOfEl = e => e.archived ? 'archived' : e.favourite != null ? 'favourite' : 'active';
+function moveTo(id, pen, z){
+  const e = elById(id); if(!e) return;
+  const direction = pen === 'other' ? null : pen, state = z === 'fav' ? 'favourite' : z === 'arch' ? 'archived' : 'active';
+  if((e.direction || null) === direction && stateOfEl(e) === state) return;
+  return zoo(elPath(id), {direction, state}, `🐘 «${e.name}» → ${dirById(direction)?.name || 'Без напряму'} · ${({fav:'обрані', act:'активні', arch:'архів'})[z]}`);
+}
+const EL_ACTS = new Set(['elDrop','elPick','elFilter','elOpen','elShow','elMgr','elTogDir','elPickTog','togEl','mainEl','elRow','elIdeaAdd','elArch',
+  'elZooSel','elZooSelNo','elArchTog','elPenColor','elPenDel','elPenPlus','elPenElAdd','elAddDir','elQuickTog','elArchRow','elDel','elDelYes','elDirDelYes']);
+const closeWin = () => { S.ideaEdit = null; S.plan = null; S.sel = null; S.view = null; S.idea = null; S.ideaView = null; S.review = false; S.elPick = false; };
+async function elAct(a, el){
+  const id = el?.dataset?.e;
+  switch(a){
+    case 'elDrop': S.elDrop = !S.elDrop; S.elQ = '';
+      { const d = isDir(S.elFilter) ? S.elFilter.slice(4) : elFilterEl() ? elFilterEl().direction || 'other' : null; if(d) S.openDirs.add(d); }
+      strip(); if(S.elDrop) $('eq')?.focus(); return;
+    case 'elPick': case 'elFilter': case 'elShow': setElFilter(id); S.elDrop = false; closeWin(); S.elView = null; return render();
+    case 'elOpen': S.elDrop = false; closeWin(); S.elView = {kind:'el', id}; return render();
+    case 'elMgr': S.elDrop = false; closeWin(); S.elView = {kind:'mgr'}; S.zooSel = null; S.penNew = null; return render();
+    case 'elTogDir': { const k = el.dataset.d; S.openDirs.has(k) ? S.openDirs.delete(k) : S.openDirs.add(k); if($('elist')) $('elist').innerHTML = elist(); return; }
+    case 'elPickTog': S.elPick = !S.elPick; return render();
+    case 'togEl': { const w = winEls(); if(!w) return; const list = w.list.includes(id) ? w.list.filter(x => x !== id) : [...w.list, id]; return setEls(w.ideaId, list); }
+    case 'mainEl': { const w = winEls(); if(!w) return; return setEls(w.ideaId, [id, ...w.list.filter(x => x !== id)]); }
+    case 'elRow': S.elView = null; if(el.dataset.idea) return openIdea(el.dataset.idea); S.review = false; return openPost(el.dataset.id);
+    case 'elIdeaAdd': { const inp = $('elIdea'), t = inp?.value.trim(), e = S.elView?.kind === 'el' && elById(S.elView.id); if(!e) return; if(!t) return inp?.focus();
+      try{ await api('/api/ideas', {space:S.spaceId, title:short(t, 300), elephants:[e.id]}); inp.value = ''; toast('💡 Ідею додано'); await loadBoard(); watch(); }catch(err){ fail(err); }
+      return; }
+    case 'elArch': { const e = elById(id); if(!e) return;
+      return zoo(elPath(e.id), {state:e.archived ? 'active' : 'archived'}, e.archived ? '↩ Слон знову на стрічці' : '📦 Слона в архіві. Його картки лишились на місці'); }
+    case 'elZooSel': S.zooSel = S.zooSel === id ? null : id; return render();
+    case 'elZooSelNo': S.zooSel = null; return render();
+    case 'elArchTog': { const k = el.dataset.d; S.archOpen.has(k) ? S.archOpen.delete(k) : S.archOpen.add(k); return render(); }
+    case 'elPenColor': { const d = dirById(el.dataset.d); if(!d) return; return zoo(dirPath(d.id), {color:PAL[(PAL.indexOf(d.color) + 1) % PAL.length]}); }
+    case 'elPenDel': { const d = dirById(el.dataset.d); if(!d) return; const n = elsAll().filter(e => e.direction === d.id).length; S.elDelDir = d.id;
+      return ask({title:'Видалити напрям?', body:`«${esc(d.name)}» зникне.${n ? ` Його слони (${n}) перейдуть в «Інше», картки лишаться на місці.` : ''}`, ok:'Видалити', act:'elDirDelYes', danger:true}); }
+    case 'elDirDelYes': { dlgClose(); const d = S.elDelDir; S.elDelDir = null; if(!d) return;
+      if(await zoo(`${dirPath(d)}/delete`, {}, '🗑 Напрям видалено')) await loadBoard(true); return; }
+    case 'elPenPlus': S.penNew = S.penNew === el.dataset.d ? null : el.dataset.d; render(); return $('pin-' + el.dataset.d)?.focus();
+    case 'elPenElAdd': { const k = el.dataset.d, inp = $('pin-' + k), name = inp?.value.trim(); if(!name) return inp?.focus(); S.penNew = null;
+      return zoo(`/api/spaces/${encodeURIComponent(S.spaceId)}/elephants`, {name, direction:k === 'other' ? null : k}, `🐘 Слон «${name}» у загоні`); }
+    case 'elAddDir': { const inp = $('dirIn'), name = inp?.value.trim(); if(!name) return inp?.focus();
+      return zoo(`/api/spaces/${encodeURIComponent(S.spaceId)}/directions`, {name}, `📁 Напрям «${name}» створено`); }
+    case 'elQuickTog': { const e = elById(id); if(!e) return; const on = e.favourite == null;
+      return zoo(elPath(e.id), {state:on ? 'favourite' : 'active'}, on ? '⭐ Додано в швидкий вибір' : 'Прибрано зі швидкого вибору'); }
+    case 'elArchRow': { const e = elById(id); if(!e) return;
+      return zoo(elPath(e.id), {state:e.archived ? 'active' : 'archived'}, e.archived ? '↩ Повернуто' : '📦 В архіві'); }
+    case 'elDel': { const e = elById(id); if(!e) return; const n = countOf(e.id); S.elDelEl = e.id;
+      return ask({title:'Видалити слона?', body:`«${esc(e.name)}» зникне${n ? ` з ${n} карт. Самі картки лишаться, просто без цього слона` : ''}. Якщо з нього просто більше не черпаєте, краще в архів.`, ok:'Видалити', act:'elDelYes', danger:true}); }
+    case 'elDelYes': { dlgClose(); const e = S.elDelEl; S.elDelEl = null; if(!e) return;
+      if(await zoo(`${elPath(e)}/delete`, {}, '🗑 Слона видалено')) await loadBoard(true); return; }
+  }
+}
+function elChg(c, t){
+  if(c === 'elRename' || c === 'dirRename'){
+    const o = c === 'elRename' ? elById(t.dataset.e) : dirById(t.dataset.d), v = t.value.trim(); if(!o) return;
+    if(!v || v === o.name){ t.value = o.name; return; }
+    return zoo(c === 'elRename' ? elPath(o.id) : dirPath(o.id), {name:v});
+  }
+  if(c === 'elMoveDir'){ const e = elById(t.dataset.e); if(!e) return; const direction = t.value || null;
+    return zoo(elPath(e.id), {direction}, `📁 «${e.name}» → ${dirById(direction)?.name || 'Інше'}`); }
+}
+
+/* ── шапка, ідеї, дошка */
+const waits = c => !!c.waits;
+// «Чекає на мене» — лише в командному просторі: у простому все на дошці і так чекає на власника
+const mineView = () => S.mine && space()?.kind==='team';
+const members = () => { const sp = space(); if(!sp) return [];
+  return [{name:S.me?.name || 'Власник', agent:false}, ...sp.members.map(m => ({name:m.name, agent:false})), ...sp.agents.map(a => ({name:a, agent:true}))]; };
+const draftsLeft = () => posts().filter(p => p.column==='drafts' && elOk(p)).map(p => p.id);
+function renderTop(){
+  const sp = space();
+  $('space').innerHTML = sp ? `▶ ${esc(sp.name)}` : 'Простору ще немає'; document.title = sp ? `Контент · ${sp.name}` : 'Контент';
+  $('members').innerHTML = members().map(p => ava(p.name, '', p.agent)).join('');
+  const nd = draftsLeft().length; $('reviewN').textContent = nd; $('reviewBtn').classList.toggle('hide', !nd || S.cal);
+  const mine = posts().filter(waits).length;
+  const v = S.cal ? 'cal' : mineView() ? 'mine' : 'all';
+  $('seg').classList.toggle('hide', space()?.kind!=='team');
+  $('seg').innerHTML = [['all','Дошка',''],['mine','Чекає на мене',mine ? `<span class="c hot">${mine}</span>` : '']]
+    .map(([id,t,c]) => `<button class="${v===id?'on':''}" data-act="view" data-v="${id}">${t}${c}</button>`).join('');
+  $('calBtn').classList.toggle('on', S.cal); $('calBtn').title = S.cal ? 'Назад до дошки' : 'Календар';
+  strip();
+}
+function ideasCol(){
+  const open = (S.board?.ideas || []).filter(i => !i.posts && elOk(i)), fe = elFilterEl();
+  if(!S.ideasOpen) return `<section class="col ideas s-ideas folded" data-act="ideasToggle" title="Розгорнути ідеї"><span class="cdot"></span>
+    <span class="cn">${open.length}</span><span class="vt">💡 Ідеї</span></section>`;
+  return `<section class="col ideas s-ideas"><div class="col-h"><span class="cdot"></span>💡 Ідеї<span class="cn">${open.length}</span>
+    <button class="ckx" data-act="ideasToggle" title="Згорнути">‹</button></div><div class="col-b">
+    <div class="qadd"><textarea id="ideaIn" rows="2" placeholder="Нова ідея — хоч одним реченням">${esc(S.draft.idea||'')}</textarea>
+      <div class="row">${zooOn() ? fe ? `піде в ${etag(fe.id)}` : 'без слона, прив’язати можна потім' : ''}<div class="grow"></div><button class="b g" style="padding:5px 12px;font-size:12.5px" data-act="addIdea">Додати ⌘↵</button></div></div>
+    ${open.map(i => `<div class="idea ${i.thinking?'shimmer':''}" data-idea="${esc(i.id)}">${esc(short(i.title + (i.body ? ' — ' + i.body : ''),110))}
+      ${elsOf(i).length ? `<div class="c-f">${etags(i)}</div>` : ''}
+      ${i.thinking ? `<div class="who-row"><span style="color:var(--agent);font-weight:600">✨ ${esc(agentName())} пише ${dots}</span></div>`
+        : i.openItems ? `<div class="who-row">📎 ${i.openItems}</div>` : ''}</div>`).join('')}
+  </div></section>`;
+}
+const fmtAt = ms => { const t = new Date(ms); return `${pad(t.getDate())}.${pad(t.getMonth()+1)} · ${pad(t.getHours())}:${pad(t.getMinutes())}`; };
+const stateOf = c => ['due','missed','failed'].includes(c.publishState) ? c.publishState : null;
+function cardHTML(c){
+  const miss = c.missing.length, mine = waits(c), my = c.missing.filter(m => m.assignee === S.me?.email);
+  const appr = c.approvals.length ? `<span class="pill ok">✓ ${c.approvals.map(a => esc(a.byName)).join(', ')}</span>` : '';
+  const st = stateOf(c);
+  const tag = !mine ? '' : c.waits.reason==='material' && my.length && SLOT[my[0].expects] ? `чекає твоє ${SLOT[my[0].expects][1]}${my.length>1 ? ` +${my.length-1}` : ''}`
+    : {approval:'чекає твій апрув', publish_by_hand:'опублікуй вручну', first_comment:'додай перший коментар'}[c.waits.reason] || 'чекає на тебе';
+  const out = c.column==='published' || c.column==='comment';
+  return `<div class="card ${mine?'mine':''}" data-id="${esc(c.id)}">
+    ${c.cover ? `<div class="cover" style="background-image:url('${esc(c.cover.url)}')">${c.mediaCount>1?`<span class="mc">🖼 ${c.mediaCount}</span>`:''}</div>` : ''}
+    <div class="c-b">${mine ? `<div class="mine-tag">${tag}</div>` : ''}
+    <div class="nets">${c.nets.map(n => nb(n, !n.on)).join('')}</div>
+    <div class="t">${esc(c.title)}</div>
+    <div class="c-f">${etags(c)}${c.thinking ? `<span class="pill ag">${esc(agentName())} пише ${dots}</span>` : ''}
+      ${miss ? `<span class="pill miss">📎 бракує ${miss}</span>` : ''}
+      ${st ? `<span class="pill ${st}">${CAL_ST[st]}</span>` : c.at && !out ? `<span class="pill when">📅 ${fmtAt(c.at)}</span>` : ''}${out ? `<span class="pill">🔗 вийшов</span>` : appr}
+      ${c.commentsOwed ? `<span class="pill miss" title="Перших коментарів ще не додано">💬 ${c.commentsOwed} коментар${c.commentsOwed>1?'і':''}</span>` : ''}</div></div></div>`;
+}
+// перемальовування не має збивати прокрутку, фокус і курсор людини
+const KEEP = ['#board', '.col-b', '.kc-l', '.kc-s', '.elist'], KEEP_MODAL = ['.mb', '.L', '.R-top'];
+let shown = null;
+const modalKey = () => S.sel || S.idea || (S.elView ? S.elView.kind + ':' + (S.elView.id || '') : null);
+function render(){
+  // прокрутку вікна тримаємо лише для того самого поста, ідеї, слона чи зоопарку
+  const same = shown === modalKey(), qs = same ? [...KEEP, ...KEEP_MODAL] : KEEP;
+  const keep = qs.map(q => [...document.querySelectorAll(q)].map(el => [el.scrollTop, el.scrollLeft]));
+  const m = $('msgs'), chat = m && {key: S.sel, top: m.scrollTop, bottom: m.scrollHeight - m.scrollTop - m.clientHeight < 40, n: m.children.length};
+  const a = document.activeElement, focus = a && a.id && /INPUT|TEXTAREA/.test(a.tagName) ? {id: a.id, from: a.selectionStart, to: a.selectionEnd} : null;
+  draw(); shown = modalKey();
+  qs.forEach((q, i) => document.querySelectorAll(q).forEach((el, j) => { const p = keep[i][j]; if(p){ el.scrollTop = p[0]; el.scrollLeft = p[1]; } }));
+  const m2 = $('msgs');
+  // чат стоїть унизу, якщо людина була внизу або прийшло нове повідомлення; інакше лишається, де був
+  if(m2) m2.scrollTop = !chat || chat.key !== S.sel || chat.bottom || m2.children.length > chat.n ? m2.scrollHeight : chat.top;
+  if(focus){ const el = $(focus.id); if(el && el !== document.activeElement){ el.focus({preventScroll: true}); try{ el.setSelectionRange(focus.from, focus.to); }catch(_){} } }
+}
+function draw(){
+  renderTop();
+  const B = $('board');
+  if(!space()){
+    B.className = 'board asidev';
+    B.innerHTML = `<h2>Простору ще немає</h2><p>Попросіть агента: «налаштуй дошку контенту» — він сам створить простір, додасть себе і ваші соцмережі.
+      ${S.owner ? 'Або створіть простір тут.' : ''}</p>${S.owner ? `<button class="b p" data-act="newSpace">+ Створити простір</button>` : ''}`;
+    return renderModal();
+  }
+  if(S.cal){ B.className = 'board calv'; B.innerHTML = calHTML(); return renderModal(); }
+  B.className = 'board';
+  const mv = mineView();
+  B.innerHTML = (mv ? '' : ideasCol()) + space().columns.map(id => {
+    let list = posts().filter(c => c.column===id && elOk(c));
+    if(mv) list = list.filter(waits);
+    const add = !mv && (id==='drafts' || id==='work') && space().accounts.length
+      ? `<button class="padd" data-act="newPost" data-col="${id}" title="${id==='work' ? 'Написати пост самому' : 'Нова чернетка'}">+</button>` : '';
+    return `<section class="col s-${id}"><div class="col-h"><span class="cdot"></span>${COLNAME[id]}
+      <span class="cn">${list.length}</span>${add}</div><div class="col-b">${list.length ? list.map(cardHTML).join('')
+      : `<div class="empty">${mv ? 'Тут нічого не чекає на тебе 🎉' : 'Поки порожньо'}</div>`}</div></section>`;
+  }).join('');
+  renderModal();
+}
+/* ── вікно: ідея або пост */
+const mediaUrl = m => m.url;
+const isImg = m => m.kind === 'photo', isVid = m => m.kind === 'video';
+function filesHTML(list, canUpload){
+  return `<div class="sec"><h4>Файли</h4>${list.length ? `<div class="files">${list.map(f =>
+    `<div class="file"><div class="th" ${isImg(f)||isVid(f)?`data-g="${esc(f.url)}"`:''} style="${isImg(f)?`background-image:url('${esc(f.url)}')`:''}">${isImg(f)?'':isVid(f)?'🎬':'📄'}</div><div class="nm" title="${esc(f.name)}">${esc(f.name)}</div></div>`).join('')}</div>` : ''}
+    ${canUpload ? `<div class="drop" data-act="upload">📎 Перетягни файли сюди або натисни</div>` : ''}</div>`;
+}
+function renderModal(){
+  if(S.elView && (!space() || (S.elView.kind === 'el' && !elById(S.elView.id)))) S.elView = null;
+  const open = (S.sel && S.view) || (S.idea && S.ideaView) || S.elView;
+  $('ov').classList.toggle('hide', !open);
+  if(S.elView) return S.elView.kind === 'mgr' ? mgrModal() : elModal(elById(S.elView.id));
+  $('modal').classList.remove('el-m','mgr-m');
+  if(S.idea && S.ideaView) return ideaModal(S.ideaView);
+  if(S.sel && S.view) return postModal(S.view);
+}
+function ideaModal(v){
+  const i = v.idea, ds = v.posts, thinking = i.thinking;
+  $('modal').classList.remove('wide','lk','pub');
+  $('mh').innerHTML = `<div class="im-k"><span class="st s-ideas">Ідея</span>${i.authorName ? `<span>${esc(i.authorName)}</span>` : ''}${elHead(winEls().list)}</div>`;
+  const notes = (v.comments || []).slice(-3);
+  // ідею можна видалити, поки жоден її пост не пішов далі «В роботі»
+  const canDel = ds.every(p => p.column==='drafts' || p.column==='work');
+  if(S.ideaEdit === i.id){
+    $('mb').innerHTML = `<div class="ie"><input id="ideaT" maxlength="300" value="${esc(S.draft['iT'+i.id] ?? i.title)}">
+      <textarea id="ideaB" maxlength="20000" placeholder="Подробиці: про що, для кого, звідки ідея">${esc(S.draft['iB'+i.id] ?? i.body)}</textarea></div>`;
+    $('acts').innerHTML = `<div class="grow"></div><button class="b gh" data-act="ideaEditNo">Скасувати</button><button class="b p" data-act="ideaSave">Зберегти ⌘↵</button>`;
+    return;
+  }
+  $('mb').innerHTML = `${pickerHTML(winEls().list)}<div class="im-t">${esc(i.title)}</div>${i.body ? `<div style="white-space:pre-wrap;color:var(--graphite)">${esc(i.body)}</div>` : ''}
+    ${ds.length ? `<div class="sec" style="margin-top:18px"><h4>Чернетки з цієї ідеї<span class="cn">${ds.length}</span></h4><div class="linked">${ds.map(cardHTML).join('')}</div></div>` : ''}
+    ${notes.length ? `<div class="sec"><h4>${esc(agentName())}</h4>${notes.map(c => `<div class="msg ${isAgentId(c.author)?'ag':'me'}" style="max-width:none">${esc(c.text)}</div>`).join('')}</div>` : ''}
+    ${v.checklist.length ? `<div class="sec"><h4>Потрібно від людей</h4>${v.checklist.map(c => `<div class="ck ${c.done?'done':''}"><span>${c.done?'✅':'○'}</span><label>${esc(c.description)}</label></div>`).join('')}</div>` : ''}
+    <div style="height:10px"></div>` + filesHTML(v.materials, true);
+  const own = `${canDel ? `<button class="b gh ic" data-act="ideaDel" title="Видалити ідею">🗑</button>` : ''}<button class="b gh" data-act="ideaEdit">✎ Редагувати</button>`;
+  $('acts').innerHTML = thinking
+    ? `${own}<div class="grow"></div><span style="color:var(--agent);font-weight:600">✨ ${esc(agentName())} пише чернетку ${dots}</span>`
+    : `${own}<div class="grow"></div>${space().accounts.length ? `<button class="b ${space().agents.length ? 'gh' : 'p'}" data-act="ideaWrite">✍ Написати самому</button>` : ''}${space().agents.length ? `<button class="b p" data-act="ideaDraft">✨ ${ds.length ? 'Ще чернетку' : 'Зробити чернетки'}</button>` : ''}`;
+}
+
+// редагувати текст і медіа можна лише в роботі
+const isLocked = v => !v.allowed.edit;
+const curNet = v => v.nets.find(n => n.account===S.tab[v.post.id]) || v.nets.find(n => n.on) || v.nets[0];
+const textKey = (v, n) => `t${v.post.id}|${n.account}`;
+const curText = (v, n) => S.draft[textKey(v, n)] ?? n.text ?? '';
+// перший коментар мережі (spec 014): своя чернетка, зберігається разом із текстом
+const fcKey = (v, n) => `c${v.post.id}|${n.account}`;
+const curFc = (v, n) => S.draft[fcKey(v, n)] ?? n.firstComment ?? '';
+const dirty = (v, n) => curText(v, n) !== (n.text ?? '') || curFc(v, n) !== (n.firstComment ?? '');
+const fcPreview = (n, text) => text.trim() ? `<div class="fc-pv"><small>💬 Перший коментар · ${[...text.trim()].length} / ${n.commentLimit || 4096}</small>${esc(text.trim())}</div>` : '';
+function rvHTML(c){
+  if(!S.review) return '';
+  const left = draftsLeft(), pos = left.indexOf(c.id);
+  return `<span class="rv">${pos+1} / ${left.length} ${left.map((_,j) => `<i class="${j===pos?'on':''}"></i>`).join('')}</span>`;
+}
+// назву картки можна змінити в будь-якій колонці, крім опублікованих: це не нова версія
+function titleHTML(c, A){
+  if(S.renaming === c.id) return `<input id="titleIn" class="tt-in" maxlength="200" value="${esc(S.draft['n'+c.id] ?? c.title)}">`;
+  if(!A.rename) return `<h2>${esc(c.title)}</h2>`;
+  return `<h2 class="rn" data-act="rename" title="Змінити назву">${esc(c.title)}<span class="pen">✎</span></h2>`;
+}
+async function renameGo(){
+  const id = S.renaming, inp = $('titleIn'); if(!id || !inp) return;
+  const title = inp.value.trim(); S.renaming = null; delete S.draft['n'+id];
+  if(!title || (S.view?.post.id === id && title === S.view.post.title)) return render();
+  try{
+    const r = await api(`/api/posts/${encodeURIComponent(id)}/title`, {title});
+    if(S.sel === id) S.view = r;
+    toast('Назву змінено'); await loadBoard();
+  }catch(e){ fail(e); }
+  render();
+}
+function planVal(c){
+  const t = c.at ? new Date(c.at) : new Date(Date.now()+864e5);
+  if(!c.at) t.setHours(10, 0, 0, 0);
+  return local(t);
+}
+function topBar(v){
+  const c = v.post, A = v.allowed;
+  const B = (a,t,cl='') => `<button class="b ${cl}" data-act="${a}">${t}</button>`;
+  const M = (...items) => { items = items.filter(Boolean); return items.length ? `<details class="menu"><summary title="Ще">⋯</summary><div class="dd">${items.map(([a,t]) => `<button data-act="${a}">${t}</button>`).join('')}</div></details>` : ''; };
+  const del = A.delete ? `<button class="b gh ic" data-act="del" title="Видалити">🗑</button>` : '';
+  let b = '';
+  switch(c.column){
+    case 'drafts': b = del + (S.review ? B('skip','Відкласти') : '') + (A.work ? B('take','Взяти в роботу','p') : ''); break;
+    case 'work': b = del + (A.drafts ? B('toDrafts','↩ У чернетки') : '') + (A.ready ? B('toready',readyLabel(),'p') : ''); break;
+    case 'ready': b = (A.send_back ? B('back','↩ На доопрацювання') : '') + (A.approve ? B('approve','✓ Апрувнути','p') : ''); break;
+    case 'approved': b = M(A.schedule && ['back','↩ Повернути в роботу']) + (A.schedule ? B('plan','📅 Запланувати','p') : ''); break;
+    case 'scheduled': b = M(A.schedule && ['publishNow','🚀 Опублікувати зараз'], A.unschedule && ['unplan','Зняти з плану'], A.unschedule && ['back','↩ Повернути в роботу'])
+      + (A.schedule ? B('plan','Змінити час') : ''); break;
+  }
+  const cols = space().columns, cur = cols.indexOf(c.column);
+  const day = dd => { const x = new Date(Date.now()+dd*864e5); return `${x.getFullYear()}-${pad(x.getMonth()+1)}-${pad(x.getDate())}`; };
+  const plan = S.plan===c.id && A.schedule && ['approved','scheduled'].includes(c.column) ? `<div class="planbox"><b>Коли публікуємо?</b>
+      <button class="qk" data-act="publishNow" title="Пост вийде за 2 хвилини: до того його ще можна зняти з плану">⚡ Зараз</button>
+      ${[['Завтра 10:00',1,'10:00']].map(([t,dd,tm]) => `<button class="qk" data-act="planQuick" data-v="${day(dd)}T${tm}">${t}</button>`).join('')}
+      <input type="datetime-local" id="planAt" value="${planVal(c)}"><div class="grow"></div>${B('planNo','Скасувати','gh')}${B('planGo','Запланувати','p')}${planDays(c)}</div>` : '';
+  return `<div class="tb"><div class="tb-t"><div class="tb-k"><span class="st s-${c.column}">${COLNAME[c.column]}</span>${rvHTML(c)}${c.ideaId ? elHead(winEls()?.list || []) : ''}</div>
+      ${titleHTML(c, A)}${c.why ? `<div style="color:var(--muted);font-size:13px;margin-top:3px">${esc(c.why)}</div>` : ''}</div>
+    <div class="grow"></div><div class="tb-a">${b}</div></div>
+    <div class="steps s-${c.column}">${cols.map((id,ix) => `<div class="step ${ix<cur?'done':ix===cur?'on':''}"><i></i><span>${COLNAME[id]}</span></div>`).join('')}</div>${plan}`;
+}
+function postModal(v){
+  const c = v.post, net = curNet(v), txt = curText(v, net);
+  const locked = isLocked(v), pub = c.column==='published';
+  $('modal').classList.add('wide');
+  $('mh').innerHTML = topBar(v) + (S.elPick && c.ideaId ? `<div class="pkw">${pickerHTML(winEls()?.list || [])}</div>` : '');
+  const tabs = `<div class="ntabs">${v.nets.map(n => { const t = curText(v, n), over = (n.network==='threads' ? t.split(/\n---\n/) : [t]).some(p => p.length > limitOf(n, mediaCountOf(v, n)));
+    return `<button class="ntab ${n===net?'on':''}" data-act="tab" data-n="${esc(n.account)}" style="${n.on?'':'opacity:.55'}">${nb(n, !n.on)}${esc(netTitle(n))}${over?'<span class="wd" title="Задовгий текст"></span>':''}</button>`; }).join('')}</div>`;
+  const L = tabs + `<div class="stage ${net.network==='telegram'?'tg':''}"><div id="pv" style="display:contents">${preview(v, net, txt)}</div><div id="pvc" style="display:contents">${fcPreview(net, curFc(v, net))}</div></div>`;
+  let R = '';
+  if(!locked){
+    // спершу те, що чекають від людей: це головне на цьому етапі
+    if(v.checklist.length){ const done = v.checklist.filter(i=>i.done).length;
+      R += `<div class="sec"><h4>Потрібно від людей<span class="cn">${done} / ${v.checklist.length}</span></h4><div class="prog"><i style="width:${done/v.checklist.length*100}%"></i></div>${v.checklist.map(i => slotHTML(v, i)).join('')}</div>`; }
+    const sw = (act, on, t) => `<label style="font:500 12px var(--font);color:var(--muted);text-transform:none;letter-spacing:0;display:flex;gap:6px;align-items:center">
+      <input type="checkbox" data-act="${act}" ${on?'checked':''}>${t}</label>`;
+    const sws = [v.nets.length>1 && sw('neton', net.on, 'публікувати'), (v.media.length || net.textOnly) && sw('netmedia', !net.textOnly, 'з медіа')].filter(Boolean);
+    R += `<div class="sec"><h4>${nb(net)} ${esc(netTitle(net))}${sws.length ? `<span style="margin-left:auto;display:flex;gap:12px">${sws.join('')}</span>` : ''}</h4>` + textEditor(v, net, txt) + `</div>`;
+    R += `<div class="sec msec"><h4>Медіа<span class="cn">${v.media.length || ''}</span></h4>${net.textOnly && v.media.length
+      ? `<div style="color:var(--muted);font-size:12px;margin:-4px 0 8px">${esc(netTitle(net))} іде без медіа</div>` : ''}${mediaStrip(v, locked)}</div>`;
+    if(v.memes?.length) R += memesHTML(v);
+  } else {
+    if(pub) R += `<div class="bigcard s-published"><span class="ic">🔗</span><div><b>Опубліковано</b><small>${v.nets.filter(n=>n.on).map(n => n.url
+      ? `<a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(netTitle(n))}</a>` : `${esc(netTitle(n))} · вручну`).join(' · ')}</small></div></div>`;
+    else if(c.column==='scheduled') R += scheduledCard(v) + commentRows(v);
+    else if(c.column==='comment') R += commentCard(v);
+    // у простому просторі апруву немає: блок лише показує, хто поставив пост у чергу
+    if(c.column!=='drafts' && (v.space.kind==='team' || v.approvals.length)){
+      const a = v.approvals[v.approvals.length-1];
+      R += `<div class="sec"><h4>${v.space.kind==='team' ? 'Апрув' : 'У черзі планування'}</h4>${v.approvals.length
+        ? v.approvals.map(a => `<div class="appr">${ava(a.byName,'sm')}<span><b>${esc(a.byName)}</b> · ${fmtAt(a.at)}${a.via ? ` · через ${esc(a.via.replace('agent:',''))}` : ''}</span><span class="ok">✓</span></div>`).join('')
+        : `<div class="appr wait">${ava(S.me?.name||'?','sm')}<span>${c.column==='ready' ? (A_waitName(v)) : 'Ще не апрувнуто'}</span><span class="ok" style="color:var(--muted)">…</span></div>`}</div>`;
+      void a;
+    }
+    if(v.checklist.length) R += `<div class="sec"><h4>Потрібно від людей</h4>${v.checklist.map(i =>
+      `<div class="ck ${i.done?'done':''}"><span>${i.done?'✅':'○'}</span><label>${esc(i.description)}</label>${i.assignee ? `<span class="who">${ava(i.assigneeName,'xs')} ${esc(i.assigneeName)}</span>` : ''}</div>`).join('')}</div>`;
+    R += `<div class="sec"><h4>Тексти</h4>${v.nets.map(n => `<div class="appr wait" style="cursor:pointer${n.on?'':';opacity:.55'}" data-act="tab" data-n="${esc(n.account)}">${nb(n, !n.on)}<span style="color:var(--graphite)">${esc(short((n.text||'').replace(/\n/g,' '),70))}${n.firstComment ? ` <span style="color:var(--muted)">· 💬 ${esc(short(n.firstComment, 40))}</span>` : ''}</span>${n.textOnly && v.media.length ? '<span style="color:var(--muted);margin-left:auto;white-space:nowrap">без медіа</span>' : ''}</div>`).join('')}</div>`;
+  }
+  $('modal').classList.toggle('lk', locked); $('modal').classList.toggle('pub', pub);
+  $('mb').innerHTML = `<div class="L">${L}</div><div class="R"><div class="R-top">${R}</div></div>${chatHTML(v, pub)}`;
+  $('acts').innerHTML = '';
+  if(!locked){ drawCnt(v, net, txt); drawFc(v, net, curFc(v, net)); }
+  if(S.slide){ const dx = S.slide*48; [$('mh'), $('mb')].forEach(el => el.animate([{transform:`translateX(${dx}px)`, opacity:0}, {transform:'none', opacity:1}], {duration:240, easing:'cubic-bezier(.2,.8,.2,1)'})); S.slide = 0; }
+}
+const A_waitName = v => { const who = v.space.members.filter(m => m.approver).map(m => m.name);
+  return `Чекає на апрув: ${esc(who.length ? who.join(', ') : 'власник')}`; };
+// куди веде «далі» з роботи: у командному просторі — на апрув, у простому — одразу в чергу планування
+const readyLabel = () => space()?.kind==='team' ? 'На апрув →' : 'В чергу планування →';
+const readyAsk = () => space()?.kind==='team' ? ['Все одно віддати на апрув?', 'Так, на апрув'] : ['Все одно поставити в чергу планування?', 'Так, у чергу'];
+// стан запланованого поста: час і кожна мережа
+function scheduledCard(v){
+  const c = v.post, st = stateOf(c);
+  const hint = {due:'Публікація вручну: скопіюйте текст і медіа, опублікуйте й позначте нижче.', missed:'Інстанс був вимкнений у цей час — пост не вийшов. Опублікуйте вручну або змініть час.',
+    failed:esc(c.cause||'')}[st] || v.nets.filter(n=>n.on).map(n=>esc(netTitle(n)) + (n.network==='manual' ? ' (вручну)' : '')).join(', ');
+  const rows = v.nets.filter(n => n.on).map(n => {
+    const s = n.state==='published' ? '✓ вийшов' : n.state==='handed' ? 'передано в social' : CAL_ST[n.state] || 'чекає часу';
+    const can = v.allowed.published && n.state!=='published' && n.state!=='handed';
+    return `<div class="appr ${n.state==='published'?'':'wait'}">${nb(n)}<span><b>${esc(netTitle(n))}</b> · ${s}${n.textOnly && v.media.length ? ' · без медіа' : ''}${n.cause ? ` · ${esc(n.cause)}` : ''}</span>
+      ${can && ['due','missed','failed'].includes(n.state) ? `<button class="ib" data-act="copyTxt" data-n="${esc(n.account)}" title="Скопіювати текст">📋</button><button class="ib" data-act="pubNet" data-n="${esc(n.account)}">✓ Опубліковано</button>` : ''}</div>`;
+  }).join('');
+  return `<div class="bigcard s-${st||'scheduled'}"><span class="ic">${{due:'✋', missed:'⏰', failed:'⚠️'}[st] || '📅'}</span><div><b>${st ? CAL_ST[st] + ' · ' : ''}${c.at ? fmtAt(c.at) : ''}</b><small>${hint}</small></div></div>
+    <div class="sec"><h4>Мережі</h4>${rows}</div>`;
+}
+// перші коментарі мереж, що вже вийшли (spec 014 FR-006): текст, копіювати, відкрити пост, «Коментар додано» (і скасувати, поки пост тут)
+function commentRows(v){
+  const list = v.nets.filter(n => n.on && n.comment);
+  if(!list.length) return '';
+  const can = v.allowed.comment_added;
+  return `<div class="sec"><h4>Перший коментар<span class="cn">${list.filter(n => n.comment==='owed').length || ''}</span></h4>${list.map(n => `<div class="appr fc-row ${n.comment==='added'?'':'wait'}">
+    ${nb(n)}<b>${esc(netTitle(n))}</b><span style="color:var(--muted)">${n.comment==='added' ? '✓ додано' : 'чекає'}</span><div class="grow"></div>
+    ${n.comment==='owed' ? `<button class="ib" data-act="copyFc" data-n="${esc(n.account)}" title="Скопіювати коментар">📋 Копіювати</button>` : ''}
+    ${n.url ? `<a class="ib" href="${esc(n.url)}" target="_blank" rel="noopener">Відкрити пост ↗</a>` : ''}
+    ${can ? n.comment==='owed' ? `<button class="ib" data-act="fcAdded" data-n="${esc(n.account)}">✓ Коментар додано</button>`
+      : `<button class="ib" data-act="fcUndo" data-n="${esc(n.account)}" title="Позначено помилково">↺ Скасувати</button>` : ''}
+    <div class="fc-t">${esc(n.firstComment || '')}</div></div>`).join('')}</div>`;
+}
+function commentCard(v){
+  const owed = v.post.commentsOwed;
+  return `<div class="bigcard s-comment"><span class="ic">💬</span><div><b>Пост вийшов · ${owed ? `бракує ${owed} коментар${owed>1?'ів':'я'}` : 'усі коментарі додано'}</b>
+    <small>Скопіюйте коментар, відкрийте пост і вставте під ним, тоді позначте «Коментар додано». Коли всі додано, пост піде в «Опубліковано».</small></div></div>${commentRows(v)}`;
+}
+// пункт чекліста: місце, куди людина кладе те, що від неї чекають
+function slotHTML(v, i){
+  const who = i.assignee && i.assignee!==S.me?.email ? `<span class="who">${ava(i.assigneeName,'xs')} ${esc(i.assigneeName)}</span>` : '';
+  const x = `<button class="ckx" data-act="ckDel" data-id="${esc(i.id)}" title="Не потрібно">×</button>`;
+  if(!SLOT[i.expects] || i.expects==='file' && !i.done) return `<div class="ck ${i.done?'done':''}"><input type="checkbox" id="c${esc(i.id)}" data-act="tick" data-id="${esc(i.id)}" ${i.done?'checked':''}>
+    <label for="c${esc(i.id)}">${esc(i.description)}</label>${who}${x}</div>`;
+  const [ic, what] = SLOT[i.expects], got = [...v.media, ...v.materials].filter(m => m.id===i.materialId).slice(0, 1);
+  if(i.done) return `<div class="slot done" data-slot="${esc(i.id)}"><div class="sth">${got.length ? got.map(mEl).join('') : `<span class="si">✓</span>`}</div>
+    <div class="grow"><b>${esc(i.description)}</b>${got.length ? `<small>${esc(got.map(m => m.name).join(', '))}</small>` : ''}</div>
+    <button class="ib" data-act="slotClear" data-id="${esc(i.id)}" title="Позначити як не зроблене й завантажити інше">↺ Замінити</button>${x}</div>`;
+  return `<div class="slot ${i.assignee===S.me?.email?'me':''}" data-slot="${esc(i.id)}" data-act="upload" data-id="${esc(i.id)}"><span class="si">${ic}</span>
+    <div class="grow"><b>${esc(i.description)}</b><small>перетягни ${what} або натисни</small></div>${who}${x}</div>`;
+}
+// медіа поста разом з порожніми місцями під очікувані файли
+function mediaList(v){
+  const list = [...v.media];
+  v.checklist.forEach(i => { if(!i.done && (i.expects==='photo' || i.expects==='video')) list.splice(Math.min(i.slot ?? list.length, list.length), 0, {ph:i}); });
+  return list;
+}
+function phEl(v, i){
+  const open = !isLocked(v);
+  return `<div class="mi ph ${i.assignee===S.me?.email?'me':''}" data-slot="${esc(i.id)}" ${open ? `data-act="upload" data-id="${esc(i.id)}"` : ''}><span class="ic">${SLOT[i.expects][0]}</span><b>${esc(i.description)}</b></div>`;
+}
+function emoHTML(){
+  const list = S.emoTab === 0 ? EMO_RECENT : EMO[S.emoTab][2].split(' ');
+  return `<div class="emo" id="emo"><div class="emo-t">${EMO.map((t, ix) => `<button type="button" class="${ix===S.emoTab?'on':''}" data-act="emoTab" data-ix="${ix}" title="${t[1]}">${t[0]}</button>`).join('')}</div>
+    <div class="emo-g">${list.length ? list.map(e => `<button type="button" data-act="emo" data-e="${esc(e)}">${esc(e)}</button>`).join('')
+      : '<div class="emo-e">Тут з\'являться смайлики, які ви ставили.</div>'}</div></div>`;
+}
+// вставляє смайлик туди, де стоїть курсор, і оновлює чернетку, прев'ю й лічильник як звичайне введення
+function insertEmoji(e){
+  const t = $('txt'); if(!t) return;
+  const a = t.selectionStart ?? t.value.length, b = t.selectionEnd ?? a;
+  t.value = t.value.slice(0, a) + e + t.value.slice(b);
+  t.selectionStart = t.selectionEnd = a + e.length; t.focus();
+  t.dispatchEvent(new Event('input', {bubbles:true}));
+  EMO_RECENT = [e, ...EMO_RECENT.filter(x => x !== e)].slice(0, 32);
+  try{ localStorage.setItem('content.emoji', JSON.stringify(EMO_RECENT)); }catch(_){ /* storage blocked */ }
+}
+function textEditor(v, net, txt){
+  return `<textarea id="txt" data-key="${esc(textKey(v, net))}">${esc(txt)}</textarea>
+    <div class="inrow"><span class="emo-w"><button type="button" class="b gh emo-b" data-act="emoPanel" title="Смайлики">😊</button>${S.emo ? emoHTML() : ''}</span>
+    <span class="cbar" id="cbar"><i></i></span><span class="cnt" id="cnt"></span><div class="grow"></div>
+    <span id="txtBtns" class="${dirty(v, net)?'':'hide'}"><button class="b gh" data-act="revert">Скасувати</button> <button class="b g" data-act="save">Зберегти</button></span></div>
+    <label class="fl" style="margin-top:10px">💬 Перший коментар
+      <textarea id="fc" class="fc-in" data-key="${esc(fcKey(v, net))}" placeholder="Необов'язково">${esc(curFc(v, net))}</textarea></label>
+    <div class="inrow"><span class="cnt" id="fcnt"></span></div>`;
+}
+function drawFc(v, net, text){
+  const el = $('fcnt'); if(!el) return;
+  const len = [...text.trim()].length, lim = net.commentLimit || 4096;
+  el.textContent = len ? `${len} / ${lim}` : ''; el.classList.toggle('over', len > lim);
+}
+function drawCnt(v, net, txt){
+  const el = $('cnt'); if(!el) return;
+  const parts = net.network==='threads' ? txt.split(/\n---\n/) : [txt], lim = limitOf(net, mediaCountOf(v, net)), mx = Math.max(...parts.map(p => p.length)), over = mx > lim;
+  el.textContent = `${parts.map(p=>p.length).join(' + ')} / ${lim}`; el.classList.toggle('over', over);
+  $('cbar').classList.toggle('over', over); $('cbar').firstChild.style.width = Math.min(100, mx/lim*100) + '%';
+}
+// швидкі команди простору (FR-044–FR-046): спільні для всіх мереж, далі — лише для мережі відкритої вкладки
+function cmdsHTML(v){
+  const cm = v.space?.commands || S.board?.space.commands || {all:[], networks:{}}, net = curNet(v), kind = net?.network;
+  const list = [...cm.all.map(t => ({t})), ...(kind && cm.networks[kind] || []).map(t => ({t, net:kind}))];
+  if(!S.cmdEdit) return `<div class="sugs">${list.map(x => `<button class="sug" data-act="sug" data-t="${esc(x.t)}"${v.agentThinking ? ' disabled' : ''}>${x.net ? nb(net) : ''}${esc(x.t)}</button>`).join('')}<button class="sug tool" data-act="cmdEdit" title="Налаштувати кнопки">✎</button></div>`;
+  return `<div class="sugs">${list.map(x => `<span class="sug ed">${x.net ? nb(net) : ''}${esc(x.t)}<a class="cmd-x" data-act="cmdRm" data-t="${esc(x.t)}"${x.net ? ` data-net="${esc(x.net)}"` : ''} title="Прибрати">×</a></span>`).join('')}
+    <div class="sug-add"><input type="text" id="cmdIn" maxlength="80" placeholder="+ кнопка"><label>${kind && kind !== 'manual' ? `<input type="checkbox" id="cmdOnly"> лише для ${esc(netTitle(net))}` : ''}</label>
+    <button class="b gh" data-act="cmdAdd">Додати</button><button class="b g" data-act="cmdEdit">Готово</button></div></div>`;
+}
+async function setCmds(v, network, commands){
+  const r = await api(`/api/spaces/${encodeURIComponent(v.space.id)}/commands`, {...(network ? {network} : {}), commands});
+  v.space = r.space; if(S.board?.space.id === r.space.id) S.board.space = r.space;
+  const i = S.spaces.findIndex(x => x.id === r.space.id); if(i >= 0) S.spaces[i] = r.space;
+}
+function chatHTML(v, locked){
+  if(locked) return '';
+  const msgs = v.comments.map(cm => { const ag = isAgentId(cm.author), me = cm.author === 'person:' + S.me?.email;
+    return `<div class="msg ${ag ? 'ag' : me ? 'me' : 'ot'}">${ag || me ? '' : `<span class="s">${esc(cm.authorName)}</span>`}${esc(cm.text)}</div>`; }).join('');
+  const c = v.post;
+  return `<div class="chat"><div class="chat-h">${ava(agentName(),'sm',true)}${esc(agentName())}${modelHTML(c.id)}</div>
+    <div class="msgs" id="msgs">${msgs}${v.agentThinking ? `<div class="msg ag">${esc(agentName())} пише ${dots}</div>` : ''}${S.notice?.post === c.id ? `<div class="msg sys">${esc(S.notice.text)}</div>` : ''}</div>
+    ${cmdsHTML(v)}
+    <div class="cin">
+    <input id="edIn" title="Команди: /stop — зупинити агента, /model — показати чи змінити модель" placeholder="${isLocked(v) && c.column!=='drafts' ? 'Що змінити? Пост піде в роботу' : `Напиши ${esc(agentName())}… (/stop, /model)`}" value="${esc(S.draft['e'+c.id] ?? '')}">
+    ${v.agentThinking ? `<button class="send stop" data-act="stopAgent" title="Зупинити агента (/stop)">■</button>` : ''}
+    <button class="send" data-act="addEdit" title="Надіслати">↑</button></div></div>`;
+}
+const mEl = f => isVid(f) ? `<div class="mi" data-g="${esc(f.url)}"><video src="${esc(f.url)}" muted playsinline preload="metadata"></video><span class="pl">▶</span></div>`
+  : isImg(f) ? `<div class="mi" data-g="${esc(f.url)}" style="background-image:url('${esc(f.url)}')"></div>` : `<div class="mi"><span class="ic">📄</span></div>`;
+// галерея вкладень на весь екран: фото й відео поста (або ідеї), ← → і свайп гортають, Esc закриває
+const LB = {list:[], i:0};
+function galleryList(){
+  const v = S.sel && S.view ? S.view : S.idea && S.ideaView ? S.ideaView : null; if(!v) return [];
+  const seen = new Set();
+  return [...(v.media || []), ...(v.materials || [])].filter(f => (isImg(f) || isVid(f)) && !seen.has(f.url) && seen.add(f.url));
+}
+function openGallery(url){
+  LB.list = galleryList(); LB.i = Math.max(0, LB.list.findIndex(f => f.url === url)); if(!LB.list.length) return;
+  let el = $('lb'); if(!el){ el = document.createElement('div'); el.id = 'lb'; el.className = 'lb'; document.body.appendChild(el); }
+  drawGallery();
+}
+function drawGallery(){
+  const el = $('lb'), f = LB.list[LB.i], n = LB.list.length; if(!el || !f) return;
+  const dl = f.url + (f.url.includes('?') ? '&' : '?') + 'download';
+  el.innerHTML = `<div class="lb-h"><span>${LB.i+1} / ${n}</span><span class="nm">${esc(f.name || '')}</span>
+      <a href="${esc(dl)}" download title="Завантажити">⬇</a><button data-lb="close" title="Закрити (Esc)">✕</button></div>
+    <div class="lb-s" data-lb="bg">${isVid(f) ? `<video src="${esc(f.url)}" controls autoplay playsinline></video>` : `<img src="${esc(f.url)}" alt="${esc(f.alt || f.name || '')}">`}
+      ${n > 1 ? `<button class="lb-a l" data-lb="prev" title="Попереднє (←)">‹</button><button class="lb-a r" data-lb="next" title="Наступне (→)">›</button>` : ''}</div>
+    ${n > 1 ? `<div class="lb-t">${LB.list.map((x, j) => `<div class="mi ${j===LB.i?'on':''}" data-lb="go" data-j="${j}" style="${isImg(x)?`background-image:url('${esc(x.url)}')`:''}">${isVid(x)?'<span class="pl">▶</span>':''}</div>`).join('')}</div>` : ''}`;
+}
+function stepGallery(d){ if(LB.list.length < 2) return; LB.i = (LB.i + d + LB.list.length) % LB.list.length; drawGallery(); }
+function closeGallery(){ $('lb')?.remove(); LB.list = []; }
+function mediaFor(v, n){
+  const m = n.textOnly ? [] : mediaList(v); if(!m.length) return '';
+  const el = f => f.ph ? phEl(v, f.ph) : mEl(f);
+  if(n.network==='threads') return `<div class="m-th">${m.map(el).join('')}</div>`;
+  if(n.network==='instagram'){ const i = Math.min(S.ig[v.post.id]||0, m.length-1);
+    return `<div class="m-ig">${el(m[i])}${m.length>1?`<span class="ig-n">${i+1}/${m.length}</span>
+      ${i>0?'<button class="ig-a l" data-act="igPrev">‹</button>':''}${i<m.length-1?'<button class="ig-a r" data-act="igNext">›</button>':''}`:''}</div>
+      ${m.length>1?`<div class="ig-d">${m.map((_,j)=>`<i class="${j===i?'on':''}"></i>`).join('')}</div>`:''}`; }
+  if(m.length===1) return `<div class="m-g one">${el(m[0])}</div>`;
+  if(n.network==='telegram') return `<div class="m-g tg${m.length===3?' three':''}">${m.slice(0,10).map(el).join('')}</div>`;
+  const rest = m.length - 4;
+  return `<div class="m-g li n${Math.min(m.length,4)}">${m.slice(0,4).map((f,j) => j===3 && rest>0 ? el(f).replace(/<\/div>$/,`<span class="plus">+${rest}</span></div>`) : el(f)).join('')}</div>`;
+}
+// меми, які запропонував агент: не в пості, поки їх не перетягнуть у медіа
+function memesHTML(v){
+  return `<div class="sec"><h4>Меми<span class="cn">${v.memes.length}</span></h4><div class="mms">${v.memes.map(m =>
+    `<div class="mm ${m.inMedia?'in':''}" draggable="true" data-meme="${esc(m.id)}" style="background-image:url('${esc(m.url)}')" title="Перетягни в медіа">${m.inMedia?'<span class="ok">✓</span>':''}
+      ${m.template ? `<a class="tpl" href="${esc(m.template)}" target="_blank" rel="noopener" title="Відкрити шаблон" draggable="false">↗</a>` : ''}</div>`).join('')}</div></div>`;
+}
+function mediaStrip(v, locked){
+  return `<div class="mstrip">${v.media.map((f,ix) => `<div class="mt" ${locked?'':`draggable="true" data-mix="${ix}" title="Перетягни, щоб змінити порядок"`}>${mEl(f)}${isAgentId(f.addedBy)?'<span class="bot">🤖</span>':''}
+      ${locked?'':`<button class="rm" data-act="rmMedia" data-ix="${ix}" title="Прибрати з поста">×</button>`}</div>`).join('')}
+    ${locked?'':`<button class="madd" data-act="upload" title="Додати фото чи відео">+</button>`}</div>`;
+}
+function preview(v, n, text){
+  const who = [S.me?.name || 'Власник', n.label || '', (n.label || S.me?.name || 'user').toLowerCase().replace(/\s+/g,'.')];
+  const img = mediaFor(v, n), av = `<div class="pa">${esc(who[0][0] || '?')}</div>`;
+  if(n.network==='threads'){
+    const parts = text.split(/\n---\n/);
+    return `<div class="pv" data-act="editTxt">${parts.map((p,ix) => `<div class="th-p"><div class="th-l">${av}${ix<parts.length-1?'<div class="ln2"></div>':''}</div>
+      <div style="flex:1"><b>${esc(who[2])}</b> <span style="color:#999">щойно</span>${parts.length>1?` <span style="color:#999;float:right">${ix+1}/${parts.length}</span>`:''}
+      <div class="tx">${esc(p)}</div>${ix===0?img:''}<div class="th-i">♡💬↻➤</div></div></div>`).join('')}</div>`;
+  }
+  if(n.network==='telegram') return `<div class="tg-h">${esc(n.label || who[0])}</div><div class="pv tg-b" data-act="editTxt">${img}<div class="tg-t tx">${esc(text)}</div><div class="tg-f">👁 · ${v.post.at ? fmtAt(v.post.at).split(' · ')[1] : 'щойно'}</div></div>`;
+  if(n.network==='instagram') return `<div class="pv" data-act="editTxt"><div class="li-h">${av}<b style="align-self:center">${esc(who[2])}</b></div>${img||'<div style="aspect-ratio:1;background:var(--paper);display:flex;flex-direction:column;gap:6px;align-items:center;justify-content:center;color:var(--muted)"><span style="font-size:30px">📷</span>Для IG потрібне фото</div>'}
+    <div class="th-i" style="padding:8px 14px 0">♡💬➤</div><div class="li-t tx"><b>${esc(who[2])}</b> ${moreTx(v, text, 125)}</div></div>`;
+  return `<div class="pv" data-act="editTxt"><div class="li-h">${av}<div><b>${esc(who[0])}</b><small style="color:#666">${esc(n.label || netTitle(n))}</small><small style="color:#999">щойно · 🌐</small></div></div>
+    <div class="li-t tx">${moreTx(v, text, 210)}</div>${img}<div class="li-f"><span>👍 Подобається</span><span>💬 Коментар</span><span>↻ Поширити</span></div></div>`;
+}
+function moreTx(v, text, n){
+  if(S.more[v.post.id] || text.length<=n) return esc(text);
+  return `${esc(text.slice(0,n).trimEnd())}<span class="more" data-act="more">…ще</span>`;
+}
+
+function ask(o){
+  $('dlgB').classList.remove('wide');
+  $('dlgB').innerHTML = `<h3>${o.title}</h3>${o.body ? `<div class="dlg-t">${o.body}</div>` : ''}
+    <div class="dlg-a"><button class="b gh" data-act="dlgNo">Скасувати</button><button class="b ${o.danger?'del':'p'}" data-act="${o.act}">${o.ok}</button></div>`;
+  $('dlg').classList.remove('hide'); $('dlgB').querySelector(`[data-act="${o.act}"]`).focus();
+}
+const dlgClose = () => { $('dlg').classList.add('hide'); $('dlgB').classList.remove('wide'); };
+function missingDlg(message){
+  const items = String(message || '').replace(/^.*?\(/, '').replace(/\)$/, '').split('; ').filter(Boolean);
+  const [q, ok] = readyAsk();
+  ask({title:'Ще бракує матеріалів', body:`<ul>${items.map(m => `<li>${esc(m)}</li>`).join('')}</ul>${q}`, ok, act:'toreadyGo'});
+  return null;
+}
+
+/* ── календар: лише показ; час змінюють у вікні поста */
+const stamp = t => `${pad(t.getDate())}.${pad(t.getMonth()+1)} · ${pad(t.getHours())}:${pad(t.getMinutes())}`;
+const local = t => `${t.getFullYear()}-${pad(t.getMonth()+1)}-${pad(t.getDate())}T${pad(t.getHours())}:${pad(t.getMinutes())}`;
+const toDate = c => new Date(c.at);
+const netsOf = c => c.nets.filter(n => n.on).map(n => netTitle(n));
+const calPosts = () => posts().filter(c => c.at && ['scheduled','comment','published'].includes(c.column)).sort((a,b) => a.at - b.at);
+const calState = c => c.column==='published' || c.column==='comment' ? 'published' : stateOf(c) || 'scheduled';
+const hm = t => `${pad(t.getHours())}:${pad(t.getMinutes())}`;
+const sameDay = (a, b) => a.toDateString() === b.toDateString();
+const dayName = t => sameDay(t, new Date()) ? 'сьогодні' : sameDay(t, new Date(Date.now() + 864e5)) ? 'завтра'
+  : t.toLocaleDateString('uk', {weekday:'short', day:'numeric', month:'short'});
+const netByTitle = title => { for(const c of posts()) for(const n of c.nets) if(netTitle(n)===title) return n; return {network:'manual', label:title}; };
+const nbT = title => nb(netByTitle(title));
+const clashes = (c, at) => calPosts().filter(o => o.id!==c.id && netsOf(o).some(n => netsOf(c).includes(n)) && Math.abs(o.at - at) < GAP);
+// найближчий дозволений час від `at` уперед (dir=1) або назад (dir=-1) для всіх мереж поста
+function freeFrom(nets, at, dir=1, except=null){
+  const step = 18e5, taken = calPosts().filter(o => o.id!==except && netsOf(o).some(n => nets.includes(n))).map(o => o.at);
+  let t = dir > 0 ? Math.ceil(+at / step) * step : Math.floor(+at / step) * step;
+  for(let moved = true; moved;){ moved = false;
+    for(const x of taken) if(Math.abs(t - x) < GAP){ t = dir > 0 ? Math.ceil((x + GAP) / step) * step : Math.floor((x - GAP) / step) * step; moved = true; } }
+  return dir < 0 && t <= Date.now() ? null : new Date(t);
+}
+function tooClose(c, at){
+  const cl = clashes(c, at), before = freeFrom(netsOf(c), at, -1, c.id), after = freeFrom(netsOf(c), at, 1, c.id);
+  $('dlgB').innerHTML = `<h3>Занадто близько до іншого поста</h3><div class="dlg-t">Пости одного акаунта — щонайменше через 4 години. Заважає:
+    ${cl.map(o => `<div class="clash">${netsOf(o).filter(n => netsOf(c).includes(n)).map(nbT).join('')}<b>${stamp(toDate(o))}</b>${esc(short(o.title, 38))}</div>`).join('')}
+    Найближчий вільний час:</div>
+    <div class="dlg-a"><button class="b gh" data-act="dlgNo">Скасувати</button>
+    <button class="b gh" data-act="slotForce" data-v="${local(at)}">Все одно</button>
+    ${before ? `<button class="b" data-act="slotUse" data-v="${local(before)}">${dayName(before)}, ${hm(before)}</button>` : ''}
+    <button class="b p" data-act="slotUse" data-v="${local(after)}">${dayName(after)}, ${hm(after)}</button></div>`;
+  $('dlg').classList.remove('hide');
+}
+// перший вільний час дня для мереж поста: від години в полі, інакше з 09:00; null — до 22:00 місця немає
+function daySlot(nets, day, pick, except){
+  for(const [h, m] of [[pick.getHours(), pick.getMinutes()], [9, 0]]){
+    const t = new Date(day); t.setHours(h, m, 0, 0);
+    const f = freeFrom(nets, t < new Date() ? new Date() : t, 1, except);
+    if(sameDay(f, day) && f.getHours() < 22) return f;
+  }
+  return null;
+}
+// 14 днів наперед у вікні «Коли публікуємо?»: час і мережі постів; жирні — на тих самих акаунтах, сірі — на інших
+function planDays(c){
+  const nets = netsOf(c), pick = new Date(planVal(c)), from = new Date(); from.setHours(0, 0, 0, 0);
+  const cells = [...Array(14)].map((_, i) => {
+    const day = new Date(from); day.setDate(from.getDate() + i);
+    const list = calPosts().filter(o => o.id!==c.id && sameDay(toDate(o), day)), slot = daySlot(nets, day, pick, c.id);
+    const evs = list.map(o => { const mine = netsOf(o).some(n => nets.includes(n));
+      return `<span class="ev ${mine ? '' : 'o'}" title="${esc(o.title + ' · ' + netsOf(o).join(', '))}">${netsOf(o).map(nbT).join('')}<span class="tm">${hm(toDate(o))}</span></span>`; });
+    const shown = evs.length > 3 ? [...evs.slice(0, 2), `<span class="ev o">+${evs.length - 2} ще</span>`] : evs;
+    const wd = day.toLocaleDateString('uk', {weekday:'short'});
+    return `<div class="pl-d ${slot ? '' : 'full'} ${day.getDay() % 6 ? '' : 'we'} ${sameDay(day, pick) ? 'on' : ''}"
+      ${slot ? `data-act="planDay" data-v="${local(slot)}" title="Поставити ${dayName(slot)}, ${hm(slot)}"` : 'title="До 22:00 вільного часу немає"'}>
+      <span class="dn">${wd} ${day.getDate()}</span>${shown.join('') || '<span class="fr">вільно</span>'}</div>`;
+  });
+  return `<div class="pl-days">${cells.join('')}</div><div class="pl-k">Значки — мережі поста. Жирний час — ті самі акаунти, що в цього поста (між ними щонайменше 4 год), сірий — інші. Клік по дню ставить перший вільний час.</div>`;
+}
+const calShown = () => calPosts().filter(c => elOk(c) && netsOf(c).some(n => !S.calOff.has(n)));
+const calNets = () => [...new Set(posts().flatMap(netsOf))];
+const evHTML = c => { const t = toDate(c), s = calState(c);
+  return `<div class="kc-e s-${s}" data-open="${esc(c.id)}" title="${esc(CAL_ST[s] + ' · ' + c.title)}">${netsOf(c).map(nbT).join('')}<span class="tm">${hm(t)}</span><span class="tt">${s==='published' ? '✓ ' : ''}${esc(c.title)}</span></div>`; };
+const rowHTML = c => { const t = toDate(c), s = calState(c), manual = c.nets.filter(n => n.on && n.network==='manual').map(netTitle);
+  return `<div class="kc-r s-${s}" data-open="${esc(c.id)}"><span class="tm">${hm(t)}</span>${c.cover && c.cover.kind==='photo' ? `<span class="cv" style="background-image:url('${esc(c.cover.url)}')"></span>` : ''}
+    <div class="tx"><b>${esc(c.title)}</b><span>${netsOf(c).map(n => n + (manual.includes(n) && s==='scheduled' ? ' · вручну' : '')).join(', ')}</span></div>${netsOf(c).map(nbT).join('')}<span class="st s-${s}">${CAL_ST[s]}</span></div>`; };
+function calMonthHTML(){
+  const first = S.calMonth, start = new Date(first), today = new Date(), list0 = calShown(), cells = [];
+  start.setDate(1 - (first.getDay() + 6) % 7);
+  const wd = [...Array(7)].map((_, i) => new Date(2026, 10, 30 + i).toLocaleDateString('uk', {weekday:'short'}));
+  for(let i = 0; i < 42; i++){
+    const day = new Date(start); day.setDate(start.getDate() + i);
+    const list = list0.filter(c => sameDay(toDate(c), day)), shown = list.length > 3 ? list.slice(0, 2) : list;
+    cells.push(`<div class="kc-d ${day.getMonth()!==first.getMonth() ? 'out' : ''} ${i%7 > 4 ? 'we' : ''} ${sameDay(day, today) ? 'today' : ''}">
+      <div class="kc-n"><b>${day.getDate()}</b></div>${shown.map(evHTML).join('')}
+      ${list.length > shown.length ? `<div class="kc-more" data-act="calDay" data-t="${+day}">+${list.length - shown.length} ще</div>` : ''}</div>`);
+  }
+  return `<div class="kc-m"><div class="kc-wd">${wd.map(w => `<div>${w}</div>`).join('')}</div><div class="kc-g">${cells.join('')}</div></div>`;
+}
+function calListHTML(){
+  const from = new Date(); from.setHours(0, 0, 0, 0); const groups = new Map();
+  for(const c of calShown().filter(c => toDate(c) >= from || stateOf(c))){
+    const t = toDate(c), key = new Date(t.getFullYear(), t.getMonth(), t.getDate()).getTime(); groups.set(key, [...(groups.get(key) || []), c]); }
+  return `<div class="kc-l">${groups.size ? [...groups].map(([key, list]) => { const t = new Date(key);
+    return `<div><h3>${dayName(t)}<small>${t.toLocaleDateString('uk', {day:'numeric', month:'long'})}</small></h3>${list.map(rowHTML).join('')}</div>`; }).join('')
+    : '<div class="empty">Нічого не заплановано</div>'}</div>`;
+}
+function calHTML(){
+  const att = calPosts().filter(c => stateOf(c) && elOk(c));
+  const head = `<div class="kc-h"><div class="seg">${[['month','Місяць'],['list','Найближчі']].map(([v, t]) =>
+      `<button class="${S.calView===v ? 'on' : ''}" data-act="calView" data-v="${v}">${t}</button>`).join('')}</div>
+    ${S.calView==='month' ? `<button class="kc-b" data-act="calPrev" title="Попередній місяць">‹</button>
+      <h2>${S.calMonth.toLocaleDateString('uk', {month:'long', year:'numeric'}).replace(' р.', '')}</h2>
+      <button class="kc-b" data-act="calNext" title="Наступний місяць">›</button><button class="kc-b t" data-act="calToday">Сьогодні</button>` : ''}
+    <div class="grow"></div><div class="seg">${calNets().map(n => `<button class="${S.calOff.has(n) ? 'off' : ''}" data-act="calNet" data-n="${esc(n)}" title="Показати або сховати">${nbT(n)}${esc(n)}</button>`).join('')}</div></div>`;
+  return `<section class="kc">${head}${S.calView==='month' ? calMonthHTML() : calListHTML()}</section>
+    <aside class="kc-s"><div class="kc-box"><h4>Потребує уваги<small>${att.length}</small></h4>${att.length ? att.map(c => `<div class="kc-a s-${stateOf(c)}" data-open="${esc(c.id)}">
+      ${netsOf(c).map(nbT).join('')}<div><span class="k">${CAL_ST[stateOf(c)]}</span> · ${dayName(toDate(c))}, ${hm(toDate(c))}<br>${esc(c.title)}</div></div>`).join('') : '<p class="kc-hint">Нічого не чекає.</p>'}</div>
+    <div class="kc-box"><h4>Вільно для поста<small>вікно 4 год</small></h4>
+      ${calNets().map(n => { const t = freeFrom([n], new Date()); return `<div class="kc-f">${nbT(n)}${esc(n)}<b>${dayName(t)}, ${hm(t)}</b></div>`; }).join('') || '<p class="kc-hint">Мережі з’являться з першими постами.</p>'}</div></aside>`;
+}
+function calDay(t){
+  const day = new Date(t);
+  $('dlgB').innerHTML = `<h3 style="text-transform:capitalize">${day.toLocaleDateString('uk', {weekday:'long', day:'numeric', month:'long'})}</h3>
+    ${calShown().filter(c => sameDay(toDate(c), day)).map(rowHTML).join('')}<div class="dlg-a"><button class="b gh" data-act="dlgNo">Закрити</button></div>`;
+  $('dlgB').classList.add('wide'); $('dlg').classList.remove('hide');
+}
+
+/* ── налаштування простору: назва, аватарки, простори, агенти, мережі, команда */
+const NETWORKS = ['telegram','threads','linkedin','facebook','instagram','x','youtube','tiktok','manual'];
+function settings(){
+  const sp = space(), owner = S.owner;
+  const row = (left, name, sub, right) => `<div class="avr">${left}<div class="nm">${name}<small>${sub}</small></div>${right}</div>`;
+  const input = (id, ph, w='') => `<input id="${id}" placeholder="${ph}" style="flex:1;min-width:0;${w}font:500 13.5px var(--font);padding:7px 10px;border:1px solid var(--line);border-radius:10px;background:#FDFBF7">`;
+  const spaces = S.spaces.length > 1 || owner ? `<div class="fl" style="margin:14px 0 4px">Простори</div>${S.spaces.map(s =>
+      row(`<span class="nb" style="background:${s.id===S.spaceId?'var(--terra)':'#aaa'}">${esc(s.name[0])}</span>`, esc(s.name), s.kind==='team' ? 'команда' : 'простий',
+        s.id===S.spaceId ? '<span class="pill ok">відкрито</span>' : `<button class="b" data-act="spaceGo" data-id="${esc(s.id)}">Відкрити</button>`)).join('')}
+      ${owner ? `<div class="avr"><button class="b" data-act="newSpace">+ Новий простір</button></div>` : ''}` : '';
+  if(!sp){ $('dlgB').innerHTML = `<h3>Налаштування</h3>${spaces}<div class="dlg-a"><button class="b p" data-act="dlgNo">Готово</button></div>`; $('dlgB').classList.add('wide'); return $('dlg').classList.remove('hide'); }
+  const rm = (act, id) => owner ? `<button class="b gh ic" data-act="${act}" data-id="${esc(id)}" title="Прибрати">×</button>` : '';
+  $('dlgB').innerHTML = `<h3>Налаштування простору</h3>
+    <label class="fl"><input id="spaceIn" value="${esc(sp.name)}" maxlength="80" ${owner?'':'disabled'}></label>
+    <div class="fl" style="margin-bottom:4px">Аватарки</div>
+    ${members().map(p => row(ava(p.name, 'lg', p.agent), esc(p.name), p.agent ? 'агент' : p.name===S.me?.name ? 'ти · власник' : 'учасник',
+      `<button class="b" data-act="avPick" data-n="${esc(p.name)}">${AV[p.name] ? 'Змінити' : 'Завантажити'}</button>
+      ${AV[p.name] ? `<button class="b gh ic" data-act="avRm" data-n="${esc(p.name)}" title="Прибрати фото">×</button>` : ''}`)).join('')}
+    <div class="fl" style="margin:14px 0 4px">Мережі простору</div>
+    ${sp.accounts.map(a => row(nb(a), esc(a.label), `${esc(a.account)} · ${esc(netTitle(a) || a.network)}`, rm('accRm', a.account))).join('') || '<div class="dlg-t">Ще немає. Агент додасть мережі з social сам.</div>'}
+    ${owner ? `<div class="avr" style="gap:6px">${input('accId','id, напр. tg-main')}${input('accLabel','назва')}<select id="accNet" style="font:500 13px var(--font);padding:7px;border:1px solid var(--line);border-radius:10px">${NETWORKS.map(n => `<option>${n}</option>`).join('')}</select><button class="b" data-act="accAdd">+</button></div>` : ''}
+    <div class="fl" style="margin:14px 0 4px">Агенти</div>
+    ${sp.agents.map(a => row(ava(a, '', true), esc(a), 'агент', rm('agentRm', a))).join('') || '<div class="dlg-t">Ще немає.</div>'}
+    ${owner ? `<div class="avr" style="gap:6px">${input('agentId','id агента, напр. mr-beast')}<button class="b" data-act="agentAdd">+</button></div>` : ''}
+    ${sp.kind==='team' ? `<div class="fl" style="margin:14px 0 4px">Контент-команда</div>
+      ${sp.members.map(m => row(ava(m.name), esc(m.name), esc(m.email),
+        `<label class="pill" style="cursor:pointer;gap:5px" title="Може апрувнути пост і пустити його в чергу планування"><input type="checkbox" data-act="approverToggle" data-id="${esc(m.email)}" ${m.approver?'checked':''} ${owner?'':'disabled'}> апрувер</label>${rm('memberRm', m.email)}`)).join('') || '<div class="dlg-t">Ще немає.</div>'}
+      ${owner ? `<div class="avr" style="gap:6px">${input('memEmail','email')}${input('memName','імʼя')}<button class="b" data-act="memberAdd">+</button></div>` : ''}` : ''}
+    ${spaces}
+    <div class="dlg-a"><button class="b p" data-act="setDone">Готово</button></div>`;
+  $('dlgB').classList.add('wide'); $('dlg').classList.remove('hide');
+}
+// пост, який людина пише сама, без чернетки агента: з ідеї або лише з назви
+function newPostDlg(col, idea){
+  const accs = space().accounts, pick = new Set((idea?.proposed || []).map(p => p.account).filter(a => accs.some(x => x.account===a)));
+  const on = a => pick.size ? pick.has(a.account) : true;
+  const B = (c, t) => `<button class="b ${c===col?'p':'gh'}" data-act="npGo" data-col="${c}">${t}</button>`;
+  $('dlgB').innerHTML = `<h3>${idea ? 'Написати самому' : 'Новий пост'}</h3>${idea ? `<div class="dlg-t">Ідея: ${esc(idea.title)}</div>` : ''}
+    <label class="fl">Назва<input id="npTitle" maxlength="200" placeholder="${idea ? esc(idea.title) : 'Необов’язково — з перших слів тексту'}"></label>
+    <div class="fl" style="margin-top:4px">Мережі</div>
+    ${accs.map(a => `<label class="avr" style="cursor:pointer"><input type="checkbox" name="npAcc" value="${esc(a.account)}" ${on(a)?'checked':''}>${nb(a)}<div class="nm">${esc(a.label)}<small>${esc(netTitle(a) || a.network)}</small></div></label>`).join('')}
+    <div class="dlg-a"><button class="b gh" data-act="dlgNo">Скасувати</button>${B('drafts','У чернетки')}${B('work','✍ Почати писати')}</div>`;
+  S.npIdea = idea?.id || null;
+  $('dlgB').classList.add('wide'); $('dlg').classList.remove('hide'); $('npTitle').focus();
+}
+async function newPostGo(col){
+  const title = $('npTitle').value.trim(), accounts = [...document.querySelectorAll('input[name="npAcc"]:checked')].map(x => x.value), idea = S.npIdea;
+  if(!accounts.length) return toast('Вибери хоч одну мережу', true);
+  try{
+    const r = await api('/api/posts', {...(idea ? {idea} : {space:S.spaceId}), ...(title ? {title} : {}), accounts, column:col});
+    dlgClose(); await loadBoard();
+    if(col === 'work'){ S.review = false; S.idea = null; S.ideaView = null; S.sel = r.post.id; S.view = r; S.plan = null; render(); void loadModel(r.post.id); return act('editTxt'); }
+    toast('Чернетку додано'); if(idea && S.idea === idea) await loadIdea(idea);
+  }catch(e){ fail(e); }
+}
+function newSpaceDlg(){
+  $('dlgB').innerHTML = `<h3>Новий простір</h3><label class="fl">Назва<input id="nsName" maxlength="80" placeholder="Напр. YouTube"></label>
+    <label class="avr" style="cursor:pointer"><input type="radio" name="nsKind" value="simple" checked><div class="nm">Простий<small>без апрувів: ти ставиш пости в чергу і плануєш</small></div></label>
+    <label class="avr" style="cursor:pointer"><input type="radio" name="nsKind" value="team"><div class="nm">Команда<small>пост іде в чергу лише після апруву позначених людей</small></div></label>
+    <div class="dlg-a"><button class="b gh" data-act="dlgNo">Скасувати</button><button class="b p" data-act="nsGo">Створити</button></div>`;
+  $('dlgB').classList.add('wide'); $('dlg').classList.remove('hide'); $('nsName').focus();
+}
+async function spaceOp(path, body){
+  try{ const r = await api(path, body); await reloadSpaces(); return r; }catch(e){ fail(e); return null; }
+}
+async function reloadSpaces(){
+  const me = await api('/api/me'); S.spaces = me.spaces;
+  if(!S.spaces.some(s => s.id === S.spaceId)) S.spaceId = S.spaces[0]?.id || null;
+  if(S.spaceId) await loadBoard(); else { S.board = null; render(); }
+  if(!$('dlg').classList.contains('hide') && $('dlgB').querySelector('#spaceIn, .fl')) settings();
+}
+
+let upItem = null; // пункт чекліста, під який завантажуємо
+function closeAll(){ S.ideaEdit=null; S.plan=null; S.sel=null; S.view=null; S.idea=null; S.ideaView=null; S.review=false; S.elView=null; S.elPick=false; S.zooSel=null; S.penNew=null; render(); }
+function step(dir){
+  if(!S.review || !$('dlg').classList.contains('hide')) return;
+  const left = draftsLeft(), j = left.indexOf(S.sel) + dir;
+  if(j < 0 || j >= left.length) return $('modal').animate([{transform:'none'}, {transform:`translateX(${-dir*14}px)`}, {transform:'none'}], {duration:260});
+  S.slide = dir; openPost(left[j]);
+}
+// після «взяти в роботу» чи видалення в перегляді — до наступної чернетки
+function nextDraft(j){
+  const rest = draftsLeft(); if(!rest.length){ toast('Усі чернетки переглянуто 🎉'); return closeAll(); }
+  S.slide = 1; openPost(rest[Math.min(j, rest.length-1)]);
+}
+// файли у вікні: у пункт чекліста, у медіа поста або у файли ідеї
+async function attach(files, itemId){
+  files = [...files]; if(!files.length) return;
+  if(S.idea && S.ideaView){
+    const got = await uploadFiles(S.idea, files, itemId);
+    if(got.length) toast(got.length>1 ? `Додано файлів: ${got.length}` : 'Файл додано');
+    return loadIdea(S.idea);
+  }
+  const v = S.view; if(!v || isLocked(v)) return;
+  const item = itemId ? v.checklist.find(i => i.id===itemId) : null;
+  const got = await uploadFiles(v.post.ideaId, files, itemId);
+  if(!got.length) return;
+  await loadPost(v.post.id, true);
+  // файл пункту цього поста дошка вже поставила в медіа; решту фото й відео ставимо самі — на місце пункту або в кінець
+  const cur = S.view, add = got.filter(m => (m.kind==='photo' || m.kind==='video') && !cur.media.some(x => x.id===m.id));
+  if(add.length){
+    const media = cur.media.map(m => ({materialId:m.id}));
+    media.splice(Math.min(item?.slot ?? media.length, media.length), 0, ...add.map(m => ({materialId:m.id})));
+    await saveVersion({media});
+  }
+  toast(item ? `✓ ${short(item.description, 32)} — на місці` : got.length>1 ? `Додано в пост: ${got.length}` : 'Додано в пост');
+  render();
+}
+// повідомлення агентові в чаті поста: з поля вводу (typed — тоді чернетку поля очищаємо) або швидкою командою
+async function sendAgent(v, t, typed){
+  const c = v.post; if(!t) return;
+  try{
+    const r = await api(`/api/posts/${encodeURIComponent(c.id)}/comments`, {text:t, forAgent:true, ...(t.startsWith('/') ? {} : {screen:screenOf(v)})});
+    S.notice = r.notice ? {post:c.id, text:r.notice} : null; delete r.notice; S.view = r;
+    if(typed) delete S.draft['e'+c.id];
+    render(); if(/^\/model\s+\S/i.test(t)) void loadModel(c.id); await loadBoard(); watch();
+  }catch(e){ fail(e); }
+}
+async function act(a, el){
+  if(EL_ACTS.has(a)) return elAct(a, el);
+  const v = S.view, c = v?.post;
+  switch(a){
+    case 'view': S.mine = el.dataset.v==='mine'; S.cal = el.dataset.v==='cal'; return render();
+    case 'calToggle': S.cal = !S.cal; S.mine = false; return render();
+    case 'calView': S.calView = el.dataset.v; return render();
+    case 'calPrev': case 'calNext': S.calMonth = new Date(S.calMonth.getFullYear(), S.calMonth.getMonth() + (a==='calNext' ? 1 : -1), 1); return render();
+    case 'calToday': S.calMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1); return render();
+    case 'calNet': { const n = el.dataset.n; S.calOff.has(n) ? S.calOff.delete(n) : S.calOff.add(n); return render(); }
+    case 'calDay': return calDay(+el.dataset.t);
+    case 'settings': return settings();
+    case 'avPick': S.avFor = el.dataset.n; return $('avIn').click();
+    case 'avRm': delete AV[el.dataset.n]; saveAv(); render(); return settings();
+    case 'setDone': {
+      const name = $('spaceIn')?.value.trim();
+      if(S.owner && name && name !== space().name) await spaceOp(`/api/spaces/${encodeURIComponent(S.spaceId)}`, {name});
+      dlgClose(); return render();
+    }
+    case 'spaceGo': S.spaceId = el.dataset.id; try{ localStorage.setItem('content.space', S.spaceId); }catch(_){ /* storage blocked */ }
+      dlgClose(); closeAll(); return loadBoard();
+    case 'newSpace': return newSpaceDlg();
+    case 'nsGo': { const name = $('nsName').value.trim(); if(!name) return $('nsName').focus();
+      const kind = document.querySelector('input[name="nsKind"]:checked')?.value || 'simple';
+      const r = await spaceOp('/api/spaces', {name, kind}); if(!r) return;
+      S.spaceId = r.space.id; dlgClose(); await loadBoard(); return settings(); }
+    case 'accAdd': { const account = $('accId').value.trim(); if(!account) return $('accId').focus();
+      return spaceOp(`/api/spaces/${encodeURIComponent(S.spaceId)}/accounts`, {account, label:$('accLabel').value.trim() || account, network:$('accNet').value}); }
+    case 'accRm': return spaceOp(`/api/spaces/${encodeURIComponent(S.spaceId)}/accounts`, {account:el.dataset.id, remove:true});
+    case 'agentAdd': { const agentId = $('agentId').value.trim(); if(!agentId) return $('agentId').focus();
+      return spaceOp(`/api/spaces/${encodeURIComponent(S.spaceId)}/agents`, {agentId}); }
+    case 'agentRm': return spaceOp(`/api/spaces/${encodeURIComponent(S.spaceId)}/agents`, {agentId:el.dataset.id, remove:true});
+    case 'memberAdd': { const email = $('memEmail').value.trim(); if(!email) return $('memEmail').focus();
+      return spaceOp(`/api/spaces/${encodeURIComponent(S.spaceId)}/members`, {email, name:$('memName').value.trim() || email}); }
+    case 'memberRm': return spaceOp(`/api/spaces/${encodeURIComponent(S.spaceId)}/members`, {email:el.dataset.id, remove:true});
+    case 'approverToggle': return spaceOp(`/api/spaces/${encodeURIComponent(S.spaceId)}/members`, {email:el.dataset.id, approver:el.checked});
+    case 'slotUse': dlgClose(); $('planAt').value = el.dataset.v; return act('planGo');
+    case 'slotForce': dlgClose(); $('planAt').value = el.dataset.v; return act('planGo', {dataset:{force:'1'}});
+    case 'ideasToggle': S.ideasOpen = !S.ideasOpen; return render();
+    case 'addIdea': {
+      const t = $('ideaIn').value.trim(); if(!t) return $('ideaIn').focus();
+      const [title, ...rest] = t.split('\n'), fe = elFilterEl();
+      try{
+        await api('/api/ideas', {space:S.spaceId, title:short(title.trim(), 300), ...(rest.join('\n').trim() ? {body:rest.join('\n').trim()} : {}), ...(fe ? {elephants:[fe.id]} : {})});
+        S.draft.idea = '';
+        if(fe) toast(`💡 Ідею додано до слона «${fe.name}»`);
+        await loadBoard(); watch();
+      }catch(e){ fail(e); }
+      return;
+    }
+    case 'newPost': return newPostDlg(el.dataset.col, null);
+    case 'ideaEdit': { const i = S.ideaView?.idea; if(!i) return; S.ideaEdit = i.id; render(); const t = $('ideaT'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); return; }
+    case 'ideaEditNo': { const id = S.ideaEdit; delete S.draft['iT'+id]; delete S.draft['iB'+id]; S.ideaEdit = null; return render(); }
+    case 'ideaSave': { const id = S.ideaEdit, title = $('ideaT').value.trim(), body = $('ideaB').value.trim(); if(!id) return;
+      if(!title) return $('ideaT').focus();
+      try{ await api(`/api/ideas/${encodeURIComponent(id)}`, {title, body}); delete S.draft['iT'+id]; delete S.draft['iB'+id]; S.ideaEdit = null;
+        toast('Ідею збережено'); await loadIdea(id); await loadBoard(); }catch(e){ fail(e); }
+      return; }
+    case 'ideaDel': { const n = S.ideaView?.posts.length || 0;
+      return ask({title:'Видалити ідею?', body:n ? `Разом з нею зникнуть її пости (${n}), матеріали й чекліст. Повернути не можна.` : 'Разом з нею зникнуть її матеріали й чекліст. Повернути не можна.',
+        ok:'Видалити', act:'ideaDelYes', danger:true}); }
+    case 'ideaDelYes': { dlgClose(); const id = S.idea; if(!id) return;
+      try{ await api(`/api/ideas/${encodeURIComponent(id)}/delete`, {}); toast('🗑 Ідею видалено'); closeAll(); await loadBoard(); }catch(e){ fail(e); }
+      return; }
+    case 'ideaWrite': return newPostDlg('work', S.ideaView?.idea);
+    case 'npGo': return newPostGo(el.dataset.col);
+    case 'ideaDraft': try{ await api(`/api/ideas/${encodeURIComponent(S.idea)}/ask`, {}); await loadIdea(S.idea); await loadBoard(); watch(); }catch(e){ fail(e); } return;
+    case 'tab': S.tab[c.id]=el.dataset.n; return render();
+    case 'more': S.more[c.id]=true; return render();
+    case 'igPrev': S.ig[c.id]=(S.ig[c.id]||0)-1; return render();
+    case 'igNext': S.ig[c.id]=(S.ig[c.id]||0)+1; return render();
+    case 'rmMedia': { const media = v.media.filter((_, ix) => ix !== +el.dataset.ix).map(m => ({materialId:m.id}));
+      if(await saveVersion({media}, 'Прибрано з поста')) render(); return; }
+    case 'editTxt': { const t=$('txt'); if(t && !t.disabled) t.focus(); return; }
+    case 'netmedia': { const n = curNet(v); await saveVersion({textOnly:{[n.account]:!el.checked}}, el.checked ? `${netTitle(n)}: з медіа` : `${netTitle(n)}: без медіа`); render(); return; }
+    case 'neton': { const n = curNet(v); if(await saveVersion({on:{[n.account]:el.checked}}, el.checked ? `${netTitle(n)}: публікуємо` : `${netTitle(n)}: не публікуємо`)) render(); else render(); return; }
+    case 'tick': try{ await api(`/api/checklist/${encodeURIComponent(el.dataset.id)}`, {done:el.checked}); await loadPost(c.id, true); }catch(e){ fail(e); } return;
+    case 'ckDel': try{ await api(`/api/checklist/${encodeURIComponent(el.dataset.id)}`, {remove:true}); await loadPost(c.id, true); await loadBoard(); }catch(e){ fail(e); } return;
+    case 'slotClear': try{ await api(`/api/checklist/${encodeURIComponent(el.dataset.id)}`, {done:false}); await loadPost(c.id, true); }catch(e){ fail(e); } return;
+    case 'upload': { if(S.view && !S.idea && isLocked(S.view)) return;
+      upItem = el.dataset.id || null;
+      const item = upItem && S.view ? S.view.checklist.find(i => i.id===upItem) : null;
+      $('fileIn').accept = SLOT[item?.expects]?.[2] || (S.idea ? '' : 'image/*,video/*'); $('fileIn').multiple = item?.expects!=='video'; return $('fileIn').click(); }
+    case 'save': { const n = curNet(v), key = $('txt').dataset.key, text = $('txt').value, fk = fcKey(v, n), fc = curFc(v, n);
+      const patch = {...(text !== (n.text ?? '') ? {texts:{[n.account]:text}} : {}), ...(fc !== (n.firstComment ?? '') ? {firstComments:{[n.account]:fc}} : {})};
+      if(await saveVersion(patch, 'Збережено')){ delete S.draft[key]; delete S.draft[fk]; render(); } return; }
+    case 'revert': delete S.draft[$('txt').dataset.key]; delete S.draft[fcKey(v, curNet(v))]; return render();
+    case 'copyFc': { const n = v.nets.find(x => x.account===el.dataset.n);
+      try{ await navigator.clipboard.writeText(n?.firstComment || ''); toast('Коментар скопійовано'); }catch(_){ toast('Не вдалося скопіювати', true); } return; }
+    case 'fcAdded': case 'fcUndo': {
+      const added = a === 'fcAdded';
+      try{ S.view = await api(`/api/posts/${encodeURIComponent(c.id)}/comment-added`, {account:el.dataset.n, added});
+        toast(added ? '✓ Коментар додано' : 'Скасовано'); await loadBoard(); }catch(e){ fail(e); }
+      return render(); }
+    case 'emoPanel': S.emo = !S.emo; if(S.emo && !EMO_RECENT.length && S.emoTab === 0) S.emoTab = 1;
+      $('emo')?.remove(); if(S.emo) el.insertAdjacentHTML('afterend', emoHTML()); return;
+    case 'emoTab': S.emoTab = +el.dataset.ix; $('emo').outerHTML = emoHTML(); return;
+    case 'emo': return insertEmoji(el.dataset.e);
+    case 'sug': return sendAgent(v, el.dataset.t, false);
+    case 'cmdEdit': S.cmdEdit = !S.cmdEdit; render(); return S.cmdEdit && $('cmdIn')?.focus();
+    case 'cmdRm': { const net = el.dataset.net, cm = v.space.commands, list = net ? cm.networks[net] || [] : cm.all;
+      try{ await setCmds(v, net, list.filter(t => t !== el.dataset.t)); render(); }catch(e){ fail(e); } return; }
+    case 'cmdAdd': { const t = $('cmdIn').value.trim(); if(!t) return;
+      const net = $('cmdOnly')?.checked ? curNet(v).network : undefined, cm = v.space.commands, list = net ? cm.networks[net] || [] : cm.all;
+      try{ await setCmds(v, net, [...list, t]); render(); $('cmdIn')?.focus(); }catch(e){ fail(e); } return; }
+    case 'addEdit': case 'stopAgent': return sendAgent(v, a === 'stopAgent' ? '/stop' : $('edIn').value.trim(), a === 'addEdit');
+    case 'copyTxt': { const n = v.nets.find(x => x.account===el.dataset.n);
+      try{ await navigator.clipboard.writeText(n?.text || ''); toast('Текст скопійовано'); }catch(_){ toast('Не вдалося скопіювати', true); } return; }
+    case 'pubNet': {
+      $('dlgB').classList.remove('wide');
+      $('dlgB').innerHTML = `<h3>Опубліковано вручну</h3><label class="fl">Посилання на допис<input id="pubUrl" placeholder="можна лишити порожнім"></label>
+        <div class="dlg-a"><button class="b gh" data-act="dlgNo">Скасувати</button><button class="b p" data-act="pubNetGo" data-n="${esc(el.dataset.n)}">Позначити</button></div>`;
+      $('dlg').classList.remove('hide'); return $('pubUrl').focus(); }
+    case 'pubNetGo': { const url = $('pubUrl').value.trim(); dlgClose();
+      return postAct({action:'published', account:el.dataset.n, ...(url ? {url} : {})}, '✓ Позначено опублікованим').then(render); }
+    case 'toDrafts': S.plan=null; return postAct({action:'drafts'}, '↩ У чернетках').then(render);
+    case 'skip': { const left = draftsLeft(); if(left.length < 2) return step(1);
+      S.slide = 1; return openPost(left[(left.indexOf(c.id) + 1) % left.length]); }
+    case 'rename': { S.renaming = c.id; S.draft['n'+c.id] = c.title; render(); const t = $('titleIn'); t?.focus(); t?.select(); return; }
+    case 'review': { const left = draftsLeft(); if(!left.length) return; S.review = true; return openPost(left[0]); }
+    case 'take': { const j = draftsLeft().indexOf(c.id);
+      const r = await postAct({action:'work'}, '👍 В роботі'); if(!r) return;
+      if(!S.review) return render();
+      return nextDraft(j); }
+    case 'del': return ask({title:'Видалити пост?', body:'Його не можна буде повернути.', ok:'Видалити', act:'delYes', danger:true});
+    case 'dlgNo': return dlgClose();
+    case 'delYes': { dlgClose(); const j = draftsLeft().indexOf(c.id);
+      const r = await postAct({action:'delete'}); if(!r) return; toast('🗑 Видалено'); await loadBoard();
+      if(S.review) return nextDraft(j);
+      return closeAll(); }
+    case 'toready': {
+      const miss = v.checklist.filter(i => !i.done).map(i => i.description);
+      const [q, ok] = readyAsk();
+      if(miss.length) return ask({title:'Ще бракує матеріалів', body:`<ul>${miss.map(m => `<li>${esc(m)}</li>`).join('')}</ul>${q}`, ok, act:'toreadyGo'});
+      return postAct({action:'ready'}, readyLabel()).then(render);
+    }
+    case 'toreadyGo': dlgClose(); return postAct({action:'ready', force:true}, readyLabel()).then(render);
+    case 'approve': return postAct({action:'approve', version:v.current.n}, '✓ Апрувнуто').then(render);
+    case 'back': S.plan=null; return postAct({action:'back'}, '↩ В роботі').then(render);
+    case 'publishNow': S.plan=null; return postAct({action:'schedule', at:new Date(Date.now() + 2*60e3).toISOString()}, '🚀 Виходить за 2 хвилини').then(render);
+    case 'plan': S.plan=c.id; return render();
+    case 'planNo': S.plan=null; return render();
+    case 'planQuick': $('planAt').value = el.dataset.v; return act('planGo');
+    case 'planDay': $('planAt').value = el.dataset.v; document.querySelectorAll('.pl-d.on').forEach(x => x.classList.remove('on')); el.classList.add('on'); return;
+    case 'planGo': { const val=$('planAt').value; if(!val) return; const at = new Date(val);
+      if(!el?.dataset?.force && clashes(c, +at).length) return tooClose(c, at);
+      S.plan=null; return postAct({action:'schedule', at:at.toISOString()}, `📅 ${stamp(at)}`).then(render); }
+    case 'unplan': S.plan=null; return postAct({action:'unschedule'}, 'Знято з плану').then(render);
+  }
+}
+document.addEventListener('click', e => {
+  if($('lb')){ const b = e.target.closest('[data-lb]'), k = b?.dataset.lb;
+    if(k==='close' || (k==='bg' && e.target===b)) closeGallery(); else if(k==='prev') stepGallery(-1); else if(k==='next') stepGallery(1);
+    else if(k==='go'){ LB.i = +b.dataset.j; drawGallery(); }
+    return; }
+  const g = e.target.closest('#modal [data-g]'); if(g && !e.target.closest('button')) return openGallery(g.dataset.g);
+  if(S.elDrop && !e.target.closest('.esw')){ S.elDrop = false; strip(); }
+  const ea = e.target.closest('[data-act]');
+  if(ea && EL_ACTS.has(ea.dataset.act)){ if(ea.dataset.act === 'togEl') return; e.preventDefault(); e.stopPropagation(); return elAct(ea.dataset.act, ea); }
+  if(e.target.id==='dlg') return dlgClose();
+  if(e.target.id==='ov' || e.target.closest('#close')) return closeAll();
+  const op = e.target.closest('[data-open]'); if(op && op.dataset.open){ dlgClose(); return openPost(op.dataset.open); }
+  const id = e.target.closest('.idea[data-idea]'); if(id) return openIdea(id.dataset.idea);
+  const cd = e.target.closest('.card[data-id]'); if(cd){ S.review = false; return openPost(cd.dataset.id); }
+  document.querySelectorAll('details.menu[open]').forEach(x => { if(!x.contains(e.target)) x.open = false; });
+  if(S.emo && !e.target.closest('.emo-w') && e.target.id !== 'txt'){ S.emo = false; $('emo')?.remove(); }
+  const a = e.target.closest('[data-act]'); if(a && !['tick','neton','netmedia','approverToggle'].includes(a.dataset.act)) act(a.dataset.act, a);
+});
+// кнопки панелі смайликів не забирають фокус у тексту, тож курсор лишається на місці
+// свайп у галереї на телефоні
+let lbX = null;
+document.addEventListener('touchstart', e => { lbX = $('lb') ? e.touches[0].clientX : null; }, {passive:true});
+document.addEventListener('touchend', e => { if(lbX === null || !$('lb')) return; const dx = e.changedTouches[0].clientX - lbX; lbX = null; if(Math.abs(dx) > 50) stepGallery(dx < 0 ? 1 : -1); });
+// назва зберігається, коли поле втрачає фокус; перемальовування вікна повертає фокус у нове поле, тож тоді нічого не робимо
+document.addEventListener('focusout', e => { if(e.target.id==='titleIn') setTimeout(() => { if(S.renaming && document.activeElement?.id !== 'titleIn') renameGo(); }, 0); });
+document.addEventListener('mousedown', e => { if(e.target.closest('.emo, .emo-b')) e.preventDefault(); });
+document.addEventListener('change', e => {
+  if(e.target.id==='avIn'){ const f = e.target.files[0];
+    if(f && S.avFor){ const r = new FileReader(); r.onload = () => { AV[S.avFor] = r.result; saveAv(); toast('Аватарку змінено'); render(); settings(); }; r.readAsDataURL(f); }
+    e.target.value=''; return; }
+  if(['tick','neton','netmedia','approverToggle'].includes(e.target.dataset.act)) act(e.target.dataset.act, e.target);
+  if(e.target.dataset.act==='togEl') elAct('togEl', e.target);
+  if(e.target.dataset.chg) elChg(e.target.dataset.chg, e.target);
+  if(e.target.dataset.act==='model' && S.sel) setModel(S.sel, e.target.value);
+  if(e.target.id==='fileIn'){ const files = [...e.target.files]; e.target.value=''; attach(files, upItem); upItem = null; }
+});
+document.addEventListener('input', e => {
+  const t = e.target;
+  if(t.id==='txt'){
+    const v = S.view, n = curNet(v); S.draft[t.dataset.key]=t.value; $('txtBtns').classList.toggle('hide', !dirty(v, n));
+    $('pv').innerHTML = preview(v, n, t.value);
+    drawCnt(v, n, t.value);
+  }
+  if(t.id==='fc'){
+    const v = S.view, n = curNet(v); S.draft[t.dataset.key]=t.value; $('txtBtns').classList.toggle('hide', !dirty(v, n));
+    $('pvc').innerHTML = fcPreview(n, t.value);
+    drawFc(v, n, t.value);
+  }
+  if(t.id==='edIn') S.draft['e'+S.sel]=t.value;
+  if(t.id==='titleIn' && S.renaming) S.draft['n'+S.renaming]=t.value;
+  if(t.id==='ideaIn') S.draft.idea=t.value;
+  if(t.id==='eq'){ S.elQ = t.value; $('elist').innerHTML = elist(); }
+  if(t.id==='ideaT' && S.ideaEdit) S.draft['iT'+S.ideaEdit]=t.value;
+  if(t.id==='ideaB' && S.ideaEdit) S.draft['iB'+S.ideaEdit]=t.value;
+});
+document.addEventListener('keydown', e => {
+  if($('lb')){ if(e.key==='Escape') closeGallery(); else if(e.key==='ArrowLeft') stepGallery(-1); else if(e.key==='ArrowRight') stepGallery(1); else return; e.preventDefault(); return; }
+  if(e.key==='Escape' && S.elDrop){ e.preventDefault(); S.elDrop = false; return strip(); }
+  if(e.key==='Enter' && e.target.id==='eq'){ e.preventDefault();
+    const f = $('elist')?.querySelector('.eo[data-act="elPick"]:not([data-e=""]):not([data-e="none"])'); if(f) elAct('elPick', f); return; }
+  if(e.target.id?.startsWith('pin-')){
+    if(e.key==='Enter'){ e.preventDefault(); return elAct('elPenElAdd', {dataset:{d:e.target.id.slice(4)}}); }
+    if(e.key==='Escape'){ e.preventDefault(); S.penNew = null; return render(); }
+  }
+  // перейменування в зоопарку: Enter зберігає, Esc скасовує
+  if(e.target.tagName==='INPUT' && e.target.dataset.chg){
+    if(e.key==='Enter'){ e.preventDefault(); return e.target.blur(); }
+    if(e.key==='Escape'){ e.preventDefault(); e.target.value = e.target.defaultValue; return e.target.blur(); }
+  }
+  if(e.key==='Enter' && e.target.id==='elIdea'){ e.preventDefault(); return elAct('elIdeaAdd'); }
+  if(e.key==='Enter' && e.target.id==='dirIn'){ e.preventDefault(); return elAct('elAddDir'); }
+  if(e.key==='Enter' && e.target.classList?.contains('rw')) return elAct('elRow', e.target);
+  if(e.key==='Enter' && e.target.classList?.contains('zel')) return elAct('elZooSel', e.target);
+  if(e.target.id==='ideaT' || e.target.id==='ideaB'){
+    if(e.key==='Escape'){ e.preventDefault(); return act('ideaEditNo'); }
+    if(e.key==='Enter' && (e.metaKey || e.ctrlKey || e.target.id==='ideaT')){ e.preventDefault(); return act('ideaSave'); }
+  }
+  if(e.target.id==='titleIn'){
+    if(e.key==='Enter'){ e.preventDefault(); return renameGo(); }
+    if(e.key==='Escape'){ e.preventDefault(); delete S.draft['n'+S.renaming]; S.renaming = null; return render(); }
+  }
+  if(e.key==='Escape'){ if(!$('dlg').classList.contains('hide')) return dlgClose(); return closeAll(); }
+  if((e.key==='ArrowRight' || e.key==='ArrowLeft') && S.review && !/INPUT|TEXTAREA/.test(e.target.tagName)){ e.preventDefault(); step(e.key==='ArrowRight' ? 1 : -1); }
+  if(e.key==='Enter' && e.target.id==='edIn') act('addEdit');
+  if(e.key==='Enter' && e.target.id==='cmdIn') act('cmdAdd');
+  if(e.key==='Enter' && e.target.id==='spaceIn') act('setDone');
+  if(e.key==='Enter' && e.target.id==='nsName') act('nsGo');
+  if(e.key==='Enter' && e.target.id==='npTitle') act('npGo', document.querySelector('#dlgB [data-act="npGo"].p'));
+  if(e.key==='Enter' && (e.metaKey||e.ctrlKey) && e.target.id==='ideaIn'){ e.preventDefault(); act('addIdea'); }
+  if(e.key==='Enter' && (e.metaKey||e.ctrlKey) && e.target.id==='txt'){ e.preventDefault(); act('save'); }
+});
+const modal = $('modal');
+let dragM = null, dragMeme = null;
+modal.addEventListener('dragstart', e => { const m = e.target.closest && e.target.closest('.mm[data-meme]');
+  if(m){ dragMeme = m.dataset.meme; m.classList.add('dragging'); e.dataTransfer.effectAllowed='copy'; e.dataTransfer.setData('text/plain', 'meme'); return; }
+  const t = e.target.closest && e.target.closest('.mt[data-mix]'); if(!t) return;
+  dragM = +t.dataset.mix; t.classList.add('dragging'); e.dataTransfer.effectAllowed='move'; e.dataTransfer.setData('text/plain', 'media'); });
+modal.addEventListener('dragend', () => { dragM = null; dragMeme = null; document.querySelectorAll('.mt.dragging,.mt.before,.mm.dragging,.msec.over').forEach(x => x.classList.remove('dragging','before','over')); });
+['dragenter','dragover'].forEach(t => modal.addEventListener(t, e => {
+  if(S.drag) return;
+  if(dragMeme!=null){ const sec = e.target.closest('.msec'); if(sec) e.preventDefault(); document.querySelectorAll('.msec').forEach(x => x.classList.toggle('over', x===sec));
+    const o = e.target.closest('.mt[data-mix]'); document.querySelectorAll('.mt.before').forEach(x => x!==o && x.classList.remove('before')); if(o) o.classList.add('before'); return; }
+  if(dragM!=null){ e.preventDefault(); const o = e.target.closest('.mt[data-mix]');
+    document.querySelectorAll('.mt.before').forEach(x => x!==o && x.classList.remove('before')); if(o && +o.dataset.mix!==dragM) o.classList.add('before'); return; }
+  e.preventDefault(); if(S.sel && !S.idea && S.view && isLocked(S.view)) return; modal.classList.add('drag');
+  document.querySelectorAll('[data-slot]').forEach(r => r.classList.toggle('over', r.contains(e.target)));
+}));
+modal.addEventListener('dragleave', e => { if(!modal.contains(e.relatedTarget)){ modal.classList.remove('drag'); document.querySelectorAll('.over').forEach(r=>r.classList.remove('over')); } });
+modal.addEventListener('drop', async e => {
+  if(S.drag) return;
+  e.preventDefault(); modal.classList.remove('drag');
+  if(dragMeme!=null){
+    const v = S.view, id = dragMeme, o = e.target.closest('.mt[data-mix]'); dragMeme = null;
+    document.querySelectorAll('.msec.over,.mt.before').forEach(x => x.classList.remove('over','before'));
+    if(!e.target.closest('.msec') || v.media.some(m => m.id===id)) return;
+    const media = v.media.map(m => ({materialId:m.id})); media.splice(o ? +o.dataset.mix : media.length, 0, {materialId:id});
+    if(await saveVersion({media}, 'Мем додано в медіа')) render(); return;
+  }
+  if(dragM!=null){
+    const v = S.view, o = e.target.closest('.mt[data-mix]'), from = dragM; dragM = null;
+    let to = o ? +o.dataset.mix : e.target.closest('.mstrip') ? v.media.length : null;
+    if(to==null || to===from) return render();
+    const media = v.media.map(m => ({materialId:m.id})); const [f] = media.splice(from, 1); if(to > from) to--; media.splice(to, 0, f);
+    S.ig[v.post.id]=0; if(await saveVersion({media}, 'Порядок медіа змінено')) render(); return;
+  }
+  if(S.sel && !S.idea && S.view && isLocked(S.view)) return;
+  document.querySelectorAll('.over').forEach(r=>r.classList.remove('over'));
+  const row = e.target.closest('[data-slot]');
+  if(e.dataTransfer.files.length) attach(e.dataTransfer.files, row && !S.idea ? row.dataset.slot : null);
+});
+// свайп тачпадом і пальцем у перегляді чернеток
+let wx = 0, wLock = null, wIdle = null, tx = null;
+modal.addEventListener('wheel', e => {
+  if(!S.review || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+  e.preventDefault(); clearTimeout(wIdle); wIdle = setTimeout(() => wx = 0, 200);
+  if(wLock){ clearTimeout(wLock); wLock = setTimeout(() => wLock = null, 250); return; }
+  wx += e.deltaX; if(Math.abs(wx) > 50){ step(wx > 0 ? 1 : -1); wx = 0; wLock = setTimeout(() => wLock = null, 250); }
+}, {passive:false});
+modal.addEventListener('touchstart', e => { tx = [e.touches[0].clientX, e.touches[0].clientY]; }, {passive:true});
+modal.addEventListener('touchend', e => { if(!tx || !S.review) return; const dx = e.changedTouches[0].clientX - tx[0], dy = e.changedTouches[0].clientY - tx[1]; tx = null;
+  if(Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)*1.5) step(dx < 0 ? 1 : -1); });
+// зоопарк: слонів перетягують між загонами (напрямами) і зонами (обрані, активні, архів)
+const zoneOf = t => t.closest?.('.zone');
+document.addEventListener('dragstart', e => { const z = e.target.closest?.('.zel'); if(!z) return;
+  S.drag = z.dataset.e; e.dataTransfer.setData('text/plain', S.drag); e.dataTransfer.effectAllowed = 'move'; z.classList.add('dragging'); });
+document.addEventListener('dragover', e => { const z = zoneOf(e.target); if(!S.drag || !z) return; e.preventDefault();
+  document.querySelectorAll('.zone.over').forEach(x => x !== z && x.classList.remove('over')); z.classList.add('over'); });
+document.addEventListener('drop', e => { const z = zoneOf(e.target); if(!S.drag || !z) return; e.preventDefault();
+  const id = S.drag; S.drag = null; document.querySelectorAll('.zone.over,.zel.dragging').forEach(x => x.classList.remove('over', 'dragging'));
+  moveTo(id, z.dataset.pen, z.dataset.zone); });
+document.addEventListener('dragend', () => { S.drag = null; document.querySelectorAll('.zone.over,.zel.dragging').forEach(x => x.classList.remove('over', 'dragging')); });
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => e.preventDefault());
+boot();
+</script>
+</body>
+</html>

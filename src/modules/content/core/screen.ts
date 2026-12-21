@@ -1,0 +1,76 @@
+import type { MediaRef, Person, Post, PostVersion, Screen, Space } from "../model/types.js";
+import type { Board } from "./board.js";
+
+/** Longest unsaved text of one network handed to the agent, as a version holds it. */
+const TEXT_LIMIT = 100_000;
+
+/**
+ * What the page sent, kept to what fits the post (FR-034, FR-037): a network of the post, unsaved texts only for its
+ * networks and only when they differ from the saved text. Anything else is dropped, never trusted.
+ */
+export function fitScreen(post: Post, saved: Record<string, string>, screen: Screen | undefined): Screen {
+  const accounts = new Set(post.targets.map((target) => target.account));
+  const fitted: Screen = {};
+  if (screen?.network !== undefined && accounts.has(screen.network)) fitted.network = screen.network;
+  const unsaved = Object.entries(screen?.unsaved ?? {})
+    .filter(([account, text]) => accounts.has(account) && text !== (saved[account] ?? ""))
+    .map(([account, text]) => [account, text.slice(0, TEXT_LIMIT)] as const);
+  if (unsaved.length > 0) fitted.unsaved = Object.fromEntries(unsaved);
+  const review = screen?.review;
+  if (review !== undefined && review.position >= 1 && review.position <= review.total) fitted.review = review;
+  return fitted;
+}
+
+const sameMedia = (a: MediaRef[], b: MediaRef[]): boolean => a.map((ref) => ref.materialId).join() === b.map((ref) => ref.materialId).join();
+
+/** The last version written by an agent; undefined when people wrote every version. */
+const lastByAgent = (versions: PostVersion[]): PostVersion | undefined => [...versions].reverse().find((version) => version.author.startsWith("agent:"));
+
+/** "changed by people since the last agent version" or "the agent's version, untouched", per text or media. */
+function touched(changed: boolean, base: PostVersion | undefined): string {
+  if (base === undefined) return "written by people";
+  return changed ? `changed by people since the last agent version (v${base.n})` : "the agent's version, untouched";
+}
+
+/**
+ * The block the agent gets after a person's message in a post's chat (FR-034–FR-036, FR-039): the post as it is on the
+ * sender's screen. Read with the sender's own rights, so it holds nothing they could not see.
+ */
+export async function describeScreen(board: Board, space: Space, post: Post, author: Person, screen: Screen | undefined): Promise<string> {
+  const detail = await board.post(author, post.id);
+  const current = detail.current;
+  const fitted = fitScreen(detail.post, current.texts, screen);
+  const base = lastByAgent(detail.versions);
+  const targets = detail.post.targets;
+  const open = targets.find((target) => target.account === fitted.network) ?? targets.find((target) => target.on) ?? targets[0];
+  const network = (account: string) => space.accounts.find((entry) => entry.account === account)?.network ?? "manual";
+  const lines = [`On ${author.name}'s screen when they wrote this; "this post", "the text", "the picture" and the like mean this, ` +
+    `unless they name something else:`];
+  if (fitted.review !== undefined) lines.push(`Draft review: this is draft ${fitted.review.position} of ${fitted.review.total}.`);
+  if (open !== undefined) lines.push(`Open network: ${open.account} (${network(open.account)}). A request without a network is for this one.`);
+  lines.push(`Networks: ${targets.map((target) => {
+    const saved = current.texts[target.account] ?? "";
+    const state = fitted.unsaved?.[target.account] !== undefined ? "has unsaved edits"
+      : touched(base !== undefined && saved !== (base.texts[target.account] ?? ""), base);
+    return `${target.account}${target.on ? "" : " (off)"}: ${state}`;
+  }).join("; ")}.`);
+  for (const [account, text] of Object.entries(fitted.unsaved ?? {})) {
+    lines.push(`Text of ${account} on the screen, NOT SAVED yet. If you write a new version, start from it so ${author.name}'s ` +
+      `edits are kept; do not repeat it to anyone else:\n"""\n${text}\n"""`);
+  }
+  lines.push(current.media.length === 0 ? "Media: none." : `Media: ${current.media.length} file(s), ${touched(base !== undefined && !sameMedia(current.media, base.media), base)}.`);
+  const openItems = detail.checklist.filter((item) => !item.done);
+  if (openItems.length > 0) lines.push(`Still needed from people: ${openItems.map((item) => `"${item.description}"`).join(", ")}.`);
+  if (detail.post.memes.length > 0) lines.push(`Meme suggestions: ${detail.post.memes.length}.`);
+  const others = (await board.idea(author, detail.post.ideaId)).posts.filter((other) => other.id !== post.id);
+  if (others.length > 0) {
+    const states = await Promise.all(others.map(async (other) => {
+      const versions = await board.versionsOf(other.id);
+      const last = versions[versions.length - 1];
+      const by = last === undefined ? "" : last.author.startsWith("agent:") ? ", the agent's version, untouched" : ", changed by people";
+      return `${other.id} "${other.title}" (${other.column}${by})`;
+    }));
+    lines.push(`Other posts of this idea: ${states.join("; ")}.`);
+  }
+  return lines.join("\n");
+}

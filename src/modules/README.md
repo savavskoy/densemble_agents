@@ -92,7 +92,8 @@ carry paths, content or secrets.
 ## Rules
 
 - Imports: node built-ins, npm dependencies, the module's own folder, `../core-api.js`, and
-  `../<id>/api.js` of a module listed in `requires`. Nothing else.
+  `../<id>/api.js` of a module listed in `requires` or `optionalRequires` (for an optional one, types
+  only: read its API through `ctx.optional`). Nothing else.
 - Core code outside `src/modules/` may import a module only through its `src/modules/<id>/api.ts`
   (e.g. `recordings-status` reads `recordings/api.ts`), never its internals.
 - Background work goes through `ctx.run(task)` so a failure marks only this module `failed`.

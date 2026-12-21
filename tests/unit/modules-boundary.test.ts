@@ -53,11 +53,11 @@ describe("module import boundary (FR-012)", () => {
     expect(moduleIds).toContain("recordings");
   });
 
-  it.each(moduleIds)("%s imports only built-ins, dependencies, its own folder, core-api and required APIs", async (id) => {
+  it.each(moduleIds)("%s imports only built-ins, dependencies, its own folder, core-api and (optionally) required APIs", async (id) => {
     const folder = join(modulesRoot, id);
     const definition = await loadModule(id);
     expect(definition, `src/modules/${id}/index.ts must export a valid \`module\``).toBeDefined();
-    const requires = new Set(definition?.requires ?? []);
+    const requires = new Set([...definition?.requires ?? [], ...definition?.optionalRequires ?? []]);
     const allowed = (from: string, specifier: string): boolean => {
       if (specifier.startsWith("node:")) return true;
       if (!specifier.startsWith(".")) return dependencies.includes(packageName(specifier));
