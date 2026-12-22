@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HookCallback, Options, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -26,19 +26,19 @@ function setup(overrides: { init?: Partial<ClaudeInit>; manual?: boolean; skill?
   roots.push(root);
   const workspace = join(root, "workspace");
   const home = join(root, "claude-home");
-  for (const path of [workspace, home, join(workspace, "skills")]) mkdirSync(path, { recursive: true });
+  for (const path of [workspace, home, join(workspace, "agent", "skills")]) mkdirSync(path, { recursive: true });
   writeFileSync(join(workspace, "AGENT.md"), "Synthetic persona instructions.");
   writeFileSync(join(workspace, "WORKER.md"), "Synthetic worker instructions.");
   writeFileSync(join(workspace, "AGENTS.md"), "Synthetic workspace rules.");
   if (overrides.skill) {
-    mkdirSync(join(workspace, "skills", "demo"));
-    writeFileSync(join(workspace, "skills", "demo", "SKILL.md"), "---\nname: demo-skill\ndescription: Demo\n---\nBody");
+    mkdirSync(join(workspace, "agent", "skills", "demo"));
+    writeFileSync(join(workspace, "agent", "skills", "demo", "SKILL.md"), "---\nname: demo-skill\ndescription: Demo\n---\nBody");
   }
   const config: LoadedConfig = {
     config: {
       workspacePath: workspace, agentDefinitionsPath: workspace, agentLaunchersPath: workspace,
       secretsPath: join(root, "secrets.local.json"), runtimeDataPath: root, runtimeHomePath: join(root, "copilot"),
-      skillDirectories: [join(workspace, "skills")], ownerId: scope.ownerId, permissionMode: overrides.manual ? "manual" : "autopilot",
+      ownerId: scope.ownerId, permissionMode: overrides.manual ? "manual" : "autopilot",
       claudeCode: { homePath: home, defaultModel: "claude-sonnet-5-5" },
       bots: [{ id: scope.botId, agentId: "synthetic-agent", tokenRef: "bot.token", engine: "claude-code" }],
       bindings: [{ botId: scope.botId, chatId: scope.chatId, topicId: null, kind: "private" }], mcp: { mode: "none" },
@@ -114,7 +114,9 @@ describe("Claude Code runtime", () => {
     expect(options.tools).toContain("Agent");
     expect(Object.keys(options.agents ?? {})).toEqual(["synthetic-worker"]);
     expect(options.skills).toEqual(["densemble:demo-skill"]);
-    expect(existsSync(join(home, "densemble-plugin", "skills", "demo-skill", "SKILL.md"))).toBe(true);
+    const plugin = (options.plugins as { path: string }[])[0]!.path;
+    expect(plugin.startsWith(join(home, "densemble-plugins"))).toBe(true);
+    expect(existsSync(join(plugin, "skills", "demo-skill", "SKILL.md"))).toBe(true);
     const prompt = options.systemPrompt as { append: string };
     expect(prompt.append).toContain("Synthetic persona instructions.");
     expect(prompt.append).toContain("Synthetic workspace rules.");
@@ -376,7 +378,7 @@ describe("Claude Code non-owner boundary", () => {
       onEvent: () => undefined, emptyHistory: true });
     expect(guest.hosts[0]!.options!.extraArgs).toBeUndefined();
   });
-  it("omits skills and MCP, and refuses out-of-workspace or foreign-path actions", async () => {
+  it("gives a member no skills of another workspace or MCP, and refuses out-of-workspace or foreign-path actions", async () => {
     const f = setup({ skill: true });
     const guest = { ...scope, ownerId: 202, chatId: 202 };
     // Validated configs keep workspaces disjoint from runtime data, so the shared workspace is a sibling.
@@ -426,6 +428,101 @@ describe("Claude Code non-owner boundary", () => {
       { signal: new AbortController().signal, toolUseID: "t", requestId: "r" });
     await expect(ask({ file_path: join(tech!, "a.md") })).resolves.toMatchObject({ behavior: "allow" });
     await expect(ask({ file_path: join(other!, "a.md") })).resolves.toMatchObject({ behavior: "deny" });
+  });
+});
+
+describe("workspace skills (spec 016)", () => {
+  const commands = ["densemble:demo-skill", "densemble:ceo", "densemble:mgr", "densemble:optimate", "densemble:fresh",
+    "densemble-manager:mgr", "densemble-manager:fresh", "densemble-smm:optimate"];
+  function skill(workspace: string, folder: string, name = folder): void {
+    mkdirSync(join(workspace, "agent", "skills", folder), { recursive: true });
+    writeFileSync(join(workspace, "agent", "skills", folder, "SKILL.md"), `---\nname: ${name}\ndescription: ${name}\n---\nBody`);
+  }
+  function company() {
+    const f = setup({ skill: true, init: { commands } });
+    const [ceo, manager, smm] = ["ceo", "manager", "smm"].map((name) => {
+      const path = resolve(".cache", `claude-skills-${name}-${randomUUID()}`);
+      roots.push(path);
+      mkdirSync(path, { recursive: true });
+      return path;
+    }) as [string, string, string];
+    skill(ceo, "ceo"); skill(ceo, "optimate"); skill(manager, "mgr"); skill(smm, "optimate");
+    f.config.config.users = [{ telegramUserId: 202, displayName: "Sonia", allowedBotIds: [scope.botId] }];
+    f.config.config.workspaces = [
+      { id: "ceo", name: "CEO", access: "private", ownerUserId: scope.ownerId, path: ceo, agentIds: ["synthetic-agent"],
+        linkedWorkspaceIds: ["manager", "smm"] },
+      { id: "manager", name: "Manager", access: "shared", ownerUserId: scope.ownerId, memberUserIds: [202], path: manager,
+        agentIds: ["synthetic-agent"] },
+      { id: "smm", name: "SMM", access: "private", ownerUserId: scope.ownerId, path: smm, agentIds: ["synthetic-agent"] },
+    ];
+    const guest = { ...scope, ownerId: 202, chatId: 202 };
+    // Each session gets its own chat, so earlier ones stay open like the running sessions they stand for.
+    let chat = 1_000;
+    const openIn = async (workspace: string) => {
+      await f.runtime.open({ session: { ...f.session, id: randomUUID(), scope: { ...scope, chatId: ++chat }, workspace },
+        onEvent: () => undefined, emptyHistory: true });
+      return f.hosts.at(-1)!.options!;
+    };
+    return { f, ceo, manager, smm, guest, openIn };
+  }
+  it("gives a member the same skills of the workspace as the owner, and none of the main workspace", async () => {
+    const { f, manager, guest } = company();
+    await f.runtime.open({ session: { ...f.session, scope: guest, workspace: manager }, onEvent: () => undefined, emptyHistory: true });
+    const member = f.hosts.at(-1)!.options!;
+    await f.runtime.open({ session: { ...f.session, id: randomUUID(), workspace: manager }, onEvent: () => undefined, emptyHistory: true });
+    const owner = f.hosts.at(-1)!.options!;
+    expect(member.skills).toEqual(["densemble:mgr"]);
+    expect(owner.skills).toEqual(member.skills);
+    expect(owner.plugins).toEqual(member.plugins);
+  });
+  it("gives a parent its children's skills under their workspace id, and a child nothing from the parent", async () => {
+    const { ceo, manager, smm, openIn } = company();
+    expect((await openIn(ceo)).skills).toEqual(["densemble:ceo", "densemble:optimate", "densemble-manager:mgr", "densemble-smm:optimate"]);
+    expect((await openIn(manager)).skills).toEqual(["densemble:mgr"]);
+    expect((await openIn(smm)).skills).toEqual(["densemble:optimate"]);
+  });
+  it("refuses a skill the session does not have, whoever asks", async () => {
+    const { f, manager, guest } = company();
+    await f.runtime.open({ session: { ...f.session, scope: guest, workspace: manager }, onEvent: () => undefined, emptyHistory: true });
+    await f.runtime.execute({ kind: "send", identity: { ...f.identity, scope: guest },
+      input: { text: "x", images: [], attachmentIds: [], notices: [] } });
+    expect(await f.hook("Skill", { skill: "densemble:demo-skill" })).toBe("deny");
+    expect(await f.hook("Skill", { skill: "demo-skill" })).toBe("deny");
+    expect(await f.hook("Skill", { skill: "densemble-smm:optimate" })).toBe("deny");
+    expect(await f.hook("Skill", { skill: "densemble:mgr" })).toBe("ask");
+    expect(await f.hook("Skill", { skill: "mgr" })).toBe("ask");
+    expect(f.diagnostics.record).toHaveBeenCalledWith("TOOL_SKILL_UNAVAILABLE");
+  });
+  it("lets a member read its own skill plugins but no other service path", async () => {
+    const { f, ceo, manager, guest, openIn } = company();
+    const other = (await openIn(ceo)).plugins as { path: string }[];
+    await f.runtime.open({ session: { ...f.session, scope: guest, workspace: manager }, onEvent: () => undefined, emptyHistory: true });
+    const options = f.hosts.at(-1)!.options!;
+    const own = (options.plugins as { path: string }[])[0]!.path;
+    await f.runtime.execute({ kind: "send", identity: { ...f.identity, scope: guest },
+      input: { text: "x", images: [], attachmentIds: [], notices: [] } });
+    const ask = (path: string) => options.canUseTool!("Read", { file_path: path },
+      { signal: new AbortController().signal, toolUseID: "t", requestId: "r", blockedPath: path });
+    await expect(ask(join(own, "skills", "mgr", "SKILL.md"))).resolves.toMatchObject({ behavior: "allow" });
+    await expect(ask(join(other[0]!.path, "skills", "ceo", "SKILL.md"))).resolves.toMatchObject({ behavior: "deny" });
+    await expect(ask(join(own, "..", other[0]!.path.split("/").at(-1)!, "skills"))).resolves.toMatchObject({ behavior: "deny" });
+  });
+  it("picks up a changed skill folder in the next session and keeps the running session's plugin", async () => {
+    const { manager, openIn } = company();
+    const before = (await openIn(manager)).plugins as { path: string }[];
+    skill(manager, "fresh");
+    const after = await openIn(manager);
+    expect(after.skills).toEqual(["densemble:fresh", "densemble:mgr"]);
+    expect((after.plugins as { path: string }[])[0]!.path).not.toBe(before[0]!.path);
+    expect(existsSync(join(before[0]!.path, "skills", "mgr"))).toBe(true);
+  });
+  it("does not follow a skill folder or skills folder that is a link", async () => {
+    const { f, manager, smm, openIn } = company();
+    symlinkSync(join(f.workspace, "agent", "skills", "demo"), join(manager, "agent", "skills", "linked"));
+    expect((await openIn(manager)).skills).toEqual(["densemble:mgr"]);
+    rmSync(join(smm, "agent"), { recursive: true });
+    symlinkSync(join(f.workspace, "agent"), join(smm, "agent"));
+    expect((await openIn(smm)).skills).toEqual([]);
   });
 });
 

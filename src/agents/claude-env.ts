@@ -1,4 +1,5 @@
-import { lstat, mkdir, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,6 +7,7 @@ import type { LoadedConfig } from "../config/index.js";
 import { claudePackage, enginePath } from "../platform/engines.js";
 import { RuntimeError } from "./contracts.js";
 import { enginePlatform } from "./platform.js";
+import type { ServiceSkill } from "./skills.js";
 
 export const CLAUDE_SDK_VERSION = "0.3.305";
 export const CLAUDE_CODE_VERSION = "2.1.305";
@@ -67,56 +69,64 @@ export function claudeEnvironment(config: LoadedConfig): Record<string, string> 
   };
 }
 
-export interface ServiceSkill { name: string; path: string }
-
-function skillName(text: string, fallback: string): string {
-  const lines = text.replace(/^﻿/, "").split(/\r?\n/);
-  if (lines[0] !== "---") return fallback;
-  for (const line of lines.slice(1, lines.indexOf("---", 1))) {
-    const match = /^name:\s*["']?([A-Za-z0-9][A-Za-z0-9_.-]*)["']?\s*$/.exec(line);
-    if (match) return match[1]!;
-  }
-  return fallback;
+/** The service-owned folder of skill plugins; each plugin is a content-addressed directory of skill symlinks. */
+function pluginsRoot(config: LoadedConfig): string {
+  return join(claudeHome(config), `${pluginName}-plugins`);
 }
 
-/** Skills under the configured skill directories: each immediate subdirectory holding a SKILL.md. */
-export async function serviceSkills(config: LoadedConfig): Promise<ServiceSkill[]> {
-  const skills: ServiceSkill[] = [];
-  for (const directory of config.config.skillDirectories) {
-    for (const entry of (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
-      if (!entry.isDirectory()) continue;
-      const path = join(directory, entry.name);
-      let text: string;
-      try { text = await readFile(join(path, "SKILL.md"), "utf8"); } catch { continue; }
-      const name = skillName(text, entry.name);
-      if (skills.some((skill) => skill.name === name || skill.path === path)) throw new RuntimeError("CLAUDE_SKILL_DUPLICATE");
-      skills.push({ name, path });
-    }
-  }
-  return skills;
-}
-
-/**
- * Regenerate the service plugin that exposes workspace skills to Claude Code. Skills are symlinked, not
- * copied, so the knowledge workspace stays their only source. Only this service-owned directory is replaced.
- */
-export async function writeServicePlugin(config: LoadedConfig, skills: ServiceSkill[]): Promise<string> {
-  const home = claudeHome(config);
-  if (await realpath(home) !== home) throw new RuntimeError("CLAUDE_HOME_UNSAFE");
-  const root = join(home, `${pluginName}-plugin`);
+async function removeOwned(path: string): Promise<void> {
   try {
-    if ((await lstat(root)).isSymbolicLink()) throw new RuntimeError("CLAUDE_PLUGIN_UNSAFE");
-    await rm(root, { recursive: true });
+    if ((await lstat(path)).isSymbolicLink()) throw new RuntimeError("CLAUDE_PLUGIN_UNSAFE");
+    await rm(path, { recursive: true });
   } catch (error) {
     if (error instanceof RuntimeError) throw error;
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new RuntimeError("CLAUDE_PLUGIN_UNSAFE");
   }
-  await mkdir(join(root, ".claude-plugin"), { recursive: true, mode: 0o700 });
-  await mkdir(join(root, "skills"), { mode: 0o700 });
-  await writeFile(join(root, ".claude-plugin", "plugin.json"),
-    JSON.stringify({ name: pluginName, version: "1.0.0", description: "Densemble workspace skills" }), { mode: 0o600 });
-  for (const skill of skills) await symlink(skill.path, join(root, "skills", skill.name), "dir");
-  return root;
+}
+
+/** Drop the plugins of an earlier service run, including the single pre-016 plugin. Only service-owned paths go. */
+export async function resetSkillPlugins(config: LoadedConfig): Promise<void> {
+  const home = claudeHome(config);
+  if (await realpath(home) !== home) throw new RuntimeError("CLAUDE_HOME_UNSAFE");
+  await removeOwned(join(home, `${pluginName}-plugin`));
+  await removeOwned(pluginsRoot(config));
+  await mkdir(pluginsRoot(config), { mode: 0o700 });
+}
+
+/** The plugin name a workspace's skills carry in a session: plain for its own workspace, with the id for a linked one. */
+export function skillPluginName(set: { id: string; own: boolean }): string {
+  return set.own ? pluginName : `${pluginName}-${set.id}`;
+}
+
+/**
+ * The plugin that exposes one workspace's skills to Claude Code. Skills are symlinked, not copied, so the
+ * workspace stays their only source. A plugin directory is named by its content and never changed once
+ * written, so a new skill set gets a new directory and sessions already running keep theirs.
+ */
+export async function writeSkillPlugin(config: LoadedConfig, name: string, skills: ServiceSkill[]): Promise<string> {
+  const root = pluginsRoot(config);
+  const path = join(root, createHash("sha256").update(JSON.stringify({ name, skills })).digest("hex").slice(0, 16));
+  try {
+    const stat = await lstat(path);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) throw new RuntimeError("CLAUDE_PLUGIN_UNSAFE");
+    return path;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  const staging = await mkdtemp(join(root, ".staging-"));
+  try {
+    await mkdir(join(staging, ".claude-plugin"), { mode: 0o700 });
+    await mkdir(join(staging, "skills"), { mode: 0o700 });
+    await writeFile(join(staging, ".claude-plugin", "plugin.json"),
+      JSON.stringify({ name, version: "1.0.0", description: "Densemble workspace skills" }), { mode: 0o600 });
+    for (const skill of skills) await symlink(skill.path, join(staging, "skills", skill.name), "dir");
+    await rename(staging, path);
+  } catch (error) {
+    await rm(staging, { recursive: true, force: true });
+    // Another session wrote the same plugin first: its content is identical.
+    if (!["EEXIST", "ENOTEMPTY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+  }
+  return path;
 }
 
 /** Workspace-level instructions that Copilot loads from `instructionDirectories`, read explicitly. */

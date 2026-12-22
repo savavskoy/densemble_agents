@@ -25,6 +25,8 @@ function setup(options: { requestTimeoutMs?: number } = {}) {
   roots.push(root); mkdirSync(root, { recursive: true });
   const canonical = join(root, "AGENT.md");
   writeFileSync(canonical, "Synthetic agent instructions.");
+  mkdirSync(join(root, "agent", "skills", "demo"), { recursive: true });
+  writeFileSync(join(root, "agent", "skills", "demo", "SKILL.md"), "---\nname: demo\ndescription: Demo\n---\nBody");
   const config: LoadedConfig = {
     config: {
       workspacePath: root, agentDefinitionsPath: root, agentLaunchersPath: root, secretsPath: join(root, "secrets.local.json"),
@@ -94,7 +96,7 @@ describe("pinned Copilot runtime adapter", () => {
     expect(settings.customAgents).toHaveLength(2);
     expect(settings.customAgents?.[1]).toMatchObject({ name: "synthetic-worker", model: "model-two" });
     expect(settings.customAgents?.[1]).not.toHaveProperty("infer");
-    expect(settings.skillDirectories).toEqual(f.config.config.skillDirectories);
+    expect(settings.skillDirectories).toEqual([join(f.config.config.workspacePath, "agent", "skills")]);
     expect(settings.enableSkills).toBe(true);
     expect(settings.enableSessionStore).toBe(false);
     expect(settings.excludedTools).toContain("session_store_sql");

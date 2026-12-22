@@ -4,9 +4,6 @@
   "secretsPath": "/config/secrets.local.json",
   "runtimeDataPath": "/state/data",
   "runtimeHomePath": "/state/copilot",
-  "skillDirectories": [
-    "/workspaces/my-workspace/agent/skills"
-  ],
   "ownerId": 1,
   "ownerName": "Alex",
   "permissionMode": "autopilot",

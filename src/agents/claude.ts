@@ -16,10 +16,11 @@ import { opaqueId, sanitizeParameters } from "../permissions/index.js";
 import type { ControlledRuntime, ControlledSessionOptions, ProactivityRequest } from "./contracts.js";
 import { bounded, RuntimeError } from "./contracts.js";
 import {
-  CLAUDE_CODE_VERSION, claudeEnvironment, claudeHistory, claudeHome, claudeTranscripts, pinnedClaudePath, pluginName, serviceSkills,
-  workspaceInstructions, writeServicePlugin,
+  CLAUDE_CODE_VERSION, claudeEnvironment, claudeHistory, claudeHome, claudeTranscripts, pinnedClaudePath, resetSkillPlugins,
+  skillPluginName, workspaceInstructions, writeSkillPlugin,
 } from "./claude-env.js";
-import type { ServiceSkill } from "./claude-env.js";
+import { sessionSkills } from "./skills.js";
+import { isWithin } from "../config/paths.js";
 import { detachedAction, proactivityRequestSchema } from "./copilot.js";
 import { ProcessSupervisor } from "./supervisor.js";
 import type { ProcessFailure } from "./supervisor.js";
@@ -222,7 +223,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions): ControlledRu
   const probes = new Set<ClaudeHost>();
   let shuttingDown = false;
   let catalog: { at: number; models: ModelInfo[] } | undefined;
-  let skills: Promise<{ plugin: string | null; skills: ServiceSkill[] }> | undefined;
+  let pluginsReset: Promise<void> | undefined;
   const secrets: string[] = [];
   const mcpServers: Record<string, McpServerConfig> = {};
   const mcpTools = new Map<string, string>();
@@ -249,14 +250,25 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions): ControlledRu
   }
   const allowedMcp = new Set(mcpTools.values());
 
-  function preparedSkills(): Promise<{ plugin: string | null; skills: ServiceSkill[] }> {
-    // Regenerated once per service start; skill content itself is read live through the symlinks.
-    skills ??= (async () => {
-      const found = await serviceSkills(config);
-      return { plugin: found.length ? await writeServicePlugin(config, found) : null, skills: found };
-    })();
-    void skills.catch(() => { skills = undefined; });
-    return skills;
+  /**
+   * The skills of the session's workspace and of the workspaces it links (spec 016), one plugin per workspace.
+   * Read again for every session, so a changed skill folder reaches the next session without a restart.
+   */
+  async function preparedSkills(workspace: string): Promise<{ plugins: string[]; expected: string[] }> {
+    const sets = (await sessionSkills(config, workspace)).filter((set) => set.skills.length);
+    const plugins: string[] = [];
+    const expected: string[] = [];
+    if (sets.length) {
+      pluginsReset ??= resetSkillPlugins(config);
+      void pluginsReset.catch(() => { pluginsReset = undefined; });
+      await pluginsReset;
+    }
+    for (const set of sets) {
+      const name = skillPluginName(set);
+      plugins.push(await writeSkillPlugin(config, name, set.skills));
+      expected.push(...set.skills.map((skill) => `${name}:${skill.name}`));
+    }
+    return { plugins, expected };
   }
   function slotFor(scope: Scope, sessionId: string): Slot {
     if (shuttingDown) throw new RuntimeError("RUNTIME_SHUTTING_DOWN");
@@ -387,8 +399,8 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions): ControlledRu
     const granted = main.tools ? claudeTools(main.tools, mcpTools).filter((name) => available.includes(name)) : available;
     // Browser tools may be deferred behind tool search, so a Chrome session also gets ToolSearch.
     const tools = chrome ? [...granted, "ToolSearch"] : granted;
-    const service = owner ? await preparedSkills() : { plugin: null, skills: [] };
-    const expected = service.skills.map((skill) => `${pluginName}:${skill.name}`);
+    // The same skills for everyone in this workspace, the owner included.
+    const { plugins, expected } = await preparedSkills(session.workspace);
     const instructions = await workspaceInstructions(session.workspace);
     const sessionModules = options.modules
       ? await buildSessionModules(options.modules, { agentId: session.agentId, owner })
@@ -435,7 +447,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions): ControlledRu
       if (!turn || !live(slot, turn) || input.session_id !== session.id) {
         return deny("TOOL_STALE_RUN_REJECTED", "Дія не належить живому керованому виконанню.");
       }
-      if (!owner && workspaceViolation(input.tool_input, forbiddenRoots)) {
+      if (!owner && workspaceViolation(input.tool_input, forbiddenRoots, plugins)) {
         return deny("TOOL_WORKSPACE_BOUNDARY_REJECTED", "Дія виходить за межі поточного workspace.");
       }
       if (claudeDetached(input.tool_name, input.tool_input)) {
@@ -448,6 +460,13 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions): ControlledRu
       const known = tools.includes(name) || name === exportTool || name === proactivityTool || moduleTools.has(name) ||
         (mcpAccess && allowedMcp.has(name)) || (chrome && name.startsWith(chromeToolPrefix));
       if (!known) return deny("TOOL_EXCLUDED_REJECTED", "Цей інструмент вимкнений у керованому сервісі.");
+      if (name === "Skill") {
+        const requested = (input.tool_input as { skill?: unknown } | null)?.skill;
+        const skill = typeof requested === "string" ? requested.replace(/^\//, "") : "";
+        if (!expected.includes(skill) && !expected.some((entry) => entry.endsWith(`:${skill}`))) {
+          return deny("TOOL_SKILL_UNAVAILABLE", "Ця навичка недоступна в цьому workspace. Скажи людині її мовою, що тут цієї навички немає.");
+        }
+      }
       if (name === "Agent") {
         const type = (input.tool_input as { subagent_type?: unknown } | null)?.subagent_type;
         if (typeof type !== "string" || !Object.hasOwn(subagents, type)) {
@@ -470,7 +489,8 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions): ControlledRu
       const turn = slot.turn;
       // Claude Code reports a path outside the working directory as `blockedPath`; non-owners never get it approved.
       if (!turn || !live(slot, turn) || JSON.stringify(input).length > 12_000 || claudeDetached(name, input) ||
-          (!owner && (context.blockedPath !== undefined || workspaceViolation(input, forbiddenRoots)))) return refuse;
+          (!owner && ((context.blockedPath !== undefined && !plugins.some((path) => isWithin(path, context.blockedPath!))) ||
+            workspaceViolation(input, forbiddenRoots, plugins)))) return refuse;
       const git = gitGuard(name, input, { cwd: session.workspace, protection: options.gitProtection });
       if (git) {
         diagnostics.record(git.code);
@@ -543,7 +563,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions): ControlledRu
       expected,
       settings: {
         cwd: session.workspace, additionalDirectories: linked.map((entry) => entry.path), settingSources: [], strictMcpConfig: true,
-        plugins: service.plugin ? [{ type: "local", path: service.plugin, skipMcpDiscovery: true }] : [], skills: expected,
+        plugins: plugins.map((path) => ({ type: "local" as const, path, skipMcpDiscovery: true })), skills: expected,
         tools, disallowedTools, agents: subagents, model: session.appliedModel,
         systemPrompt: { type: "preset", preset: "claude_code", append },
         mcpServers: { densemble, ...(mcpAccess ? mcpServers : {}) },

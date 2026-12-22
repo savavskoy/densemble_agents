@@ -47,7 +47,7 @@ base and current context are conventions of the workspace, described in its own
 How this maps to the configuration today:
 
 - `workspacePath` is the **main workspace**: it contains the agent part
-  (`agentDefinitionsPath`, optional `agentLaunchersPath`, `skillDirectories`) and is the
+  (`agentDefinitionsPath`, optional `agentLaunchersPath`) and is the
   owner's default workspace. Agents always come from here.
 - `workspaces[]` adds further workspaces with their own members
   (`access: private | shared`) and the personas allowed there (`agentIds`). Such a
@@ -56,7 +56,9 @@ How this maps to the configuration today:
   `AGENTS.md`.
 - `linkedWorkspaceIds` on a workspace lets its sessions also use other
   workspaces' folders, e.g. a management workspace that reads the team's shared
-  and technical knowledge in one conversation.
+  and technical knowledge in one conversation. It passes skills the same way:
+  a session gets the skills in `agent/skills` of its own workspace and of the
+  workspaces it links, never those of a workspace that links it.
 - A workspace is a plain local folder. It may be a Git repository, but Densemble
   does not use Git.
 
@@ -116,7 +118,7 @@ texts without a model and use the same delivery.
 | Bots | all bound | only `allowedBotIds`, private chat only |
 | Workspaces | main workspace and own | only where a member |
 | Personas | all | only the workspace's `agentIds` |
-| Skills | yes | no |
+| Skills | of the session's workspace and the workspaces it links | the same |
 | MCP servers | yes | only in a configured (non-default) workspace |
 | Module abilities, module state | yes | no (empty state report) |
 | Files outside the workspace | yes | denied on tool requests |

@@ -16,6 +16,7 @@ import type { ControlledRuntime, ControlledSessionOptions, ProactivityRequest } 
 import { bounded, RuntimeError } from "./contracts.js";
 import { conversationInstruction } from "./conversation.js";
 import { linkedWorkspacesInstruction, workspaceViolation } from "./workspace-guard.js";
+import { sessionSkills, workspaceSkillsPath } from "./skills.js";
 import { gitGuard, type GitProtection } from "./git-guard.js";
 import { copilotModuleTool, type ModuleToolGuard } from "./module-tools.js";
 import type { ModuleHost } from "../modules/host.js";
@@ -450,6 +451,12 @@ export function createCopilotRuntime(options: CopilotRuntimeOptions): Controlled
       },
       conversation: supplied.conversation,
     };
+    // Spec 016: the skills of this workspace and the ones it links, the same for everyone. Copilot cannot rename a
+    // skill, so a name shared by two of these folders is only reported; `doctor` lists where each skill comes from.
+    const skillSets = (await sessionSkills(config, session.workspace)).filter((set) => set.skills.length);
+    const skillNames = skillSets.flatMap((set) => set.skills.map((skill) => skill.name));
+    if (new Set(skillNames).size !== skillNames.length) diagnostics.record("COPILOT_SKILL_NAME_CLASH");
+    const skillDirectories = skillSets.map((set) => workspaceSkillsPath(set.path));
     const models = await (await slot.host).client.listModels();
     const allowed = models.filter((model) => model.policy?.state !== "disabled").map((model) => model.id);
     for (const model of [session.appliedModel, ...agents.filter((agent) => agent.id !== session.agentId).map((agent) => agent.defaultModel)]) {
@@ -470,7 +477,7 @@ export function createCopilotRuntime(options: CopilotRuntimeOptions): Controlled
       agent: session.agentId, customAgents, customAgentsLocalOnly: true,
       workingDirectory: session.workspace, configDirectory: config.config.runtimeHomePath,
       enableConfigDiscovery: false, skipCustomInstructions: false,
-      instructionDirectories: [session.workspace], skillDirectories: owner ? config.config.skillDirectories : [], enableSkills: owner,
+      instructionDirectories: [session.workspace], skillDirectories, enableSkills: skillDirectories.length > 0,
       pluginDirectories: [], includedBuiltinSkills: [], mcpServers: mcpAccess ? mcpServers : {},
       excludedBuiltinAgents: ["explore", "task", "general-purpose", "code-review", "research", "security-review"],
       enableFileHooks: false, enableHostGitOperations: false, enableOnDemandInstructionDiscovery: false,

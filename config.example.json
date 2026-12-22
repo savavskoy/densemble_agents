@@ -5,9 +5,6 @@
   "secretsPath": "/absolute/path/to/agent-workspace/secrets.local.json",
   "runtimeDataPath": "./data",
   "runtimeHomePath": "./runtime/copilot",
-  "skillDirectories": [
-    "/absolute/path/to/agent-workspace/agent/skills"
-  ],
   "ownerId": 1,
   "ownerName": "Alex",
   "users": [

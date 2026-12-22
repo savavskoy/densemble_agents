@@ -42,4 +42,4 @@ cd agent && git init     # the agents repository
 
 To share either one, give it its own remote. Do not make `agent/` a symlink: Densemble rejects
 symlinked agent files. Configure Densemble exactly as for the wiki workspace: `workspacePath` is
-your copy, `agentDefinitionsPath` its `agent/agents`, `skillDirectories` its `agent/skills`.
+your copy, `agentDefinitionsPath` its `agent/agents`; skills come from its `agent/skills`.

@@ -13,6 +13,7 @@ import {
   secretResolver,
   type LoadedConfig,
   type ServiceConfig,
+  ignoredSkillDirectories,
   linkedWorkspaces,
   workspacesFor,
 } from "../../src/config/index.js";
@@ -340,14 +341,19 @@ describe("private configuration and discovery", () => {
     config.workspacePath = code;
     expect(load).toThrow("UNSAFE_PATH_OVERLAP");
   });
-  it("requires external canonical secrets and explicit agent skills", () => {
+  it("requires external canonical secrets", () => {
     const canonical = readFileSync(config.secretsPath, "utf8");
     config.secretsPath = join(code, "secrets.local.json");
     write(config.secretsPath, canonical);
     expect(load).toThrow("EXTERNAL_CANONICAL_SECRETS_REQUIRED");
-    config.secretsPath = join(source, "secrets.local.json");
-    config.skillDirectories = [source];
-    expect(load).toThrow("SKILL_DIRECTORIES_INVALID");
+  });
+  it("loads without skillDirectories and reports old entries other than the main workspace's agent/skills (spec 016)", () => {
+    delete (config as { skillDirectories?: unknown }).skillDirectories;
+    expect(ignoredSkillDirectories(load().config)).toEqual([]);
+    config.skillDirectories = [join(source, "agent/skills")];
+    expect(ignoredSkillDirectories(load().config)).toEqual([]);
+    config.skillDirectories = [join(source, "agent/skills"), source, join(root, "elsewhere")];
+    expect(ignoredSkillDirectories(load().config)).toEqual([source, join(root, "elsewhere")]);
   });
   it("supports explicit no-MCP or allowlisted stdio/http with secret references only", () => {
     config.mcp = { mode: "allowlist", servers: [

@@ -226,9 +226,9 @@ ID, so ask again. Repeat the list back and wait for a "yes".
 and write `HOME_DIR/instance/config.json` with these changes; keep the `/state/…`, `/config/…` and
 `/models/…` container paths exactly as in the example:
 
-- `workspacePath`, `agentDefinitionsPath` and `skillDirectories`: replace `my-workspace` with
-  `NAME`, e.g. `/workspaces/family`, `/workspaces/family/agent/agents`,
-  `/workspaces/family/agent/skills`;
+- `workspacePath` and `agentDefinitionsPath`: replace `my-workspace` with `NAME`, e.g.
+  `/workspaces/family` and `/workspaces/family/agent/agents` (skills are read from the workspace's
+  own `agent/skills`);
 - `ownerId`: the numeric ID; `ownerName`: how the person wants to be addressed (ask, default: first name);
 - `bots`: one bot `{ "id": "glim-bot", "agentId": "glim", "tokenRef": "telegram.glim_bot_token" }`;
   it runs on Claude by default; for the **Copilot** engine add `"engine": "copilot"`;

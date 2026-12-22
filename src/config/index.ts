@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, resolve } from "node:path";
 import { z } from "zod";
@@ -50,7 +50,8 @@ export const configSchema = z.object({
   runtimeDataPath: nonempty,
   runtimeHomePath: nonempty,
   interactiveHomePath: nonempty.optional(),
-  skillDirectories: z.array(nonempty).min(1),
+  /** Deprecated (spec 016): skills come from each workspace's `agent/skills`; kept so old configs still load. */
+  skillDirectories: z.array(nonempty).optional(),
   ownerId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   /** How agents address the owner; also the owner's speaker label in transcripts. */
   ownerName: z.string().trim().min(1).max(40).regex(/^[^\p{Cc}:\[\]]+$/u).optional(),
@@ -225,9 +226,11 @@ export function loadConfig(configPath: string, options: { codeRoot?: string } = 
   } else if (config.bots.some((bot) => botEngine(config, bot.id) === "cursor")) {
     throw new ConfigError("CURSOR_CONFIG_REQUIRED");
   }
-  config.skillDirectories = config.skillDirectories.map((path) => sourcePath(config.workspacePath, fromConfig(path), "directory"));
-  if (!config.skillDirectories.includes(resolve(config.workspacePath, "agent", "skills")) ||
-      new Set(config.skillDirectories).size !== config.skillDirectories.length) throw new ConfigError("SKILL_DIRECTORIES_INVALID");
+  if (config.skillDirectories) {
+    config.skillDirectories = config.skillDirectories.map((path) => {
+      try { return realpathSync(fromConfig(path)); } catch { return fromConfig(path); }
+    });
+  }
   const agents = discoverAllAgents({
     ...config,
     workspaces: (config.workspaces ?? []).map((workspace) => ({
@@ -346,4 +349,12 @@ export function authorizeScope(config: ServiceConfig, candidate: {
 
 export { discoverAgents, discoverAllAgents, type AgentDefinition } from "./agents.js";
 export { ConfigError } from "./paths.js";
+
+/**
+ * Entries of the deprecated `skillDirectories` that the per-workspace rule (spec 016) no longer covers: only the
+ * main workspace's own `agent/skills` still works. They are never handed to any session.
+ */
+export function ignoredSkillDirectories(config: Pick<ServiceConfig, "workspacePath" | "skillDirectories">): string[] {
+  return (config.skillDirectories ?? []).filter((path) => path !== resolve(config.workspacePath, "agent", "skills"));
+}
 export * from "./workspaces.js";

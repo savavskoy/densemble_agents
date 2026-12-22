@@ -19,8 +19,8 @@ is your personal assistant and takes on whatever you ask. When one kind of work 
 for one assistant, Glim suggests a specialist agent and explains why. Switch off the story
 ("plain mode") if you prefer, or let Glim go: his `AGENT.md` says how.
 
-Point `workspacePath` at your copy, `agentDefinitionsPath` at its `agent/agents`,
-`skillDirectories` at its `agent/skills`, and bind a bot to the `glim` agent. No
+Point `workspacePath` at your copy and `agentDefinitionsPath` at its `agent/agents`, and bind a
+bot to the `glim` agent; skills are found in `agent/skills` without configuration. No
 `agentLaunchersPath` is needed: each `AGENT.md` declares its own name and model in its
 frontmatter. Check that the model there is available to your engine; `/model` lists the
 choices.

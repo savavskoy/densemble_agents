@@ -1,3 +1,6 @@
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { join, resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LoadedConfig } from "../../src/config/index.js";
 
@@ -34,7 +37,7 @@ vi.mock("grammy", () => ({
     async getWebhookInfo() { state.botMethods.push("getWebhookInfo"); return { url: "" }; }
   },
 }));
-const { doctor } = await import("../../src/operations/doctor.js");
+const { doctor, skillChecks } = await import("../../src/operations/doctor.js");
 const { recordingChecks } = await import("../../src/modules/recordings/doctor.js");
 const { recordingSettings } = await import("../../src/modules/recordings/settings.js");
 const { module: recordings } = await import("../../src/modules/recordings/index.js");
@@ -218,5 +221,33 @@ describe("module diagnostics", () => {
     expect(report.checks).toContainEqual({ component: "recordings-probe", ready: true, code: "PROBE_READY" });
     await doctor(withModules({ modules: { recordings: { enabled: false, settings } } }), { moduleLoader: loader });
     expect(called).toBe(1);
+  });
+});
+describe("skill diagnostics (spec 016)", () => {
+  it("lists each workspace's skills with their source and explains ignored skillDirectories in Ukrainian", async () => {
+    const root = resolve(".cache", `doctor-skills-${randomUUID()}`);
+    try {
+      const [main, ceo, manager] = ["main", "ceo", "manager"].map((name) => join(root, name)) as [string, string, string];
+      for (const [workspace, name] of [[main, "bank"], [ceo, "numbers"], [manager, "lessons"]] as const) {
+        mkdirSync(join(workspace, "agent", "skills", name), { recursive: true });
+        writeFileSync(join(workspace, "agent", "skills", name, "SKILL.md"), `---\nname: ${name}\ndescription: x\n---\n`);
+      }
+      const report = await skillChecks({ ...config, config: { ...config.config, workspacePath: main,
+        skillDirectories: [join(main, "agent", "skills"), join(main, "extra")],
+        workspaces: [
+          { id: "ceo", name: "CEO", access: "private", ownerUserId: 1, path: ceo, agentIds: ["helper"], linkedWorkspaceIds: ["manager"] },
+          { id: "manager", name: "Manager", access: "private", ownerUserId: 1, path: manager, agentIds: ["helper"] },
+        ] } });
+      expect(report.checks).toEqual([
+        { component: "skills-config", ready: true, code: "SKILL_DIRECTORIES_IGNORED", count: 1 },
+        { component: "skills:default", ready: true, code: "SKILLS_READY", count: 1 },
+        { component: "skills:ceo", ready: true, code: "SKILLS_READY", count: 2 },
+        { component: "skills:manager", ready: true, code: "SKILLS_READY", count: 1 },
+      ]);
+      expect(report.details).toMatchObject({ "skills:default": "own: bank", "skills:ceo": "own: numbers; manager: lessons",
+        "skills:manager": "own: lessons" });
+      expect(report.details["skills-config"]).toContain(join(main, "extra"));
+      expect(report.details["skills-config"]).toContain("agent/skills");
+    } finally { rmSync(root, { recursive: true, force: true }); }
   });
 });

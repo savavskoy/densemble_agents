@@ -28,6 +28,6 @@ Unfinished material never reaches the wiki.
 
 Copy this folder somewhere outside the Densemble code and make it yours; a Git repository is
 recommended so the wiki has history. Point `workspacePath` at your copy, `agentDefinitionsPath`
-at its `agent/agents`, `skillDirectories` at its `agent/skills`, and bind a bot to the `glim`
+at its `agent/agents` (skills are found in its `agent/skills`), and bind a bot to the `glim`
 agent. Check that the model in `agent/agents/glim/AGENT.md` is available to your engine; `/model`
 lists the choices.

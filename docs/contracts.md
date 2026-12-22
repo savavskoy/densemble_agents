@@ -15,8 +15,20 @@ Relative paths resolve beside that configuration file, not beside the executable
 explicitly if launched from elsewhere.
 
 - `workspacePath` is the external agent workspace, never the service source tree.
-  `agentDefinitionsPath`, the optional `agentLaunchersPath`, and every declared skill
-  directory must exist inside it. Explicit `workspace/agent/skills` inclusion is required.
+  `agentDefinitionsPath` and the optional `agentLaunchersPath` must exist inside it.
+- Skills belong to workspaces (spec 016): a session gets the skills in
+  `<workspace>/agent/skills` of its own workspace and of every workspace it links
+  (`linkedWorkspaceIds`), and no others. The set does not depend on who is talking:
+  the owner and a member in the same workspace get the same skills. A link passes
+  skills one way only, like files. A skill is a real subfolder with a regular
+  `SKILL.md`; a linked (symlinked) skills folder, skill folder or `SKILL.md` is
+  not followed. The set is read when a session opens, so a changed folder reaches
+  the next session without a restart; open sessions keep theirs. A skill runs
+  with the session's permissions only. A request for a skill the session does not
+  have is denied (`TOOL_SKILL_UNAVAILABLE`). The deprecated `skillDirectories`
+  still loads; only its main-workspace `agent/skills` entry has an effect, and
+  `doctor` names every other entry (`SKILL_DIRECTORIES_IGNORED`). `doctor` lists
+  each workspace's skills and their source (`skills:<workspace>`).
 - `runtimeDataPath` (SQLite/media) and `runtimeHomePath` (service Copilot OAuth and
   history) must exist, be mutually disjoint, and not overlap the workspace or
   interactive CLI home. `interactiveHomePath` defaults to the user's `.copilot`.
@@ -68,8 +80,7 @@ explicitly if launched from elsewhere.
 - A session's stored workspace path is checked against the user's current
   membership before opening it and before exporting a file. The service
   workspace remains the owner's default, not a fallback for other users.
-  Non-owner Copilot sessions omit global MCP servers and service-wide skills
-  and receive a user instruction naming the person once per session from the
+  Non-owner Copilot sessions omit global MCP servers and receive a user instruction naming the person once per session from the
   configured `displayName` (neutral "a user" if absent). Tool requests that visibly refer to
   another configured workspace or use parent traversal, home-relative paths or
   `.git` are denied. This lexical check cannot reliably stop arbitrary absolute
@@ -123,8 +134,8 @@ explicitly if launched from elsewhere.
   `CURSOR_SANDBOX_POLICY_CONFLICT`. Local agent ids match `agent-…`. Cloud ids
   (`bc-…`) are `UNOWNED_PROVIDER_SESSION` or `CURSOR_ENGINE_UNAVAILABLE`.
   `permissionMode` is not applied to the SDK's own tools: there is no approval
-  callback, so `manual` does not prompt before shell or file edits. Owner
-  `skillDirectories` are not mounted. Export, proactivity and module abilities are
+  callback, so `manual` does not prompt before shell or file edits. Workspace
+  skills are not mounted. Export, proactivity and module abilities are
   custom tools and still go through the application.
   With no per-call hook the Git guard cannot run, so an open whose workspace or linked
   folders overlap a synced Git root or `runtimeDataPath/modules` is

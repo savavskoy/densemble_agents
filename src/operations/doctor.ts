@@ -9,7 +9,8 @@ import { audioSettings } from "./audio-settings.js";
 import { basename, join } from "node:path";
 import type { ClaudeHostFactory } from "../agents/claude.js";
 import { createCursorGateway, type CursorGateway } from "../agents/cursor.js";
-import { botEngine, moduleEntries } from "../config/index.js";
+import { botEngine, DEFAULT_WORKSPACE_ID, ignoredSkillDirectories, moduleEntries } from "../config/index.js";
+import { sessionSkills } from "../agents/skills.js";
 import { SpeechGate } from "../media/speech-gate.js";
 import { createModuleHost } from "../modules/host.js";
 import type { ModuleLoader } from "../modules/loader.js";
@@ -72,6 +73,43 @@ export async function moduleChecks(config: LoadedConfig, loader?: ModuleLoader):
       }
     } catch {
       checks.push({ component: `${component}:doctor`, ready: false, code: "MODULE_DOCTOR_FAILED" });
+    }
+  }
+  return { checks, details };
+}
+
+/**
+ * Which skills each workspace's sessions get and from where (spec 016): one `skills:<workspace>` line per
+ * workspace, with `own` or the linked workspace's id in front of each skill name in `details`.
+ */
+export async function skillChecks(config: LoadedConfig): Promise<{ checks: DoctorReport["checks"]; details: Record<string, string> }> {
+  const checks: DoctorReport["checks"] = [];
+  const details: Record<string, string> = {};
+  const ignored = ignoredSkillDirectories(config.config);
+  if (ignored.length) {
+    checks.push({ component: "skills-config", ready: true, code: "SKILL_DIRECTORIES_IGNORED", count: ignored.length });
+    details["skills-config"] = "Ці папки зі skillDirectories більше не дають навичок жодній сесії: " + ignored.join(", ") +
+      ". Тепер навички кожного workspace лежать у його власній папці agent/skills. Перенесіть потрібні навички туди " +
+      "й приберіть ці шляхи зі skillDirectories у конфігурації.";
+  }
+  const workspaces = config.config.workspaces ?? [];
+  const reach = [
+    ...(workspaces.some((entry) => entry.path === config.config.workspacePath) ? []
+      : [{ id: DEFAULT_WORKSPACE_ID, path: config.config.workspacePath }]),
+    ...workspaces.map((entry) => ({ id: entry.id, path: entry.path })),
+  ];
+  for (const workspace of reach) {
+    const component = `skills:${workspace.id}`;
+    try {
+      const sets = await sessionSkills(config, workspace.path);
+      const skipped = sets.reduce((sum, set) => sum + set.skipped, 0);
+      checks.push({ component, ready: true, code: skipped ? "SKILL_LINKS_NOT_FOLLOWED" : "SKILLS_READY",
+        count: sets.reduce((sum, set) => sum + set.skills.length, 0) });
+      const listed = sets.filter((set) => set.skills.length)
+        .map((set) => `${set.own ? "own" : set.id}: ${set.skills.map((skill) => skill.name).join(", ")}`);
+      if (listed.length) details[component] = listed.join("; ");
+    } catch (error) {
+      checks.push({ component, ready: false, code: error instanceof Error && /^[A-Z][A-Z0-9_]+$/.test(error.message) ? error.message : "SKILLS_UNREADABLE" });
     }
   }
   return { checks, details };
@@ -205,7 +243,10 @@ export async function doctor(config: LoadedConfig, options: {
   checks.push({ component: "audio", ready: audio.ready, code: audio.code });
   const modules = await moduleChecks(config, options.moduleLoader);
   checks.push(...modules.checks);
-  const details = { platform: platform.id, ...(config.config.audio?.modelPath ? { voiceModel: basename(config.config.audio.modelPath) } : {}), ...modules.details };
+  const skills = await skillChecks(config);
+  checks.push(...skills.checks);
+  const details = { platform: platform.id, ...(config.config.audio?.modelPath ? { voiceModel: basename(config.config.audio.modelPath) } : {}),
+    ...modules.details, ...skills.details };
   checks.push({ component: "mcp", ready: config.config.mcp.mode === "none",
     code: config.config.mcp.mode === "none" ? "MCP_EXPLICITLY_DISABLED" : "MCP_REQUIRES_TOOL_ACCEPTANCE" });
   return { ready: checks.every((check) => check.ready), checks, ...(Object.keys(details).length ? { details } : {}) };

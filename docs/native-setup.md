@@ -230,7 +230,9 @@ settings and history are not touched, and no API key or token is written to
 interactive use.
 
 Claude Code sessions use the same persona (`AGENT.md`), workspace `AGENTS.md`,
-skills (owner only, exposed through a generated private plugin of symlinks),
+skills of the session's workspace and the workspaces it links, for everyone
+in it (one generated private plugin of symlinks per workspace; a linked
+workspace's skills are named `densemble-<id>:<skill>`, so names never clash),
 team personas, MCP allowlist, permission mode, `/stop`, `/model`, proactivity
 and file export as Copilot sessions. They load no user/project/local Claude
 settings, hooks, CLAUDE.md, memories, bundled skills or plugins of their own.
@@ -317,8 +319,8 @@ not start (`MCP_TOOL_ALLOWLIST_REQUIRED`). Use `"none"`, or run that bot on
 Copilot or Claude Code. File export, proactivity and module abilities are
 Densemble tools passed into the SDK directly; they are not MCP.
 
-Two things the other engines wire up are absent here. Owner skills
-(`skillDirectories`) are not mounted; a skill file is visible only if the agent
+Two things the other engines wire up are absent here. Workspace skills
+(`agent/skills`) are not mounted; a skill file is visible only if the agent
 reads it in the workspace. `permissionMode` has no approval callback for Cursor's
 own tools, so `manual` does not ask in Telegram before a shell command or a file
 edit. Guests are limited by the sandbox above. Export, proactivity and module
