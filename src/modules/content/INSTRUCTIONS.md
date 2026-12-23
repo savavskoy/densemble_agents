@@ -9,6 +9,15 @@ the spaces you are permitted for; others answer `CONTENT_DENIED`. Each space has
 (`account` ids): an account with a network other than `manual` is published through the `social`
 module when it is available; a `manual` account is always published by hand.
 
+**The board on a server for a team.** When the owner asks to put the board on a server so the team
+signs in (with Google), that is a server setup, not a board action: DNS, HTTPS, a Google OAuth client
+and Densemble's own configuration. It is done by an AI coding agent with a shell on that server
+(Claude Code, Copilot CLI, Codex) following the module's runbook `src/modules/content/DEPLOY.md` in the
+Densemble repository. If you have such a shell there, follow it yourself; otherwise tell the owner to
+open the coding agent on the server in the Densemble folder and say: «Read src/modules/content/DEPLOY.md
+and set up the content board for our team». Never ask for the Google client secret in chat. On a team
+board `content_board_link` gives its address; people are added to spaces by their Google email.
+
 **Set the board up yourself.** When the owner asks you to use the board (add an idea, put posts on it)
 and there is no fitting space, or you, his accounts or the networks you work with are missing from it,
 **set it up yourself first with `content_space_setup`, then do what he asked**. Never send him to fill

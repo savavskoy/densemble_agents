@@ -9,10 +9,20 @@ self-contained HTML file (`src/modules/content/web/ui.html`, served from `src/` 
 - On the owner's computer (`auth.mode: "local"`) the board opens from a link with a key,
   `http://127.0.0.1:4710/?key=<key>` (the ability `content_board_link` returns it). The server answers with
   a `content_session` cookie (HttpOnly, SameSite=Strict) and redirects to `/`. The visitor is the owner.
-- Every request must carry the cookie; a missing or wrong cookie gets `401 {ok:false, code:"CONTENT_DENIED"}`.
+- On a team board (`auth.mode: "google"`, setup in [DEPLOY.md](../DEPLOY.md)) people sign in with Google instead;
+  the keyed link is off. `GET /auth/login[?back=#p-…]` sends the browser to Google (authorization code flow with
+  PKCE, `state`, `nonce`, `prompt=select_account`; a short-lived `content_signin_<state>` cookie, SameSite=Lax, holds
+  each flow), `GET /auth/callback` checks the ID token (issuer, audience, `azp`, nonce, `sub`/`iat`/`exp`, RS256
+  signature by Google's keys) and a verified `email`, sets the `content_session` cookie (HttpOnly, SameSite=Strict,
+  `auth.sessionDays`) and redirects to `/` or the `back` link. A failed sign-in is an HTML page (`401`, `502` when
+  Google is out of reach) with the cause. `POST /auth/logout` clears the session. The visitor is the person with that
+  email; `owner.email` is the owner. On https both cookies are `Secure` and named with the `__Host-` prefix.
+- Every request must carry the cookie; a missing or wrong cookie gets `401 {ok:false, code:"CONTENT_DENIED"}`, on a
+  team board with `login: "/auth/login"` added.
 - `POST` requests must send `Content-Type: application/json` (uploads: any type) and an `Origin` equal to the
   board's own origin (browsers do this); otherwise `403`.
-- The `Host` header must be the configured host and port (DNS-rebinding guard).
+- The `Host` header must be the configured host and port, or the host of `web.publicUrl` (DNS-rebinding guard);
+  `Origin` may also be `web.publicUrl` (never its plain-http twin).
 
 ## Conventions
 
@@ -108,7 +118,7 @@ interface CommentInfo { id: string; author: string; authorName: string; text: st
 
 | Method and path | Body / query | Response |
 | --- | --- | --- |
-| `GET /api/me` | | `{ me: {email, name}, owner: boolean, spaces: SpaceInfo[], waiting: number }` |
+| `GET /api/me` | | `{ me: {email, name}, owner: boolean, ownerName: string, auth: "local" \| "google", spaces: SpaceInfo[], waiting: number }` |
 | `GET /api/board?space=<id>` | | `{ space: SpaceInfo, ideas: IdeaCard[] (open), posts: Card[], directions: DirectionInfo[], elephants: ElephantInfo[] }` |
 | `GET /api/waiting` | | `{ items: (Card & { spaceId, spaceName })[] }` — everything waiting on the viewer |
 | `GET /api/set-aside?space=<id>` | | `{ ideas: IdeaCard[] }` |

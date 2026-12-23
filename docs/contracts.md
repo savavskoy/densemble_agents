@@ -744,7 +744,10 @@ are entered only with the owner-run CLI `npm run social-setup -- <command>`. Own
 
 The `content` module (spec 012, 015; settings `modules.content.settings`, `optionalRequires:
 ["social"]`, data `runtimeDataPath/modules/content/`) is a board from ideas to scheduled posts,
-in spaces, served on a local address (default `127.0.0.1:4710`) from a keyed link, with a chat
+in spaces, served on a local address (default `127.0.0.1:4710`) from a keyed link for the owner, or
+for a team behind `web.publicUrl` with Google sign-in (`auth.mode: "google"`, secret
+`modules.content.googleClientSecret`; people known by their Google email; server runbook
+[`DEPLOY.md`](../src/modules/content/DEPLOY.md), Docker port override `docker/compose.content.yaml`), with a chat
 with the space's agent in each post through module conversations. Posts for `social` accounts
 are checked and scheduled through `social`'s API; without it they are published by hand. Data
 lives in embedded Postgres (PGlite) or a Postgres server; daily backup restores with

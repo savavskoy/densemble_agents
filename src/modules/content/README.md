@@ -34,6 +34,10 @@ through it; without it every post is published by hand.
 ### Settings (`modules.content.settings`)
 
 - `web.host` / `web.port`: where the board is served, default `127.0.0.1:4710`.
+- `web.publicUrl`: the address people open when the board sits behind a reverse proxy, e.g.
+  `https://board.example.com` (an origin only; plain `http` only on a loopback address).
+- `auth.mode`: `local` (default) — the owner alone, from a keyed link; `google` — a team board on a
+  server with Google sign-in, see [Team board on a server](#team-board-on-a-server).
 - `database.kind`: `embedded` (default; `<runtimeDataPath>/modules/content/db`) or `server` (a Postgres
   server whose URL is the secret `modules.content.databaseUrl` in the root `secrets.local.json`).
 - `owner.email`, `owner.name`: how the owner is recorded on approvals and edits (name defaults to the
@@ -49,6 +53,28 @@ through it; without it every post is published by hand.
 2. Create a space (simple or team), add its target accounts (the `social` account id with its network,
    or any id with network `manual`) and permit agents for it. Agents must also be listed in
    `modules.content.agents`.
+
+## Team board on a server
+
+With `auth.mode: "google"` the board is for a team: people sign in with Google and are known by
+their Google email. The owner adds members to spaces by that email; a person sees only the spaces
+they belong to, someone signed in but added nowhere sees none, and whoever signs in with
+`owner.email` is the owner. The keyed link is off in this mode.
+
+```json
+"web":   { "host": "127.0.0.1", "port": 4710, "publicUrl": "https://content.example.com" },
+"auth":  { "mode": "google", "clientId": "<id>.apps.googleusercontent.com" },
+"owner": { "email": "owner@gmail.com" }
+```
+
+The OAuth client's secret is `modules.content.googleClientSecret` in `secrets.local.json`; its
+redirect URI is `<web.publicUrl>/auth/callback`; HTTPS comes from a reverse proxy that keeps the
+`Host` header. Optional `auth.sessionDays` (default 30). **Setting it all up on a server — DNS,
+HTTPS, the Google client, Docker — is a runbook for an AI agent: [DEPLOY.md](DEPLOY.md).**
+
+Sessions are cookies signed with `<runtimeDataPath>/modules/content/signin.key` (its own key, apart
+from `board.key` of the keyed links); signing out forgets them in that browser, and deleting
+`signin.key` with a restart signs everyone out. Removing a person from a space takes effect at once.
 
 ## Board page and API
 
@@ -72,11 +98,12 @@ src/modules/content/
 ├── index.ts          module definition and wiring
 ├── abilities.ts      content_* abilities for agents
 ├── settings.ts       settings schema
+├── DEPLOY.md         runbook: the board for a team on a server (Google sign-in)
 ├── social.ts         the part of social's public API used (types from ../social/api.ts)
 ├── docs/http-api.md  the board's JSON API
 ├── db/               Postgres access (embedded and server) and migrations
 ├── core/             board rules, views, files, publisher, export, backup
 ├── model/            types and reasons
-├── web/              HTTP server and the board page
+├── web/              HTTP server, Google sign-in and the board page
 └── cli/restore.ts    restore from a backup
 ```

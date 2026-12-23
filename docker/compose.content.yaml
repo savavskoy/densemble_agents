@@ -1,0 +1,8 @@
+# The content board for a team (src/modules/content/DEPLOY.md): publishes the board's port on the host's loopback
+# only, for a reverse proxy (Caddy) on the same host to serve it over HTTPS. Inside the container the board listens on
+# 0.0.0.0:4710 (`modules.content.settings.web`). Always pass both files:
+#   docker compose -f docker/compose.yaml -f docker/compose.content.yaml up -d
+services:
+  densemble:
+    ports:
+      - "127.0.0.1:${DENSEMBLE_CONTENT_PORT:-4710}:4710"

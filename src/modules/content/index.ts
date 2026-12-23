@@ -13,10 +13,11 @@ import { Views } from "./core/views.js";
 import { openEmbedded, openServer, type Db } from "./db/db.js";
 import { migrate } from "./db/schema.js";
 import { ContentError, reasons } from "./model/reasons.js";
-import type { Actor } from "./model/types.js";
+import type { Person } from "./model/types.js";
 import type { ModuleContext, ModuleDefinition, ModuleInstance, ModuleJob } from "../core-api.js";
 import { contentSettingsSchema, type ContentSettings } from "./settings.js";
 import type { SocialApi } from "./social.js";
+import { GoogleSignIn } from "./web/google.js";
 import { WebServer } from "./web/server.js";
 
 /** The board page stays in `src/` (tsc does not copy it); the code root is the same from `src/` and `dist/`. */
@@ -24,8 +25,8 @@ const UI_PATH = "../../../src/modules/content/web/ui.html";
 const BACKUP_JOB = "backup";
 const DAY_MS = 86_400_000;
 
-async function boardKey(dataPath: string): Promise<string> {
-  const path = join(dataPath, "board.key");
+async function boardKey(dataPath: string, name = "board.key"): Promise<string> {
+  const path = join(dataPath, name);
   try {
     const key = (await readFile(path, "utf8")).trim();
     if (/^[A-Za-z0-9_-]{32,}$/.test(key)) return key;
@@ -61,7 +62,7 @@ export const module: ModuleDefinition<ContentSettings, undefined> = {
     const record = (code: string) => context.diagnostics.record(code);
     const db = await openDb(context);
     await migrate(db);
-    const owner: Actor = { kind: "person", email: settings.owner.email, name: settings.owner.name ?? context.core.ownerName ?? "Owner" };
+    const owner: Person = { kind: "person", email: settings.owner.email, name: settings.owner.name ?? context.core.ownerName ?? "Owner" };
     const files = new FileStore(join(context.dataPath, "files"), settings.maxUploadMegabytes * 1024 * 1024);
     const publisher = new Publisher(context.schedule, files, () => context.optional<SocialApi>("social"), record);
     const board = new Board(db, owner.email, {
@@ -77,9 +78,20 @@ export const module: ModuleDefinition<ContentSettings, undefined> = {
     const notices = new Notices(board, (agent, text, key) =>
       (agent !== null && context.core.notifyOwnerAs?.(agent, text, key) === true) || context.core.notifyOwner(text, key));
     publisher.board = board;
-    const views = new Views(board, owner.email, owner.kind === "person" ? owner.name : "Owner", (postId) => chat.thinking(postId));
+    const views = new Views(board, owner.email, owner.name, (postId) => chat.thinking(postId));
+    const key = await boardKey(context.dataPath);
+    const { auth, web: { publicUrl } } = settings;
+    let signIn;
+    if (auth.mode === "google" && publicUrl !== undefined) {
+      const clientSecret = context.core.secrets.get("googleClientSecret");
+      if (clientSecret === undefined) throw new ContentError("CONTENT_GOOGLE_SECRET_MISSING");
+      // Sign-in has its own key: the board key may sit in old keyed links, which must never make an owner session.
+      const signInKey = await boardKey(context.dataPath, "signin.key");
+      signIn = { client: new GoogleSignIn({ clientId: auth.clientId, clientSecret, redirectUri: `${publicUrl}/auth/callback`, key: signInKey }),
+        sessionDays: auth.sessionDays, key: signInKey };
+    }
     const web = new WebServer({
-      host: settings.web.host, port: settings.web.port, owner, key: await boardKey(context.dataPath), db, board, views, files, publisher,
+      host: settings.web.host, port: settings.web.port, owner, key, publicUrl, signIn, db, board, views, files, publisher,
       uiPath: fileURLToPath(new URL(UI_PATH, import.meta.url)), record,
       askIdea: (space, idea, author, text) => { void chat.askIdea(space, idea, author, text); },
       postModel: (space, post) => chat.model(space, post),

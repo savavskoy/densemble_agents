@@ -115,7 +115,7 @@ export const abilities: readonly AbilitySpec[] = [
   { name: "content_inbox", readOnly: true, input: schemas.content_inbox,
     description: "Comments people left for agents on posts in your spaces that no agent has read yet; reading marks them read." },
   { name: "content_board_link", readOnly: true, input: schemas.content_board_link,
-    description: "The link that opens the board in the owner's browser on this computer." },
+    description: "The link that opens the board: on the owner's computer a keyed link for the owner alone; on a team board with Google sign-in its address, where each person signs in and sees only their spaces." },
   { name: "content_export", input: schemas.content_export,
     description: "Write a space's ideas, posts, versions, approvals and comments as JSON and Markdown under content-exports/ in your workspace." },
 ];

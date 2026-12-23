@@ -13,8 +13,11 @@ import { ContentError, describe } from "../model/reasons.js";
 import type { Actor, Idea, Person, Post, Space } from "../model/types.js";
 import type { ConversationModels, SetModelResult } from "../../core-api.js";
 import { pickModel } from "../core/chat.js";
+import { backTo, type GoogleSignIn, sessionCookieValue, sessionPerson } from "./google.js";
 
 const COOKIE = "content_session";
+/** One flow cookie per sign-in in progress, named by its `state`, so two tabs signing in at once do not break each other. */
+const FLOW_COOKIE = "content_signin_";
 const JSON_LIMIT = 1_000_000;
 
 const STATUS: Readonly<Record<string, number>> = {
@@ -88,9 +91,16 @@ class HttpError extends Error {
 export interface WebOptions {
   host: string;
   port: number;
-  /** The visitor of a local board (the owner). */
-  owner: Actor;
+  /** The visitor of a local board; on a board with sign-in, whoever signs in with this email. */
+  owner: Person;
   key: string;
+  /** The address people open (behind a reverse proxy); absent: `http://host:port`. */
+  publicUrl?: string | undefined;
+  /**
+   * Google sign-in instead of the keyed link; sessions last `sessionDays` and are signed with `key`, kept apart from
+   * the board key that keyed links once carried.
+   */
+  signIn?: { client: GoogleSignIn; sessionDays: number; key: string } | undefined;
   db: Db;
   board: Board;
   views: Views;
@@ -107,7 +117,7 @@ export interface WebOptions {
   stopPost?(postId: string): boolean;
 }
 
-/** The board's web page and JSON API (docs/http-api.md), on a local address. */
+/** The board's web page and JSON API (docs/http-api.md): on a local address from a keyed link, or for a team with Google sign-in. */
 export class WebServer {
   private server: Server | undefined;
   private ui: string | undefined;
@@ -118,9 +128,12 @@ export class WebServer {
     this.options = options;
   }
 
-  get origin(): string { return `http://${this.options.host}:${this.options.port}`; }
+  get origin(): string { return this.options.publicUrl ?? this.direct; }
 
-  link(): string { return `${this.origin}/?key=${this.options.key}`; }
+  private get direct(): string { return `http://${this.options.host}:${this.options.port}`; }
+
+  /** Where the board opens: the keyed link on a local board; the plain address where people sign in. */
+  link(): string { return this.options.signIn === undefined ? `${this.origin}/?key=${this.options.key}` : `${this.origin}/`; }
 
   async start(): Promise<void> {
     this.ui = await readFile(this.options.uiPath, "utf8");
@@ -144,13 +157,26 @@ export class WebServer {
     const { host, port } = this.options;
     const hosts = new Set([`${host}:${port}`]);
     if (host === "127.0.0.1" || host === "localhost") { hosts.add(`127.0.0.1:${port}`); hosts.add(`localhost:${port}`); }
+    if (this.options.publicUrl !== undefined) hosts.add(new URL(this.options.publicUrl).host);
     return hosts;
   }
 
   private session(request: IncomingMessage): Actor | undefined {
-    const cookie = request.headers.cookie ?? "";
-    const match = new RegExp(`(?:^|;\\s*)${COOKIE}=([A-Za-z0-9_-]+)`).exec(cookie);
-    return match !== null && this.same(match[1] as string, this.token()) ? this.options.owner : undefined;
+    const value = cookieOf(request, this.named(COOKIE));
+    if (value === undefined) return undefined;
+    if (this.options.signIn === undefined) return this.same(value, this.token()) ? this.options.owner : undefined;
+    const person = sessionPerson(this.options.signIn.key, value);
+    // The owner keeps the name from the settings; everyone else is known by email and shown by the provider's name.
+    return person?.email === this.options.owner.email ? this.options.owner : person;
+  }
+
+  private get secure(): boolean { return this.origin.startsWith("https:"); }
+
+  /** On https, `__Host-`: the browser takes the cookie only from this exact host, never from a sibling subdomain. */
+  private named(name: string): string { return this.secure ? `__Host-${name}` : name; }
+
+  private cookie(name: string, value: string, maxAge: number, sameSite: "Strict" | "Lax"): string {
+    return `${this.named(name)}=${value}; HttpOnly; SameSite=${sameSite}; Path=/; Max-Age=${maxAge}${this.secure ? "; Secure" : ""}`;
   }
 
   /** The session cookie is derived from the key, so it survives restarts and dies with a new key. */
@@ -172,10 +198,11 @@ export class WebServer {
     try {
       if (!this.allowedHosts().has(request.headers.host ?? "")) throw new HttpError(421, "CONTENT_DENIED");
       const url = new URL(request.url ?? "/", this.origin);
-      if (request.method === "GET" && url.pathname === "/" && url.searchParams.has("key")) {
+      if (url.pathname.startsWith("/auth/")) return await this.auth(request, response, url);
+      if (request.method === "GET" && url.pathname === "/" && url.searchParams.has("key") && this.options.signIn === undefined) {
         if (!this.keyMatches(url.searchParams.get("key") ?? "")) throw new HttpError(401, "CONTENT_DENIED");
         const token = this.token();
-        response.writeHead(303, { location: "/", "set-cookie": `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000` });
+        response.writeHead(303, { location: "/", "set-cookie": this.cookie(COOKIE, token, 31_536_000, "Strict") });
         response.end();
         return;
       }
@@ -186,11 +213,66 @@ export class WebServer {
       }
       const actor = this.session(request);
       if (actor === undefined) throw new HttpError(401, "CONTENT_DENIED");
-      if (request.method === "POST" && request.headers.origin !== this.origin && !this.allowedOrigin(request.headers.origin)) throw new HttpError(403, "CONTENT_DENIED");
+      if (request.method === "POST" && !this.allowedOrigin(request.headers.origin)) throw new HttpError(403, "CONTENT_DENIED");
       await this.route(request, response, url, actor);
     } catch (caught) {
       this.fail(response, caught);
     }
+  }
+
+  /**
+   * Google sign-in (`auth.mode: "google"`): `/auth/login` goes to Google, `/auth/callback` comes back with the person,
+   * `POST /auth/logout` forgets them in this browser.
+   */
+  private async auth(request: IncomingMessage, response: ServerResponse, url: URL): Promise<void> {
+    const signIn = this.options.signIn;
+    if (signIn === undefined) throw new HttpError(404, "CONTENT_NOT_FOUND");
+    if (request.method === "GET" && url.pathname === "/auth/login") {
+      try {
+        const { location, flow, state } = signIn.client.begin(backTo(url.searchParams.get("back")));
+        // Lax: Google sends the browser back with a cross-site navigation.
+        response.writeHead(303, { location, "cache-control": "no-store", "set-cookie": this.cookie(FLOW_COOKIE + state, flow, 600, "Lax") });
+        response.end();
+      } catch (caught) {
+        this.signinFailed(response, caught);
+      }
+      return;
+    }
+    if (request.method === "GET" && url.pathname === "/auth/callback") {
+      // A state that is not one of ours names no cookie; the flow of a failed attempt simply expires.
+      const state = url.searchParams.get("state") ?? "";
+      const flow = /^[A-Za-z0-9_-]{16,64}$/.test(state) ? cookieOf(request, this.named(FLOW_COOKIE + state)) : undefined;
+      try {
+        const { person, back } = await signIn.client.finish(url.searchParams, flow);
+        const session = sessionCookieValue(signIn.key, person, signIn.sessionDays);
+        response.writeHead(303, { location: back, "cache-control": "no-store",
+          "set-cookie": [this.cookie(FLOW_COOKIE + state, "", 0, "Lax"), this.cookie(COOKIE, session, signIn.sessionDays * 86_400, "Strict")] });
+        response.end();
+      } catch (caught) {
+        this.signinFailed(response, caught);
+      }
+      return;
+    }
+    if (request.method === "POST" && url.pathname === "/auth/logout") {
+      if (!this.allowedOrigin(request.headers.origin)) throw new HttpError(403, "CONTENT_DENIED");
+      response.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store",
+        "set-cookie": this.cookie(COOKIE, "", 0, "Strict") });
+      response.end(JSON.stringify({ ok: true, login: "/auth/login" }));
+      return;
+    }
+    throw new HttpError(404, "CONTENT_NOT_FOUND");
+  }
+
+  /** A person, not a script, sees a failed sign-in: a short page with the cause and a way to try again. */
+  private signinFailed(response: ServerResponse, caught: unknown): void {
+    const code = caught instanceof ContentError ? caught.code : "CONTENT_SIGNIN_FAILED";
+    if (!(caught instanceof ContentError)) this.options.record("CONTENT_HTTP_FAILED");
+    this.options.record(code);
+    response.writeHead(code === "CONTENT_SIGNIN_UNAVAILABLE" ? 502 : 401, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store",
+      ...SECURITY_HEADERS });
+    response.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Вхід на дошку</title>
+<div style="font:16px system-ui,sans-serif;max-width:420px;margin:15vh auto;padding:0 16px;text-align:center">
+<h2>Не вдалося увійти</h2><p>${escapeHtml(describe(code))}</p><p><a href="/auth/login">Спробувати ще раз</a></p></div>\n`);
   }
 
   /**
@@ -241,7 +323,11 @@ export class WebServer {
   }
 
   private allowedOrigin(origin: string | undefined): boolean {
-    return origin !== undefined && [...this.allowedHosts()].some((host) => origin === `http://${host}`);
+    if (origin === undefined) return false;
+    if (origin === this.origin) return true;
+    // Direct local access over plain http, never `http://` + the public host (it would pass a page served over http there).
+    const publicHost = this.options.publicUrl === undefined ? undefined : new URL(this.options.publicUrl).host;
+    return [...this.allowedHosts()].some((host) => host !== publicHost && origin === `http://${host}`);
   }
 
   private fail(response: ServerResponse, caught: unknown): void {
@@ -253,7 +339,9 @@ export class WebServer {
     else if (caught instanceof z.ZodError) { status = 400; code = "CONTENT_BAD_INPUT"; }
     else this.options.record("CONTENT_HTTP_FAILED");
     if (response.headersSent) { response.destroy(); return; }
-    send(response, status, { ok: false, code, message: describe(code), ...(detail === undefined ? {} : { detail }) });
+    // On a board with sign-in, the page goes to `login` when the session is missing or over.
+    const login = status === 401 && this.options.signIn !== undefined ? { login: "/auth/login" } : {};
+    send(response, status, { ok: false, code, message: describe(code), ...(detail === undefined ? {} : { detail }), ...login });
   }
 
   private async body<T>(request: IncomingMessage, schema: z.ZodType<T>): Promise<T> {
@@ -285,7 +373,8 @@ export class WebServer {
       const spaces = await board.spaces(actor);
       const waiting = await board.waiting(actor);
       const me = actor.kind === "person" ? { email: actor.email, name: actor.name } : { email: "", name: actor.agentId };
-      return send(response, 200, { ok: true, me, owner: board.isOwner(actor), waiting: waiting.length,
+      return send(response, 200, { ok: true, me, owner: board.isOwner(actor), ownerName: this.options.owner.name,
+        auth: this.options.signIn === undefined ? "local" : "google", waiting: waiting.length,
         spaces: await Promise.all(spaces.map(async (space) => views.space(space, (await board.role(space.id, actor)) ?? "member"))) });
     }
     if (get && kind === "board") return send(response, 200, { ok: true, ...(await views.board_(spaceParam, actor)) });
@@ -536,6 +625,15 @@ const SECURITY_HEADERS = {
   "referrer-policy": "no-referrer",
   "content-security-policy": "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; frame-src 'self'; connect-src 'self'",
 };
+
+function cookieOf(request: IncomingMessage, name: string): string | undefined {
+  const match = new RegExp(`(?:^|;\\s*)${name}=([A-Za-z0-9_.-]+)`).exec(request.headers.cookie ?? "");
+  return match?.[1];
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+}
 
 function send(response: ServerResponse, status: number, body: unknown): void {
   response.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });

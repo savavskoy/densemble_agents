@@ -114,6 +114,9 @@ Update: `git pull`, then `build` and `up -d` again. Stop: `down`.
   the host administrator, who can read everything the container uses.
 - The bots answer only while the computer is awake and Docker runs. For 24/7, move the instance to
   a server (below).
+- The content board for a team on a server (Google sign-in, HTTPS): the runbook
+  [`src/modules/content/DEPLOY.md`](../src/modules/content/DEPLOY.md) and the port override
+  `docker/compose.content.yaml`.
 
 ## Moving an instance to another machine
 

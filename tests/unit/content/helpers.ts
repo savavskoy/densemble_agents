@@ -9,14 +9,14 @@ import { Publisher } from "../../../src/modules/content/core/publisher.js";
 import { Views } from "../../../src/modules/content/core/views.js";
 import { openEmbedded, type Db } from "../../../src/modules/content/db/db.js";
 import { migrate } from "../../../src/modules/content/db/schema.js";
-import type { Actor } from "../../../src/modules/content/model/types.js";
+import type { Actor, Person } from "../../../src/modules/content/model/types.js";
 import type { ConversationModels, ConverseRequest, ConverseResult, ModuleAgents, ModuleJob, ModuleSchedule,
   SetModelResult } from "../../../src/modules/core-api.js";
 import type { SocialApi, SocialCheck, SocialOutcome } from "../../../src/modules/content/social.js";
 
-export const OWNER: Actor = { kind: "person", email: "owner@example.com", name: "Owner" };
-export const SASHA: Actor = { kind: "person", email: "sasha@example.com", name: "Sasha" };
-export const STRANGER: Actor = { kind: "person", email: "nobody@example.com", name: "Nobody" };
+export const OWNER: Person = { kind: "person", email: "owner@example.com", name: "Owner" };
+export const SASHA: Person = { kind: "person", email: "sasha@example.com", name: "Sasha" };
+export const STRANGER: Person = { kind: "person", email: "nobody@example.com", name: "Nobody" };
 export const agent = (agentId: string, ownerWord = false): Actor => ({ kind: "agent", agentId, ownerWord });
 /** An agent answering `speaker` in a post's chat on the board. */
 export const answering = (agentId: string, speaker: Actor): Actor =>

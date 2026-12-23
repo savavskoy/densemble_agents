@@ -648,9 +648,19 @@ async function api(path, body, raw){
   const r = await fetch(path, body === undefined ? {} : raw ? {method:'POST', body, headers:{'content-type': body.type || 'application/octet-stream'}}
     : {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(body)});
   let data = null; try{ data = await r.json(); }catch(_){ data = null; }
-  if(r.status === 401){ S.denied = true; denied(); throw Object.assign(new Error('Потрібне посилання з ключем'), {code:'DENIED'}); }
+  if(r.status === 401){ S.denied = true;
+    // дошка з входом через Google: до Google, а потім назад на той самий пост чи ідею
+    if(data?.login) location.href = data.login + (location.hash ? '?back=' + encodeURIComponent(location.hash) : ''); else denied();
+    throw Object.assign(new Error('Потрібен вхід'), {code:'DENIED'}); }
   if(!data || data.ok === false) throw Object.assign(new Error(data?.message || `Помилка ${r.status}`), {code:data?.code, detail:data?.detail, status:r.status});
   return data;
+}
+async function logout(){
+  try{ await fetch('/auth/logout', {method:'POST'}); }catch(_){ /* the cookie may already be gone */ }
+  S.denied = true;
+  document.body.innerHTML = `<div style="margin:auto;max-width:420px;text-align:center;padding:24px">
+    <h2 style="font:800 22px var(--disp);color:var(--ink)">Ви вийшли з дошки</h2>
+    <p><a class="b p" href="/auth/login">Увійти знову</a></p></div>`;
 }
 function denied(){
   document.body.innerHTML = `<div style="margin:auto;max-width:420px;text-align:center;padding:24px">
@@ -664,7 +674,7 @@ const post = id => posts().find(p => p.id === id);
 async function boot(){
   try{
     const me = await api('/api/me');
-    S.me = me.me; S.owner = me.owner; S.spaces = me.spaces;
+    S.me = me.me; S.owner = me.owner; S.ownerName = me.ownerName; S.auth = me.auth; S.spaces = me.spaces;
     let saved = null; try{ saved = localStorage.getItem('content.space'); }catch(_){ saved = null; }
     S.spaceId = (S.spaces.find(s => s.id === saved) || S.spaces[0])?.id || null;
     if(S.spaceId) await loadBoard(); else render();
@@ -1056,7 +1066,7 @@ const waits = c => !!c.waits;
 // «Чекає на мене» — лише в командному просторі: у простому все на дошці і так чекає на власника
 const mineView = () => S.mine && space()?.kind==='team';
 const members = () => { const sp = space(); if(!sp) return [];
-  return [{name:S.me?.name || 'Власник', agent:false}, ...sp.members.map(m => ({name:m.name, agent:false})), ...sp.agents.map(a => ({name:a, agent:true}))]; };
+  return [{name:S.ownerName || 'Власник', agent:false, owner:true}, ...sp.members.map(m => ({name:m.name, email:m.email, agent:false})), ...sp.agents.map(a => ({name:a, agent:true}))]; };
 const draftsLeft = () => posts().filter(p => p.column==='drafts' && elOk(p)).map(p => p.id);
 function renderTop(){
   const sp = space();
@@ -1126,7 +1136,10 @@ function draw(){
   const B = $('board');
   if(!space()){
     B.className = 'board asidev';
-    B.innerHTML = `<h2>Простору ще немає</h2><p>Попросіть агента: «налаштуй дошку контенту» — він сам створить простір, додасть себе і ваші соцмережі.
+    B.innerHTML = !S.owner && S.auth==='google'
+      ? `<h2>Вас ще не додали до простору</h2><p>Попросіть власника дошки додати ваш email <b>${esc(S.me?.email || '')}</b> до потрібного простору, і оновіть сторінку.</p>
+        <button class="b" data-act="logout">Увійти іншим обліковим записом</button>`
+      : `<h2>Простору ще немає</h2><p>Попросіть агента: «налаштуй дошку контенту» — він сам створить простір, додасть себе і ваші соцмережі.
       ${S.owner ? 'Або створіть простір тут.' : ''}</p>${S.owner ? `<button class="b p" data-act="newSpace">+ Створити простір</button>` : ''}`;
     return renderModal();
   }
@@ -1613,12 +1626,13 @@ function settings(){
       row(`<span class="nb" style="background:${s.id===S.spaceId?'var(--terra)':'#aaa'}">${esc(s.name[0])}</span>`, esc(s.name), s.kind==='team' ? 'команда' : 'простий',
         s.id===S.spaceId ? '<span class="pill ok">відкрито</span>' : `<button class="b" data-act="spaceGo" data-id="${esc(s.id)}">Відкрити</button>`)).join('')}
       ${owner ? `<div class="avr"><button class="b" data-act="newSpace">+ Новий простір</button></div>` : ''}` : '';
-  if(!sp){ $('dlgB').innerHTML = `<h3>Налаштування</h3>${spaces}<div class="dlg-a"><button class="b p" data-act="dlgNo">Готово</button></div>`; $('dlgB').classList.add('wide'); return $('dlg').classList.remove('hide'); }
+  const me = S.auth==='google' ? row(ava(S.me?.name || '?'), esc(S.me?.name || ''), `увійшли як ${esc(S.me?.email || '')}`, '<button class="b" data-act="logout">Вийти</button>') : '';
+  if(!sp){ $('dlgB').innerHTML = `<h3>Налаштування</h3>${spaces}${me}<div class="dlg-a"><button class="b p" data-act="dlgNo">Готово</button></div>`; $('dlgB').classList.add('wide'); return $('dlg').classList.remove('hide'); }
   const rm = (act, id) => owner ? `<button class="b gh ic" data-act="${act}" data-id="${esc(id)}" title="Прибрати">×</button>` : '';
   $('dlgB').innerHTML = `<h3>Налаштування простору</h3>
     <label class="fl"><input id="spaceIn" value="${esc(sp.name)}" maxlength="80" ${owner?'':'disabled'}></label>
     <div class="fl" style="margin-bottom:4px">Аватарки</div>
-    ${members().map(p => row(ava(p.name, 'lg', p.agent), esc(p.name), p.agent ? 'агент' : p.name===S.me?.name ? 'ти · власник' : 'учасник',
+    ${members().map(p => row(ava(p.name, 'lg', p.agent), esc(p.name), p.agent ? 'агент' : p.owner ? (S.owner ? 'ти · власник' : 'власник') : p.email===S.me?.email ? 'ти · учасник' : 'учасник',
       `<button class="b" data-act="avPick" data-n="${esc(p.name)}">${AV[p.name] ? 'Змінити' : 'Завантажити'}</button>
       ${AV[p.name] ? `<button class="b gh ic" data-act="avRm" data-n="${esc(p.name)}" title="Прибрати фото">×</button>` : ''}`)).join('')}
     <div class="fl" style="margin:14px 0 4px">Мережі простору</div>
@@ -1632,6 +1646,7 @@ function settings(){
         `<label class="pill" style="cursor:pointer;gap:5px" title="Може апрувнути пост і пустити його в чергу планування"><input type="checkbox" data-act="approverToggle" data-id="${esc(m.email)}" ${m.approver?'checked':''} ${owner?'':'disabled'}> апрувер</label>${rm('memberRm', m.email)}`)).join('') || '<div class="dlg-t">Ще немає.</div>'}
       ${owner ? `<div class="avr" style="gap:6px">${input('memEmail','email')}${input('memName','імʼя')}<button class="b" data-act="memberAdd">+</button></div>` : ''}` : ''}
     ${spaces}
+    ${me ? `<div class="fl" style="margin:14px 0 4px">Ви</div>${me}` : ''}
     <div class="dlg-a"><button class="b p" data-act="setDone">Готово</button></div>`;
   $('dlgB').classList.add('wide'); $('dlg').classList.remove('hide');
 }
@@ -1733,6 +1748,7 @@ async function act(a, el){
     case 'calNet': { const n = el.dataset.n; S.calOff.has(n) ? S.calOff.delete(n) : S.calOff.add(n); return render(); }
     case 'calDay': return calDay(+el.dataset.t);
     case 'settings': return settings();
+    case 'logout': return logout();
     case 'avPick': S.avFor = el.dataset.n; return $('avIn').click();
     case 'avRm': delete AV[el.dataset.n]; saveAv(); render(); return settings();
     case 'setDone': {

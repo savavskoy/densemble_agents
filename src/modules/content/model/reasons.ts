@@ -33,6 +33,10 @@ export const reasons: Readonly<Record<string, ModuleReason>> = {
   CONTENT_MODEL_UNKNOWN: r("Агент не може відповідати цією моделлю.", "Виберіть модель зі списку в чаті допису."),
   CONTENT_MODEL_UNAVAILABLE: r("Densemble зараз не може змінити модель агента.", "Спробуйте трохи згодом; агент відповідає попередньою моделлю."),
   CONTENT_BACKUP_FAILED: r("Не вдалося зробити резервну копію дошки.", "Перевірте папку backup.directory і вільне місце; копія повториться наступного дня."),
+  CONTENT_SIGNIN_UNAVAILABLE: r("Сервер дошки зараз не може зв'язатися з Google.", "Спробуйте за хвилину; якщо повторюється, перевірте вихід сервера в інтернет (oauth2.googleapis.com)."),
+  CONTENT_SIGNIN_FAILED: r("Вхід через Google не завершився: сторінка входу застаріла або Google не підтвердив вхід.", "Відкрийте дошку й увійдіть ще раз; якщо повторюється, перевірте auth.clientId, секрет modules.content.googleClientSecret і redirect URI <web.publicUrl>/auth/callback в OAuth-клієнті Google."),
+  CONTENT_SIGNIN_EMAIL: r("Google не підтвердив email цього облікового запису.", "Увійдіть обліковим записом Google із підтвердженим email: власник додає людей на дошку саме за email."),
+  CONTENT_GOOGLE_SECRET_MISSING: r("Для входу через Google бракує секрету OAuth-клієнта.", "Додайте modules.content.googleClientSecret у secrets.local.json (src/modules/content/DEPLOY.md) і перезапустіть Densemble."),
 };
 
 export class ContentError extends Error {
