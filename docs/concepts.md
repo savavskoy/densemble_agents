@@ -58,7 +58,9 @@ How this maps to the configuration today:
   workspaces' folders, e.g. a management workspace that reads the team's shared
   and technical knowledge in one conversation. It passes skills the same way:
   a session gets the skills in `agent/skills` of its own workspace and of the
-  workspaces it links, never those of a workspace that links it.
+  workspaces it links, never those of a workspace that links it. Densemble's own
+  skills (how to use reminders and file export) come with Densemble and reach
+  every session.
 - A workspace is a plain local folder. It may be a Git repository, but Densemble
   does not use Git.
 

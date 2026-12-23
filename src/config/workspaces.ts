@@ -34,6 +34,8 @@ export interface WorkspaceConfig {
 
 /** Reserved selector for the owner's service workspace (the pre-multi-user default). */
 export const DEFAULT_WORKSPACE_ID = "default";
+/** Reserved for Densemble's built-in skills, whose Claude plugin is `densemble-core` like a linked workspace's. */
+export const BUILTIN_SKILLS_ID = "core";
 
 export function isAuthorizedUser(config: Pick<WorkspaceConfig, "ownerId" | "users">, userId: number): boolean {
   return userId === config.ownerId || (config.users ?? []).some((user) => user.telegramUserId === userId);
@@ -114,7 +116,9 @@ export function resolveWorkspaces(
   const resolved: WorkspaceDefinition[] = [];
   const ids = new Set<string>();
   for (const definition of config.workspaces ?? []) {
-    if (definition.id === DEFAULT_WORKSPACE_ID || ids.has(definition.id)) throw new ConfigError("WORKSPACE_DUPLICATE");
+    if (definition.id === DEFAULT_WORKSPACE_ID || definition.id === BUILTIN_SKILLS_ID || ids.has(definition.id)) {
+      throw new ConfigError("WORKSPACE_DUPLICATE");
+    }
     ids.add(definition.id);
     const memberIds = members(definition);
     if (!memberIds.every((member) => isAuthorizedUser(config, member))) throw new ConfigError("WORKSPACE_MEMBER_UNAUTHORIZED");

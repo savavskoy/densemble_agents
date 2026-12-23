@@ -28,6 +28,7 @@ function base(manual: boolean) {
   roots.push(root);
   const workspace = join(root, "workspace");
   mkdirSync(workspace, { recursive: true });
+  mkdirSync(join(root, "claude-home"));
   const canonical = join(root, "AGENT.md");
   writeFileSync(canonical, "Synthetic persona.");
   const config: LoadedConfig = {
@@ -192,7 +193,7 @@ async function claude(options: { manual?: boolean; agents?: string[]; owner?: bo
     const host: Fake = {
       options: value,
       start: vi.fn(async (handlers: ClaudeHandlers) => { host.handlers = handlers; return { version: CLAUDE_CODE_VERSION, authenticated: true,
-        commands: [], models: [{ value: "sonnet", resolvedModel: "claude-sonnet-5-5", displayName: "Sonnet" }] }; }),
+        commands: ["densemble-core:file-export", "densemble-core:proactivity"], models: [{ value: "sonnet", resolvedModel: "claude-sonnet-5-5", displayName: "Sonnet" }] }; }),
       stop: vi.fn(async () => ({ forced: false })), onFailure: () => () => undefined, send: vi.fn(),
       interrupt: vi.fn(async () => undefined), setModel: vi.fn(async () => undefined),
     };

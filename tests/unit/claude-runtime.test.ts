@@ -14,6 +14,8 @@ import type { ControlledRuntime } from "../../src/agents/contracts.js";
 import { scope, until } from "./session-runtime-fixtures.js";
 import { staticGitProtection, type GitProtection } from "../../src/agents/git-guard.js";
 
+// Densemble's own skills (src/skills) reach every session after its workspace skills.
+const BUILTIN = ["densemble-core:file-export", "densemble-core:proactivity"];
 const roots: string[] = [];
 const runtimes: ControlledRuntime[] = [];
 afterEach(async () => {
@@ -57,7 +59,7 @@ function setup(overrides: { init?: Partial<ClaudeInit>; manual?: boolean; skill?
   };
   const hosts: Fake[] = [];
   const init: ClaudeInit = {
-    version: CLAUDE_CODE_VERSION, authenticated: true, commands: overrides.skill ? ["densemble:demo-skill"] : [],
+    version: CLAUDE_CODE_VERSION, authenticated: true, commands: [...(overrides.skill ? ["densemble:demo-skill"] : []), ...BUILTIN],
     models: [{ value: "default", resolvedModel: "claude-opus-5-5", displayName: "Default" },
       { value: "sonnet", resolvedModel: "claude-sonnet-5-5", displayName: "Sonnet" }],
     ...overrides.init,
@@ -113,7 +115,7 @@ describe("Claude Code runtime", () => {
     expect(options.disallowedTools).toContain("AskUserQuestion");
     expect(options.tools).toContain("Agent");
     expect(Object.keys(options.agents ?? {})).toEqual(["synthetic-worker"]);
-    expect(options.skills).toEqual(["densemble:demo-skill"]);
+    expect(options.skills).toEqual(["densemble:demo-skill", ...BUILTIN]);
     const plugin = (options.plugins as { path: string }[])[0]!.path;
     expect(plugin.startsWith(join(home, "densemble-plugins"))).toBe(true);
     expect(existsSync(join(plugin, "skills", "demo-skill", "SKILL.md"))).toBe(true);
@@ -136,7 +138,7 @@ describe("Claude Code runtime", () => {
       await expect(open()).rejects.toThrow(code);
       expect(hosts[0]!.stop).toHaveBeenCalled();
     }
-    const { open } = setup({ skill: true, init: { commands: [] } });
+    const { open } = setup({ skill: true, init: { commands: BUILTIN } });
     await expect(open()).rejects.toThrow("CLAUDE_SKILLS_UNAVAILABLE");
   });
   it("resumes existing history and refuses a non-empty session whose history is missing", async () => {
@@ -391,8 +393,8 @@ describe("Claude Code non-owner boundary", () => {
     const identity = { ...f.identity, scope: guest };
     await f.runtime.open({ session: { ...f.session, scope: guest, workspace: shared }, onEvent: () => undefined, emptyHistory: true });
     const options = f.hosts[0]!.options!;
-    expect(options.skills).toEqual([]);
-    expect(options.plugins).toEqual([]);
+    expect(options.skills).toEqual(BUILTIN);
+    expect(options.plugins).toHaveLength(1);
     expect((options.systemPrompt as { append: string }).append).toContain("Work only inside the current workspace directory");
     await f.runtime.execute({ kind: "send", identity, input: { text: "x", images: [], attachmentIds: [], notices: [] } });
     const ask = (input: Record<string, unknown>, blockedPath?: string) => options.canUseTool!("Read", input,
@@ -433,7 +435,7 @@ describe("Claude Code non-owner boundary", () => {
 
 describe("workspace skills (spec 016)", () => {
   const commands = ["densemble:demo-skill", "densemble:ceo", "densemble:mgr", "densemble:optimate", "densemble:fresh",
-    "densemble-manager:mgr", "densemble-manager:fresh", "densemble-smm:optimate"];
+    "densemble-manager:mgr", "densemble-manager:fresh", "densemble-smm:optimate", ...BUILTIN];
   function skill(workspace: string, folder: string, name = folder): void {
     mkdirSync(join(workspace, "agent", "skills", folder), { recursive: true });
     writeFileSync(join(workspace, "agent", "skills", folder, "SKILL.md"), `---\nname: ${name}\ndescription: ${name}\n---\nBody`);
@@ -471,15 +473,16 @@ describe("workspace skills (spec 016)", () => {
     const member = f.hosts.at(-1)!.options!;
     await f.runtime.open({ session: { ...f.session, id: randomUUID(), workspace: manager }, onEvent: () => undefined, emptyHistory: true });
     const owner = f.hosts.at(-1)!.options!;
-    expect(member.skills).toEqual(["densemble:mgr"]);
+    expect(member.skills).toEqual(["densemble:mgr", ...BUILTIN]);
     expect(owner.skills).toEqual(member.skills);
     expect(owner.plugins).toEqual(member.plugins);
   });
   it("gives a parent its children's skills under their workspace id, and a child nothing from the parent", async () => {
     const { ceo, manager, smm, openIn } = company();
-    expect((await openIn(ceo)).skills).toEqual(["densemble:ceo", "densemble:optimate", "densemble-manager:mgr", "densemble-smm:optimate"]);
-    expect((await openIn(manager)).skills).toEqual(["densemble:mgr"]);
-    expect((await openIn(smm)).skills).toEqual(["densemble:optimate"]);
+    expect((await openIn(ceo)).skills)
+      .toEqual(["densemble:ceo", "densemble:optimate", "densemble-manager:mgr", "densemble-smm:optimate", ...BUILTIN]);
+    expect((await openIn(manager)).skills).toEqual(["densemble:mgr", ...BUILTIN]);
+    expect((await openIn(smm)).skills).toEqual(["densemble:optimate", ...BUILTIN]);
   });
   it("refuses a skill the session does not have, whoever asks", async () => {
     const { f, manager, guest } = company();
@@ -491,6 +494,7 @@ describe("workspace skills (spec 016)", () => {
     expect(await f.hook("Skill", { skill: "densemble-smm:optimate" })).toBe("deny");
     expect(await f.hook("Skill", { skill: "densemble:mgr" })).toBe("ask");
     expect(await f.hook("Skill", { skill: "mgr" })).toBe("ask");
+    expect(await f.hook("Skill", { skill: "densemble-core:proactivity" })).toBe("ask");
     expect(f.diagnostics.record).toHaveBeenCalledWith("TOOL_SKILL_UNAVAILABLE");
   });
   it("lets a member read its own skill plugins but no other service path", async () => {
@@ -512,17 +516,17 @@ describe("workspace skills (spec 016)", () => {
     const before = (await openIn(manager)).plugins as { path: string }[];
     skill(manager, "fresh");
     const after = await openIn(manager);
-    expect(after.skills).toEqual(["densemble:fresh", "densemble:mgr"]);
+    expect(after.skills).toEqual(["densemble:fresh", "densemble:mgr", ...BUILTIN]);
     expect((after.plugins as { path: string }[])[0]!.path).not.toBe(before[0]!.path);
     expect(existsSync(join(before[0]!.path, "skills", "mgr"))).toBe(true);
   });
   it("does not follow a skill folder or skills folder that is a link", async () => {
     const { f, manager, smm, openIn } = company();
     symlinkSync(join(f.workspace, "agent", "skills", "demo"), join(manager, "agent", "skills", "linked"));
-    expect((await openIn(manager)).skills).toEqual(["densemble:mgr"]);
+    expect((await openIn(manager)).skills).toEqual(["densemble:mgr", ...BUILTIN]);
     rmSync(join(smm, "agent"), { recursive: true });
     symlinkSync(join(f.workspace, "agent"), join(smm, "agent"));
-    expect((await openIn(smm)).skills).toEqual([]);
+    expect((await openIn(smm)).skills).toEqual(BUILTIN);
   });
 });
 

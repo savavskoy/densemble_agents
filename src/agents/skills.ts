@@ -1,12 +1,16 @@
 import { lstat, readdir, readFile, realpath } from "node:fs/promises";
-import type { Dirent } from "node:fs";
+import { realpathSync, type Dirent } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_WORKSPACE_ID, linkedWorkspaces, type LoadedConfig } from "../config/index.js";
+import { fileURLToPath } from "node:url";
+import { BUILTIN_SKILLS_ID, DEFAULT_WORKSPACE_ID, linkedWorkspaces, type LoadedConfig } from "../config/index.js";
 import { RuntimeError } from "./contracts.js";
 
 export interface ServiceSkill { name: string; path: string }
-/** One workspace's share of a session's skills; `own` marks the session's workspace itself. */
-export interface WorkspaceSkills { id: string; path: string; own: boolean; skills: ServiceSkill[]; skipped: number }
+/**
+ * One source of a session's skills: a workspace (`own` marks the session's workspace itself) or Densemble's
+ * built-in skills (`id` "core"). `directory` is the folder the skills are read from.
+ */
+export interface WorkspaceSkills { id: string; path: string; directory: string; own: boolean; skills: ServiceSkill[]; skipped: number }
 
 /** The folder a workspace keeps its skills in, next to its agents (spec 016). */
 export function workspaceSkillsPath(workspace: string): string {
@@ -24,11 +28,24 @@ function skillName(text: string, fallback: string): string {
 }
 
 /**
- * Skills of one workspace: each real subdirectory of `<workspace>/agent/skills` holding a regular SKILL.md.
- * Links are never followed, neither for the folder itself nor for a skill or its SKILL.md; `skipped` counts them.
+ * Densemble's own skills: instructions for its own tools (reminders, file export), shipped in `src/skills` under
+ * the code root (the same root from `src/` and `dist/`) and given to every session that has those tools.
  */
-export async function workspaceSkills(workspace: string): Promise<{ skills: ServiceSkill[]; skipped: number }> {
-  const directory = workspaceSkillsPath(workspace);
+export function builtinSkillsPath(codeRoot = fileURLToPath(new URL("../../", import.meta.url))): string {
+  // Canonical, so a code root reached through a link is not mistaken for a linked skills folder.
+  try { return realpathSync(join(codeRoot, "src", "skills")); } catch { return join(codeRoot, "src", "skills"); }
+}
+
+/** Skills of one workspace: see `skillsIn`. */
+export function workspaceSkills(workspace: string): Promise<{ skills: ServiceSkill[]; skipped: number }> {
+  return skillsIn(workspaceSkillsPath(workspace));
+}
+
+/**
+ * Skills in a folder: each real subdirectory holding a regular SKILL.md. Links are never followed, neither for
+ * the folder itself nor for a skill or its SKILL.md; `skipped` counts them.
+ */
+export async function skillsIn(directory: string): Promise<{ skills: ServiceSkill[]; skipped: number }> {
   let entries: Dirent[];
   try {
     if (!(await lstat(directory)).isDirectory() || await realpath(directory) !== directory) return { skills: [], skipped: 1 };
@@ -59,13 +76,16 @@ export async function workspaceSkills(workspace: string): Promise<{ skills: Serv
 
 /**
  * The skills a session in `workspace` gets: its own workspace's and those of every workspace it links, own
- * first. Who is talking does not matter, and a linked workspace passes nothing back to the one linking it.
+ * first, then Densemble's built-in skills. Who is talking does not matter, and a linked workspace passes
+ * nothing back to the one linking it. `builtin` overrides the built-in folder (tests).
  */
-export async function sessionSkills(config: LoadedConfig, workspace: string): Promise<WorkspaceSkills[]> {
+export async function sessionSkills(config: LoadedConfig, workspace: string, builtin = builtinSkillsPath()): Promise<WorkspaceSkills[]> {
   const own = (config.config.workspaces ?? []).find((entry) => entry.path === workspace);
   const reach = [
-    { id: own?.id ?? DEFAULT_WORKSPACE_ID, path: workspace, own: true },
-    ...linkedWorkspaces(config.config, workspace).map((entry) => ({ id: entry.id, path: entry.path, own: false })),
+    { id: own?.id ?? DEFAULT_WORKSPACE_ID, path: workspace, directory: workspaceSkillsPath(workspace), own: true },
+    ...linkedWorkspaces(config.config, workspace)
+      .map((entry) => ({ id: entry.id, path: entry.path, directory: workspaceSkillsPath(entry.path), own: false })),
+    { id: BUILTIN_SKILLS_ID, path: builtin, directory: builtin, own: false },
   ];
-  return Promise.all(reach.map(async (entry) => ({ ...entry, ...await workspaceSkills(entry.path) })));
+  return Promise.all(reach.map(async (entry) => ({ ...entry, ...await skillsIn(entry.directory) })));
 }

@@ -449,6 +449,14 @@ describe("explicit private/group/forum bindings", () => {
       expect(load).toThrow("WORKSPACE_LINK_INVALID");
     }
   });
+  it("reserves the workspace ids default and core (core names Densemble's own skills)", () => {
+    const path = join(root, "knowledge-core");
+    mkdirSync(path);
+    for (const id of ["default", "core"]) {
+      config.workspaces = [{ id, name: "Reserved", access: "private", ownerUserId: 101, path, agentIds: ["helper-one"] }];
+      expect(load).toThrow("WORKSPACE_DUPLICATE");
+    }
+  });
   it("allows a workspace to share its exact root with agent sources but not an ancestor or descendant", () => {
     const externalSecrets = join(root, "secrets.local.json");
     copyFileSync(join(source, "secrets.local.json"), externalSecrets);

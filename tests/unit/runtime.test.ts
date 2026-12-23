@@ -1,3 +1,4 @@
+import { builtinSkillsPath } from "../../src/agents/skills.js";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -96,7 +97,7 @@ describe("pinned Copilot runtime adapter", () => {
     expect(settings.customAgents).toHaveLength(2);
     expect(settings.customAgents?.[1]).toMatchObject({ name: "synthetic-worker", model: "model-two" });
     expect(settings.customAgents?.[1]).not.toHaveProperty("infer");
-    expect(settings.skillDirectories).toEqual([join(f.config.config.workspacePath, "agent", "skills")]);
+    expect(settings.skillDirectories).toEqual([join(f.config.config.workspacePath, "agent", "skills"), builtinSkillsPath()]);
     expect(settings.enableSkills).toBe(true);
     expect(settings.enableSessionStore).toBe(false);
     expect(settings.excludedTools).toContain("session_store_sql");

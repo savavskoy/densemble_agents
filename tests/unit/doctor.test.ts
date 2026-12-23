@@ -240,12 +240,14 @@ describe("skill diagnostics (spec 016)", () => {
         ] } });
       expect(report.checks).toEqual([
         { component: "skills-config", ready: true, code: "SKILL_DIRECTORIES_IGNORED", count: 1 },
-        { component: "skills:default", ready: true, code: "SKILLS_READY", count: 1 },
-        { component: "skills:ceo", ready: true, code: "SKILLS_READY", count: 2 },
-        { component: "skills:manager", ready: true, code: "SKILLS_READY", count: 1 },
+        { component: "skills:default", ready: true, code: "SKILLS_READY", count: 3 },
+        { component: "skills:ceo", ready: true, code: "SKILLS_READY", count: 4 },
+        { component: "skills:manager", ready: true, code: "SKILLS_READY", count: 3 },
       ]);
-      expect(report.details).toMatchObject({ "skills:default": "own: bank", "skills:ceo": "own: numbers; manager: lessons",
-        "skills:manager": "own: lessons" });
+      // Densemble's own skills reach every workspace.
+      const core = "core: file-export, proactivity";
+      expect(report.details).toMatchObject({ "skills:default": `own: bank; ${core}`,
+        "skills:ceo": `own: numbers; manager: lessons; ${core}`, "skills:manager": `own: lessons; ${core}` });
       expect(report.details["skills-config"]).toContain(join(main, "extra"));
       expect(report.details["skills-config"]).toContain("agent/skills");
     } finally { rmSync(root, { recursive: true, force: true }); }

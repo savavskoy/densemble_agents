@@ -232,7 +232,8 @@ interactive use.
 Claude Code sessions use the same persona (`AGENT.md`), workspace `AGENTS.md`,
 skills of the session's workspace and the workspaces it links, for everyone
 in it (one generated private plugin of symlinks per workspace; a linked
-workspace's skills are named `densemble-<id>:<skill>`, so names never clash),
+workspace's skills are named `densemble-<id>:<skill>`, so names never clash;
+Densemble's own skills for reminders and file export are `densemble-core:<skill>`),
 team personas, MCP allowlist, permission mode, `/stop`, `/model`, proactivity
 and file export as Copilot sessions. They load no user/project/local Claude
 settings, hooks, CLAUDE.md, memories, bundled skills or plugins of their own.

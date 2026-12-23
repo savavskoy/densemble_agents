@@ -29,6 +29,10 @@ explicitly if launched from elsewhere.
   still loads; only its main-workspace `agent/skills` entry has an effect, and
   `doctor` names every other entry (`SKILL_DIRECTORIES_IGNORED`). `doctor` lists
   each workspace's skills and their source (`skills:<workspace>`).
+- Densemble's own skills ship in `src/skills` (`proactivity`, `file-export`): the
+  instructions for its own tools. Every Claude Code and Copilot session gets them
+  after its workspace skills, on any instance and with no configuration; in Claude
+  Code they are `densemble-core:<skill>`. The workspace id `core` is reserved for them.
 - `runtimeDataPath` (SQLite/media) and `runtimeHomePath` (service Copilot OAuth and
   history) must exist, be mutually disjoint, and not overlap the workspace or
   interactive CLI home. `interactiveHomePath` defaults to the user's `.copilot`.
