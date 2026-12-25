@@ -2,7 +2,7 @@ import Database from "better-sqlite3";
 import { mkdirSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import type { Scope } from "../../core-api.js";
-import type { Capability, CapabilityHealth, HealthState, Post, PostState } from "../model/types.js";
+import type { Capability, CapabilityHealth, CommentState, HealthState, Post, PostState } from "../model/types.js";
 
 export interface PostRecord {
   id: string;
@@ -26,6 +26,8 @@ export interface PostRecord {
   revision: number;
   /** Original caller content, before tracked-link rewriting, used for reschedule deduplication. */
   originalPost?: Post;
+  /** The first comment once the post is out (spec 017); null while none was attempted. */
+  comment: { state: CommentState; id: string | null; code: string | null } | null;
 }
 
 export interface NoticeRow {
@@ -50,6 +52,7 @@ interface PostRow {
   id: string; idem: string; account: string; network: string; state: PostState; due_at: number; created_at: number;
   updated_at: number; scheduled_by: string; scope_json: string | null; post_json: string; remote_id: string | null;
   url: string | null; code: string | null; attempts: number; revision: number; original_post_json: string | null;
+  comment_state: CommentState | null; comment_id: string | null; comment_code: string | null;
 }
 
 const SCHEMA = `
@@ -157,6 +160,9 @@ export class SocialStore {
     const columns = this.db.prepare("PRAGMA table_info(posts)").all() as { name: string }[];
     if (!columns.some((column) => column.name === "revision")) this.db.exec("ALTER TABLE posts ADD COLUMN revision INTEGER NOT NULL DEFAULT 0");
     if (!columns.some((column) => column.name === "original_post_json")) this.db.exec("ALTER TABLE posts ADD COLUMN original_post_json TEXT");
+    for (const column of ["comment_state", "comment_id", "comment_code"]) {
+      if (!columns.some((existing) => existing.name === column)) this.db.exec(`ALTER TABLE posts ADD COLUMN ${column} TEXT`);
+    }
   }
 
   close(): void { this.db.close(); }
@@ -178,6 +184,7 @@ export class SocialStore {
       post: this.toAbsolute(JSON.parse(row.post_json) as Post), remoteId: row.remote_id, url: row.url, code: row.code,
       attempts: row.attempts, revision: row.revision,
       ...(row.original_post_json === null ? {} : { originalPost: JSON.parse(row.original_post_json) as Post }),
+      comment: row.comment_state === null ? null : { state: row.comment_state, id: row.comment_id, code: row.comment_code },
     };
   }
 
@@ -240,6 +247,27 @@ export class SocialStore {
     const placeholders = from.map((_, index) => `@from${index}`).join(",");
     from.forEach((state, index) => { params[`from${index}`] = state; });
     return this.db.prepare(`UPDATE posts SET ${sets.join(", ")} WHERE id = @id AND state IN (${placeholders})${guard}`).run(params).changes === 1;
+  }
+
+  /**
+   * Moves a published post's first comment from `from` (null: not attempted) to `to`; returns whether it did. Like
+   * `transition`, the single guard against sending a comment twice.
+   */
+  commentTransition(id: string, from: CommentState | null, to: CommentState, now: number, fields: { id?: string; code?: string | null } = {}): boolean {
+    const guard = from === null ? "comment_state IS NULL" : "comment_state = @from";
+    return this.db.prepare(`UPDATE posts SET comment_state = @to, comment_id = coalesce(@commentId, comment_id), comment_code = @code,
+      updated_at = @now WHERE id = @id AND state = 'published' AND ${guard}`)
+      .run({ id, from, to, now, commentId: fields.id ?? null, code: fields.code ?? null }).changes === 1;
+  }
+
+  /** Published posts with a first comment that was never attempted (a stop between the post and its comment). */
+  unattemptedComments(): PostRecord[] {
+    return (this.db.prepare("SELECT * FROM posts WHERE state = 'published' AND comment_state IS NULL AND json_extract(post_json, '$.firstComment') IS NOT NULL")
+      .all() as PostRow[]).map((row) => this.record(row));
+  }
+
+  byCommentState(state: CommentState): PostRecord[] {
+    return (this.db.prepare("SELECT * FROM posts WHERE comment_state = ? ORDER BY due_at").all(state) as PostRow[]).map((row) => this.record(row));
   }
 
   /** Inserts a notice once (the key is the identity); returns false when it already exists. */

@@ -11,6 +11,8 @@ export interface ContractOptions {
   secretValues?: readonly string[];
   /** The connector passes the idempotency key to its network, so repeating a key creates no second post. */
   idempotentRepeat?: boolean;
+  /** Codes the network's own `validate` may give a plain text post (Instagram needs media). */
+  textOnlyViolations?: readonly string[];
 }
 
 /** Every connector must pass this suite (FR-002, FR-003, SC-006). */
@@ -30,7 +32,7 @@ export function connectorContract(name: string, make: () => Connector, options: 
       const connector = make();
       const caps = connector.capabilities();
       expect(checkAgainst(textPost("hello"), caps)).toEqual([]);
-      expect(connector.validate(textPost("hello"))).toEqual([]);
+      expect(connector.validate(textPost("hello")).map((v) => v.code)).toEqual(options.textOnlyViolations ?? []);
       expect(checkAgainst(textPost("x".repeat(caps.text.maxChars + 1)), caps).map((v) => v.code)).toContain("SOCIAL_TEXT_TOO_LONG");
     });
 

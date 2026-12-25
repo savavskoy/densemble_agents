@@ -6,7 +6,7 @@ import { mediaStores as defaultMediaStores, type MediaStore, type MediaStoreRegi
 import { codeOf, describe, reasonFor, SocialError } from "../model/reasons.js";
 import type { PostInput } from "../model/post.js";
 import {
-  CAPABILITIES, type Account, type Capability, type CapabilityHealth, type HealthState, type MediaItem,
+  CAPABILITIES, type Account, type Capability, type CapabilityHealth, type CommentState, type HealthState, type MediaItem,
   type NetworkCapabilities, type Post, type PostState, type Violation,
 } from "../model/types.js";
 import type { CoreOffer, DiagnosticSink, ModuleChat, ModuleJob, ModuleSchedule, Scope } from "../../core-api.js";
@@ -37,7 +37,7 @@ const SNAPSHOT_TIMEOUT_MS = 45_000;
 const SNAPSHOT_RETRY_MS = 15 * 60_000;
 const SNAPSHOT_MAX_RETRIES = 2;
 const SNAPSHOT_RECONCILE_MS = 8 * DAY_MS;
-const RETRYABLE = new Set(["SOCIAL_NETWORK_UNREACHABLE", "SOCIAL_TELEGRAM_READER_FLOOD_WAIT", "SOCIAL_THREADS_RATE_LIMITED", "SOCIAL_TELEGRAM_RATE_LIMITED"]);
+const RETRYABLE = new Set(["SOCIAL_NETWORK_UNREACHABLE", "SOCIAL_TELEGRAM_READER_FLOOD_WAIT", "SOCIAL_THREADS_RATE_LIMITED", "SOCIAL_INSTAGRAM_RATE_LIMITED", "SOCIAL_TELEGRAM_RATE_LIMITED"]);
 const FIRST_HEALTH_DELAY_MS = 60_000;
 export const NOTICES_KEY = "notices";
 const NOTICE_FIRST_RETRY_MS = 30_000;
@@ -104,8 +104,10 @@ const sha = (value: unknown): string => createHash("sha256").update(JSON.stringi
 
 /** D3: hash of (account, content, time). Media enter by content hash, so a renamed copy is the same post. */
 export function idempotencyKey(account: string, post: Post, dueAt: number): string {
+  // The first comment joins the key only when there is one, so keys of posts without one stay as they were.
   return sha([account, post.text, post.formats, post.links,
-    post.media.map((item) => [item.kind, item.sha256, item.durationSeconds ?? null, item.alt ?? null]), dueAt]);
+    post.media.map((item) => [item.kind, item.sha256, item.durationSeconds ?? null, item.alt ?? null]), dueAt,
+    ...(post.firstComment === undefined ? [] : [post.firstComment])]);
 }
 
 export class SocialService {
@@ -151,6 +153,14 @@ export class SocialService {
       if (this.store.transition(record.id, ["publishing"], "outcome_unknown", this.now(), { code: "SOCIAL_INTERRUPTED" })) {
         this.announce(this.fresh(record.id), "outcome_unknown");
       }
+    }
+    for (const record of this.store.byCommentState("sending")) {
+      // A crash while adding the first comment: never resend it (spec 017 FR-008).
+      if (this.store.commentTransition(record.id, "sending", "unknown", this.now(), { code: "SOCIAL_INTERRUPTED" })) this.announceComment(this.fresh(record.id));
+    }
+    for (const record of this.store.unattemptedComments()) {
+      // Stopped between the post and its comment: the comment was never sent, but the owner adds it (no late comment).
+      if (this.store.commentTransition(record.id, null, "failed", this.now(), { code: "SOCIAL_INTERRUPTED" })) this.announceComment(this.fresh(record.id));
     }
     const jobs = new Map(this.deps.schedule.list().map((job) => [job.key, job]));
     for (const record of this.store.byState("scheduled")) {
@@ -244,6 +254,12 @@ export class SocialService {
   list(filter: { accounts?: readonly string[]; state?: PostState; limit: number }): PostRecord[] { return this.store.list(filter); }
 
   /** Connector for an account, or the fixed code why there is none. Built per use so rotated secrets apply. */
+  /** The account's network publishes a first comment itself (spec 017); false when its connector cannot be built. */
+  publishesFirstComment(account: Account): boolean {
+    const built = this.connector(account);
+    return built.ok && built.connector.capabilities().firstComment !== undefined;
+  }
+
   connector(account: Account): { ok: true; connector: Connector } | { ok: false; code: string } {
     const factory = this.networks.get(account.network);
     if (factory === undefined) return { ok: false, code: "SOCIAL_NETWORK_UNKNOWN" };
@@ -290,7 +306,8 @@ export class SocialService {
     for (const item of input.media) {
       media.push(await inspectMedia({ kind: item.kind, path: item.path, alt: item.alt, durationSeconds: item.durationSeconds }, workspace, anywhere));
     }
-    return { text: input.text, formats: input.formats, links: input.links, media };
+    const comment = input.firstComment?.trim() ?? "";
+    return { text: input.text, formats: input.formats, links: input.links, media, ...(comment === "" ? {} : { firstComment: comment }) };
   }
 
   /** FR-008: network-agnostic check for other modules and abilities; never schedules or publishes. */
@@ -316,7 +333,7 @@ export class SocialService {
     const snapshotId = `preview-${randomUUID()}`;
     try {
       const media: MediaItem[] = [];
-      for (const [index, item] of rendered.media.entries()) media.push(await copyMedia(item, this.deps.dataPath, snapshotId, index));
+      for (const [index, item] of rendered.media.entries()) media.push(await copyMedia(item, this.deps.dataPath, snapshotId, index, connector.capabilities().media.convertPhotos));
       const path = await writePreview(safe, name, {
         accountName: account.displayName, network: account.network, caps: connector.capabilities(), rendered: { ...rendered, media }, violations,
         scheduledFor: options.at === undefined ? undefined : this.formatTime(options.at),
@@ -394,7 +411,12 @@ export class SocialService {
     let post: Post;
     try {
       post = { ...tracked.post, media: [] };
-      for (const [index, item] of inspected.media.entries()) post.media.push(await copyMedia(item, this.deps.dataPath, id, index));
+      for (const [index, item] of inspected.media.entries()) post.media.push(await copyMedia(item, this.deps.dataPath, id, index, connector.capabilities().media.convertPhotos));
+      // A converted photo is checked again as it will go out (e.g. a PNG that becomes a JPEG over the size limit).
+      if (post.media.some((item, index) => item.mimeType !== inspected.media[index]?.mimeType)) {
+        const converted = checkPost(post, connector);
+        if (converted.length > 0) throw new SocialError("SOCIAL_POST_INVALID", converted);
+      }
     } catch (error) {
       await this.removeCopies(id);
       throw error;
@@ -403,7 +425,7 @@ export class SocialService {
     const record: PostRecord = {
       id, idem, account: account.id, network: account.network, state: "scheduled", dueAt: request.at, createdAt: now,
       updatedAt: now, scheduledBy: request.by, scope: request.scope, post, originalPost: inspected,
-      remoteId: null, url: null, code: null, attempts: 0, revision: 0,
+      remoteId: null, url: null, code: null, attempts: 0, revision: 0, comment: null,
     };
     try {
       this.store.insert(record);
@@ -532,11 +554,11 @@ export class SocialService {
       const waiting = this.fresh(id);
       this.tell(waiting, `Мережа не відповіла вчасно на публікацію ${id}: ${this.accountLabel(waiting)}, «${textStart(waiting.post.text)}». ` +
         "Результат невідомий; перевірте мережу вручну. Повторно не надсилатиму.", `social-timeout:${id}:${waiting.revision}`);
-      void attempt.then((late) => this.finish(id, late, store, handles, cleanupKey))
+      void attempt.then((late) => this.finish(id, late, store, handles, cleanupKey, connector))
         .catch(() => this.deps.diagnostics.record("SOCIAL_JOB_FAILED"));
       return;
     }
-    await this.finish(id, result, store, handles, cleanupKey);
+    await this.finish(id, result, store, handles, cleanupKey, connector);
   }
 
   private settle(outcome?: PublishOutcome, error?: unknown): Final {
@@ -546,17 +568,54 @@ export class SocialService {
     return { to: "outcome_unknown", code: FIXED_CODE.test(outcome.code) ? outcome.code : "SOCIAL_OUTCOME_UNKNOWN" };
   }
 
-  private async finish(id: string, final: Final, store: MediaStore | undefined, handles: string[], cleanupKey: string): Promise<void> {
+  private async finish(id: string, final: Final, store: MediaStore | undefined, handles: string[], cleanupKey: string,
+    connector: Connector): Promise<void> {
     // Stopped meanwhile: the row stays `publishing`, so the next start turns it into outcome_unknown (never resent).
     if (this.stopped) return;
     const changed = this.store.transition(id, ["publishing"], final.to, this.now(), {
       code: final.code, ...(final.remoteId === undefined ? {} : { remoteId: final.remoteId }), ...(final.url === undefined ? {} : { url: final.url }),
     });
     if (!changed) return;
+    // The first comment goes right after the post, before any cleanup, so it really is the first (spec 017).
+    if (final.to === "published") await this.addComment(id, connector);
     // Links expire on their own; remove after publishing or failure (FR-017), keep for an unknown outcome.
     if (final.to !== "outcome_unknown") { await this.cleanup(store, handles, cleanupKey); await this.removeCopies(id); }
     if (final.to === "published") this.armSnapshots(this.fresh(id));
     this.announce(this.fresh(id), final.to);
+  }
+
+  /**
+   * Adds a published post's first comment once (spec 017 FR-008): `sending` is written before the network call, so a
+   * restart or a late answer never sends it again; an unanswered call ends `unknown`.
+   */
+  private async addComment(id: string, connector: Connector): Promise<void> {
+    const record = this.fresh(id);
+    const text = record.post.firstComment;
+    if (text === undefined) return;
+    if (!this.store.commentTransition(id, null, "sending", this.now())) return;
+    let final: { to: CommentState; id?: string; code: string | null };
+    if (record.remoteId === null) final = { to: "failed", code: "SOCIAL_OUTCOME_UNKNOWN" };
+    else if (connector.comment === undefined) final = { to: "failed", code: "SOCIAL_FIRST_COMMENT_UNSUPPORTED" };
+    else {
+      const remoteId: string = record.remoteId;
+      const attempt = Promise.resolve().then(() => connector.comment!(remoteId, text, `${record.idem}:comment`));
+      const result = await this.limit(attempt.catch(() => undefined), this.deps.timeouts?.publishMs ?? PUBLISH_TIMEOUT_MS);
+      if (result === TIMED_OUT || result === undefined) final = { to: "unknown", code: "SOCIAL_OUTCOME_UNKNOWN" };
+      else if (result.status === "published") final = { to: "added", id: result.remoteId, code: null };
+      else if (result.status === "rejected") final = { to: "failed", code: FIXED_CODE.test(result.code) ? result.code : "SOCIAL_PUBLISH_REJECTED" };
+      else final = { to: "unknown", code: FIXED_CODE.test(result.code) ? result.code : "SOCIAL_OUTCOME_UNKNOWN" };
+    }
+    if (this.stopped) return; // stays `sending`: the next start makes it unknown
+    if (this.store.commentTransition(id, "sending", final.to, this.now(), { ...(final.id === undefined ? {} : { id: final.id }), code: final.code })
+      && final.to !== "added") this.announceComment(this.fresh(id));
+  }
+
+  /** A first comment not added: the owner gets the cause and the text to paste by hand (quiet for module posts, spec 014). */
+  private announceComment(record: PostRecord): void {
+    const code = record.comment?.code ?? "SOCIAL_OUTCOME_UNKNOWN";
+    const head = record.comment?.state === "unknown" ? "невідомо, чи додано перший коментар" : "перший коментар не додано";
+    this.tell(record, `Публікація ${record.id} вийшла (${this.accountLabel(record)}${record.url === null ? "" : `, ${record.url}`}), але ${head}. ` +
+      `${code}: ${describe(code)} Додайте вручну: ${record.post.firstComment ?? ""}`, `social-comment:${record.id}`);
   }
 
   private async cleanup(store: MediaStore | undefined, handles: string[], key: string): Promise<void> {

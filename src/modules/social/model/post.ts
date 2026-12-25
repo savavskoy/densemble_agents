@@ -12,6 +12,8 @@ export const postInputSchema = z.object({
     alt: z.string().max(1_000).optional(),
     durationSeconds: z.number().positive().max(86_400).optional(),
   }).strict()).max(20).default([]),
+  /** Published by the module right after the post, on networks that declare `firstComment` (spec 017); blank is none. */
+  firstComment: z.string().max(10_000).optional(),
 }).strict();
 
 /** Parsed (defaults applied). */

@@ -7,11 +7,14 @@ interface Spec { required: string[]; optional: string[]; command: string; expiry
 const SPECS: Readonly<Record<string, Spec>> = {
   telegram: { required: ["bot_token", "channel"], optional: ["reader_api_id", "reader_api_hash", "reader_session"], command: "telegram" },
   threads: { required: ["access_token", "user_id", "token_issued_at", "token_expires_at"], optional: ["app_id", "app_secret"], command: "threads", expiry: "token_expires_at" },
+  instagram: { required: ["access_token", "user_id", "token_issued_at", "token_expires_at", "account_type"], optional: ["app_id", "app_secret"], command: "instagram", expiry: "token_expires_at" },
   linkedin: { required: ["access_token", "person_id"], optional: ["expires_at", "client_id", "client_secret"], command: "linkedin", expiry: "expires_at" },
 };
 const DAY_MS = 86_400_000;
 /** One unmistakable secret per network, used to guess accounts from names alone. */
-const MARKERS: Readonly<Record<string, string>> = { bot_token: "telegram", token_expires_at: "threads", person_id: "linkedin" };
+const MARKERS: Readonly<Record<string, string>> = { bot_token: "telegram", token_expires_at: "threads", person_id: "linkedin", account_type: "instagram" };
+/** Instagram stores every Threads secret name too, so its own marker wins over Threads'. */
+const OVERRIDES: Readonly<Record<string, string>> = { account_type: "instagram" };
 
 /** Without a config, accounts are guessed from `<accountId>_<marker>` names (account ids have no underscore). */
 function inferAccounts(names: readonly string[]): KnownAccount[] {
@@ -20,7 +23,10 @@ function inferAccounts(names: readonly string[]): KnownAccount[] {
     for (const [marker, network] of Object.entries(MARKERS)) {
       if (!secret.endsWith(`_${marker}`)) continue;
       const id = secret.slice(0, -marker.length - 1);
-      if (/^[a-z][a-z0-9-]{0,31}$/.test(id) && !found.some((a) => a.id === id)) found.push({ id, network });
+      if (!/^[a-z][a-z0-9-]{0,31}$/.test(id)) continue;
+      const known = found.find((a) => a.id === id);
+      if (known === undefined) found.push({ id, network });
+      else if (OVERRIDES[marker] === network) known.network = network;
     }
   }
   return found;
@@ -70,7 +76,7 @@ export async function showStatus(deps: SetupDeps): Promise<void> {
   out.line("");
   const r2Missing = [R2_SECRET_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY].filter((n) => !present.has(n));
   out.line(`Сховище R2 (спільне): ${r2Missing.length === 0 ? "ключі є" : `немає ${r2Missing.join(", ")}`}`);
-  if (r2Missing.length > 0) out.line("  Потрібне для Threads (медіа за посиланням). Виконайте: social-setup r2");
+  if (r2Missing.length > 0) out.line("  Потрібне для Threads і Instagram (медіа за посиланням). Виконайте: social-setup r2");
   if (!deps.knownMediaStore?.endpoint || !deps.knownMediaStore.bucket) {
     problems += 1;
     out.line("  Endpoint/bucket не перевірено: вкажіть --config, налаштуйте mediaStore за виводом social-setup r2, потім social_health.");

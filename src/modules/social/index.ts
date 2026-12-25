@@ -11,6 +11,8 @@ import { socialSettingsSchema, type SocialSettings } from "./settings.js";
 const outcome = (record: PostRecord): PostOutcome => ({
   id: record.id, account: record.account, network: record.network, state: record.state, at: record.dueAt, url: record.url,
   code: record.code, scheduledBy: record.scheduledBy,
+  comment: record.comment !== null ? { state: record.comment.state, code: record.comment.code }
+    : record.post.firstComment === undefined ? null : { state: "pending", code: null },
 });
 
 export function createApi(service: SocialService): SocialApi {
@@ -24,7 +26,7 @@ export function createApi(service: SocialService): SocialApi {
       return { id: post.id, state: post.state, duplicate, warnings };
     },
     accounts: () => service.accountList().map((account) => ({ id: account.id, network: account.network,
-      displayName: account.displayName, permittedAgents: [...account.permittedAgents] })),
+      displayName: account.displayName, permittedAgents: [...account.permittedAgents], firstComment: service.publishesFirstComment(account) })),
     outcomes: (filter = {}) => {
       if (filter.ids !== undefined) return filter.ids.flatMap((id) => service.get(id) ?? []).map(outcome);
       return service.list({ ...(filter.account === undefined ? {} : { accounts: [filter.account] }),

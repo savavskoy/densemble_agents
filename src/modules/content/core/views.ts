@@ -11,12 +11,16 @@ export class Views {
   private readonly ownerEmail: string;
   private readonly ownerName: string;
   private readonly thinking: (postId: string) => boolean;
+  private readonly addsComment: (account: string) => boolean;
 
-  constructor(board: Board, ownerEmail: string, ownerName: string, thinking: (postId: string) => boolean = () => false) {
+  /** `addsComment`: `social` adds the account's first comment itself (spec 017). */
+  constructor(board: Board, ownerEmail: string, ownerName: string, thinking: (postId: string) => boolean = () => false,
+    addsComment: (account: string) => boolean = () => false) {
     this.board = board;
     this.ownerEmail = ownerEmail;
     this.ownerName = ownerName;
     this.thinking = thinking;
+    this.addsComment = addsComment;
   }
 
   nameOf(author: string, space?: Space): string {
@@ -59,7 +63,8 @@ export class Views {
 
   /**
    * The networks of a post with their account and publishing state; `text` and `firstComment` only when a version is
-   * given. `comment` is the first comment's state once the network is out (spec 014): owed, added or null.
+   * given. `comment` is the first comment's state once the network is out (spec 014): owed, added or null; `commentAuto`,
+   * that `social` adds it itself (spec 017).
    */
   nets(post: Post, space: Space, version?: PostVersion) {
     return post.targets.map((target) => {
@@ -70,7 +75,8 @@ export class Views {
         state: target.state, code: target.code, cause: target.code === null ? null : reasons[target.code]?.cause ?? target.code, url: target.url,
         comment: target.comment,
         ...(version === undefined ? {} : { text: textOf(version, target.account), textOnly: version.textOnly.includes(target.account),
-          firstComment: firstCommentOf(version, target.account), commentLimit: commentLimit(network) }),
+          firstComment: firstCommentOf(version, target.account), commentLimit: commentLimit(network),
+          commentAuto: network !== "manual" && this.addsComment(target.account) }),
       };
     });
   }

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Db } from "../db/db.js";
 import { ContentError } from "../model/reasons.js";
+import type { SocialOutcome } from "../social.js";
 import {
   actorId, columnsOf, commentLimit, DEFAULT_COMMANDS, type Actor, type Approval, type Person, type ChecklistItem, type Column, type Comment, type Expects, type Idea,
   type Material, type MediaRef, type MemeRef, type Post, type PostTarget, type PostVersion, type PublishState, type Screen, type Space, type SpaceCommands, type SpaceKind,
@@ -1101,20 +1102,24 @@ export class Board {
 
   /**
    * A network is out. With a first comment in the version, the comment is owed and the owner gets two messages from the
-   * space's agent: the post with its link, then the comment alone to copy (spec 014 FR-004).
+   * space's agent: the post with its link, then the comment alone to copy (spec 014 FR-004). A comment `social` added
+   * itself is added, with no messages; one it could not add is owed, and the first message says why (spec 017 FR-014).
    */
-  private async publishedTarget(db: Db, postId: string, account: string, url: string | null, by: string): Promise<void> {
+  private async publishedTarget(db: Db, postId: string, account: string, url: string | null, by: string,
+    auto: SocialOutcome["comment"] = null): Promise<void> {
     const post = await this.postRow(postId, db);
     const comment = firstCommentOf(await this.versionRow(post.id, post.version, db), account);
+    const state = comment === "" ? null : auto?.state === "added" ? "added" : "owed";
     await db.query(`update post_targets set state = 'published', code = null, url = coalesce($3, url), published_at = $4, published_by = $5,
-      comment = $6 where post_id = $1 and account = $2`, [postId, account, url, this.now(), by, comment === "" ? null : "owed"]);
-    if (comment === "") return;
+      comment = $6 where post_id = $1 and account = $2`, [postId, account, url, this.now(), by, state]);
+    if (state !== "owed") return;
     const space = await this.space(post.spaceId, db);
     const label = space.accounts.find((item) => item.account === account)?.label ?? account;
     const link = (await this.postRow(postId, db)).targets.find((target) => target.account === account)?.url ?? null;
     const key = `comment:${postId}:${account}`;
-    await this.queueNotice(db, space, `${key}:head`, `«${post.title}» вийшов у ${label}: ${link ?? "посилання невідоме"}. ` +
-      "Додайте перший коментар — він наступним повідомленням.");
+    const ask = auto === null ? "Додайте перший коментар — він наступним повідомленням."
+      : `Перший коментар не вдалося додати автоматично (${auto.code ?? "SOCIAL_OUTCOME_UNKNOWN"}). Додайте його — він наступним повідомленням.`;
+    await this.queueNotice(db, space, `${key}:head`, `«${post.title}» вийшов у ${label}: ${link ?? "посилання невідоме"}. ${ask}`);
     await this.queueNotice(db, space, `${key}:text`, comment);
   }
 
@@ -1310,11 +1315,12 @@ export class Board {
     [postId, account, state, fields.socialId ?? null, fields.code ?? null]);
   }
 
-  async publishedBySocial(postId: string, account: string, url: string | null): Promise<void> {
+  /** A network `social` published, with the outcome of the first comment it was given, or null when it got none (spec 017). */
+  async publishedBySocial(postId: string, account: string, url: string | null, comment: SocialOutcome["comment"] = null): Promise<void> {
     await this.db.tx(async (db) => {
       const post = await this.postRow(postId, db);
       if (post.column !== "scheduled") return;
-      await this.publishedTarget(db, postId, account, url, "social");
+      await this.publishedTarget(db, postId, account, url, "social", comment);
       await this.settle(db, postId);
     });
     this.hooks.noticed();

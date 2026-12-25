@@ -2,6 +2,7 @@ import type { ModuleReason } from "../../core-api.js";
 import type { Violation } from "./types.js";
 import { telegramReasons } from "../connectors/telegram/reasons.js";
 import { THREADS_REASONS } from "../connectors/threads/reasons.js";
+import { INSTAGRAM_REASONS } from "../connectors/instagram/reasons.js";
 import { linkedinReasons } from "../connectors/linkedin/reasons.js";
 import { r2Reasons } from "../media/r2/reasons.js";
 
@@ -57,6 +58,8 @@ const coreReasons: Readonly<Record<string, ModuleReason>> = {
   SOCIAL_MEDIA_TYPE_UNSUPPORTED: r("Тип медіафайлу не підтримується мережею.", "Використайте дозволений формат."),
   SOCIAL_MEDIA_TOO_LARGE: r("Медіафайл більший за ліміт мережі.", "Стисніть файл або оберіть менший."),
   SOCIAL_MEDIA_TOO_LONG: r("Відео довше за ліміт мережі.", "Скоротіть відео."),
+  SOCIAL_FIRST_COMMENT_UNSUPPORTED: r("Ця мережа не публікує перший коментар автоматично.", "Приберіть firstComment і додайте коментар під публікацією вручну."),
+  SOCIAL_FIRST_COMMENT_TOO_LONG: r("Перший коментар довший за ліміт мережі.", "Скоротіть коментар; його ніколи не обрізають."),
   // history, statistics, export files, renewal
   SOCIAL_PERIOD_INVALID: r("Період вказано неправильно: потрібні дві дати ISO 8601 з часовим поясом, початок раніше за кінець.", "Вкажіть from і to, наприклад 2026-11-01T00:00:00+02:00."),
   SOCIAL_EXPORT_PATH_DENIED: r("Папка для файлів експорту лежить поза робочим простором або містить символьне посилання.", "Використайте звичайну папку всередині робочого простору."),
@@ -70,7 +73,7 @@ const coreReasons: Readonly<Record<string, ModuleReason>> = {
 
 /** Fixed codes with Ukrainian cause and fix (FR-027): module codes plus every connector's and media store's table. */
 export const reasons: Readonly<Record<string, ModuleReason>> = {
-  ...telegramReasons, ...THREADS_REASONS, ...linkedinReasons, ...r2Reasons, ...coreReasons,
+  ...telegramReasons, ...THREADS_REASONS, ...INSTAGRAM_REASONS, ...linkedinReasons, ...r2Reasons, ...coreReasons,
 };
 
 export const FALLBACK_REASON: ModuleReason = reasons["SOCIAL_CONNECTOR_ERROR"]!;

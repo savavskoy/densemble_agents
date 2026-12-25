@@ -20,6 +20,10 @@ A post (`post` input) has:
 - `links`: `{ start, end, url }` over a part of the text; `url` must be `http` or `https`.
 - `media`: ordered list of `{ kind: "photo" | "video", path, alt?, durationSeconds? }`. `path` is a file
   in your workspace (absolute or relative to it). The order is the order on the network.
+- `firstComment` (optional): text the module publishes itself as the first comment, right after the post
+  is out, on networks whose `limits` have `firstComment` (`{ maxChars }`; Instagram now). Other networks
+  refuse it at the check (`SOCIAL_FIRST_COMMENT_UNSUPPORTED`); a blank comment counts as none. It is
+  sent once: a comment whose answer never came is `unknown`, never sent again.
 
 Text length is counted in Unicode code points. Which formats, links and media a network accepts is in
 the `limits` of `social_accounts`; every preview and scheduling request is checked against them.
@@ -49,7 +53,8 @@ None.
 `state` is the last stored health state (`ready`, `degraded`, `unavailable`, `not_configured`) or
 `not_checked` before the first health check. `limits` holds the network's capabilities: `text`
 (`maxChars`, `formats`, `links`), `media` (item and type counts, allowed MIME types, size and duration
-limits, whether temporary storage is needed), `history` and `stats` sources. `unavailableCode` appears
+limits, whether temporary storage is needed, `convertPhotos` when the module converts some photo types
+itself), `history` and `stats` sources, and `firstComment` when the network takes a first comment. `unavailableCode` appears
 instead of `limits` when the network's connector cannot be built for this account.
 
 ### Limits
@@ -192,8 +197,11 @@ Lists posts and their outcomes, or reads one post.
 ### Returns
 
 `{ ok: true, posts: [{ id, account, network, state, at, textStart, mediaCount, url, code, cause?, fix?,
-scheduledBy }] }`, newest planned time first. `url` is the link on the network once published; `code`,
-`cause` and `fix` (Ukrainian) explain `failed`, `outcome_unknown` and `missed`.
+scheduledBy, comment }] }`, newest planned time first. `url` is the link on the network once published; `code`,
+`cause` and `fix` (Ukrainian) explain `failed`, `outcome_unknown` and `missed`. `comment` is `null` for a post
+without a first comment, else `{ state, code }`: `sending`, `added`, `failed` (with its code) or `unknown`
+(the answer never came; check under the post by hand). A failed or unknown comment never changes the post's
+own state.
 
 ### Limits
 
@@ -328,10 +336,10 @@ snapshots. LinkedIn figures are labelled with the export date. Known tracked lin
 
 ### Limits
 
-Threads figures come from its API. Telegram figures come from the separate reader account and may be limited to
+Threads and Instagram figures come from their APIs (Instagram's may lag up to 48 hours). Telegram figures come from the separate reader account and may be limited to
 per-post views, forwards, reactions and comments. LinkedIn history/figures come only from owner-provided exports; the
 module never automates LinkedIn in a browser. A network without statistics returns a reason, never zero-filled data.
-Automatic snapshots are only for Telegram/Threads posts this module published, not LinkedIn imports.
+Automatic snapshots are only for Telegram/Threads/Instagram posts this module published, not LinkedIn imports.
 
 ### Errors
 
@@ -341,7 +349,7 @@ Automatic snapshots are only for Telegram/Threads posts this module published, n
 
 ## Setup
 
-Commands: `social-setup <network> <accountId>` for `telegram`, `threads`, `linkedin`, and `social-setup r2`
+Commands: `social-setup <network> <accountId>` for `telegram`, `threads`, `instagram`, `linkedin`, and `social-setup r2`
 (from the Densemble folder `npm run social-setup -- ...` runs it). `social-setup status` shows which
 secrets are present or missing; `social_health` is the next step after every command. Secrets are entered
 only on the owner's computer in that command, never in chat: agents never ask for, accept or repeat a
@@ -349,12 +357,12 @@ secret, and if one is pasted into the chat they say so, treat it as exposed and 
 The secrets file is found by `--secrets`, then `DENSEMBLE_SECRETS`, then `secretsPath` from `--config`.
 Meta and LinkedIn accept only an exactly registered redirect address; the command listens on loopback
 (`http://127.0.0.1:<port>/callback`), so give a fixed `--port <n>` and register that exact address in the app.
-The module renews Threads tokens itself (a daily job; the owner is told once if renewal fails); LinkedIn
+The module renews Threads and Instagram tokens itself (a daily job; the owner is told once if renewal fails); LinkedIn
 cannot renew, so re-run the command before the roughly 60-day expiry; re-run the Telegram command to replace
 a lost reader session.
 
 Agents guide; the owner runs commands in a private terminal. Never collect credentials in chat,
-command-line arguments, agent tool calls, logs or screenshots. Threads/LinkedIn **access tokens are
+command-line arguments, agent tool calls, logs or screenshots. Threads/Instagram/LinkedIn **access tokens are
 never pasted**: setup opens the owner's browser and exchanges the authorization code itself.
 Application secrets, Telegram credentials and R2 keys use hidden terminal prompts.
 
@@ -432,6 +440,65 @@ partially save bot credentials.
 
 Sources: [Meta OAuth](https://developers.facebook.com/documentation/threads/get-started/get-access-tokens-and-permissions/),
 [Meta's official local HTTPS sample](https://github.com/fbsamples/threads_api#local-development).
+
+### Instagram
+
+Feed posts of a **professional** (business or creator) account, through "Instagram API with Instagram
+Login": no Facebook Page is needed. A post is one photo or a carousel of 2–20 photos and videos; Reels,
+Stories and a single video are not supported yet (a single video is refused: on Instagram it is a Reel).
+
+1. In the Meta developer dashboard create an app and add the **Instagram API with Instagram Login**
+   product (Instagram → API setup with Instagram business login). Use its **Instagram App ID** and
+   **Instagram App secret**, not the Facebook app's. In App roles → Roles add the owner's Instagram
+   account as **Instagram tester** and accept the invitation in Instagram (Settings → Apps and
+   websites → Tester invites). Without app review only tester accounts can log in.
+2. The account must be professional: in the Instagram app, Settings → Account type and tools →
+   Switch to professional account. Setup and `social_health` refuse a personal account
+   (`SOCIAL_INSTAGRAM_NOT_PROFESSIONAL`) and nothing is saved.
+3. Prepare the same local HTTPS callback as for Threads (step 2 there; a separate name such as
+   `instagram.local` or the same alias both work). Register exactly
+   `https://instagram.local:8443/callback` under Business login settings → OAuth redirect URIs. Run:
+
+   ```sh
+   npm run social-setup -- instagram <accountId> --config /absolute/path/to/config.local.json \
+     --port 8443 --callback-host instagram.local \
+     --tls-cert /private/path/cert.pem --tls-key /private/path/key.pem
+   ```
+
+4. Enter the application credentials, sign into the intended account and approve
+   `instagram_business_basic`, `instagram_business_content_publish`,
+   `instagram_business_manage_comments` and `instagram_business_manage_insights`. Setup exchanges the
+   code for a short-lived token, then a 60-day token, and checks `/me` (`user_id`, `username`,
+   `account_type`) before saving the same secrets as Threads plus the non-secret `account_type`.
+   A re-run cannot silently switch to another account.
+5. Configure R2 below: Instagram fetches every photo and video by link. Run `social_health`.
+   The module renews the token about 20 days before its 60-day expiry (only once it is at least
+   24 hours old); after expiry or revocation repeat setup.
+
+Limits (Meta's docs, 2026-12; checked again on the first live account):
+
+- caption up to 2200 characters, 30 hashtags and 20 mentions; plain text, formatting is dropped;
+  **links are not clickable** in a caption (they go out as plain text; put a link in the first
+  comment or the profile instead);
+- photos: JPEG up to 8 MB, aspect ratio from 4:5 to 1.91:1. **PNG and WebP are converted to JPEG**
+  (sRGB, quality 90) in the module's own copy at scheduling; the preview says so. A photo outside the
+  aspect ratio is refused (`SOCIAL_INSTAGRAM_ASPECT_RATIO`), never cropped. A carousel is cropped by
+  Instagram to its first item's aspect ratio;
+- videos in a carousel: MP4/MOV, 3–60 seconds, up to 300 MB (not yet confirmed by the docs); the
+  module does not read video dimensions, so Instagram may still refuse one with a cause;
+- alt text up to 1000 characters (photos only);
+- 50 published posts per 24 hours (`SOCIAL_INSTAGRAM_RATE_LIMITED`, checked before publishing);
+- the first comment: up to 2200 characters, added right after the post (`comment` in `social_posts`).
+  Turned-off comments or a missing comments permission give `failed`; the post stays published.
+
+History is read from the network (`id`, type, link, time, caption). Under Instagram Login a caption
+may be absent: such an entry has empty `text`, which does not mean the post had no caption. Statistics
+are per-post `views`, `reach`, `likes`, `comments`, `saved`, `shares`, `total_interactions` (a metric
+Instagram does not give for a media type is left out), and `followers_count` when Instagram returns it.
+
+Sources: [Instagram API with Instagram Login](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login),
+[Content publishing](https://developers.facebook.com/docs/instagram-platform/content-publishing),
+[Business Login](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/business-login).
 
 ### LinkedIn personal profile
 
@@ -541,8 +608,9 @@ terminal input in chat, restart a live service, or publish without permission.
 4. Call `social_schedule` with that account/post and an explicit ISO `at` about a minute ahead.
    Repeat exactly once: expect the same ID and `duplicate: true`. Inspect with `social_posts`
    using `{"id":"<returned-id>"}`; verify one real post, notices and its actual URL.
-5. On the Telegram **test channel**, repeat with photo/video/album; Threads/LinkedIn tests are real
-   public posts requiring approval. Test future scheduling across an owner-planned restart,
+5. On the Telegram **test channel**, repeat with photo/video/album; Threads/Instagram/LinkedIn tests are real
+   public posts requiring approval. On Instagram also check a PNG photo, a carousel with a video and a
+   first comment. Test future scheduling across an owner-planned restart,
    missed-run handling, cancellation and rescheduling. The module cannot delete public posts.
 6. Verify R2 fetch/expiry/deletion and failure isolation: broken storage must not block text or
    another network. Check output and workspace files for secret leakage.

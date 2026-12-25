@@ -89,7 +89,7 @@ export interface PostVersion {
 export type CommentState = "owed" | "added";
 
 /** How long a first comment may be on a network (spec 014 FR-003); other networks get a Telegram message's length. */
-export const COMMENT_LIMITS: Readonly<Record<string, number>> = { threads: 500, linkedin: 1_250, telegram: 4_096 };
+export const COMMENT_LIMITS: Readonly<Record<string, number>> = { threads: 500, linkedin: 1_250, telegram: 4_096, instagram: 2_200 };
 export const commentLimit = (network: string): number => COMMENT_LIMITS[network] ?? 4_096;
 
 /**

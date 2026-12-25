@@ -1,6 +1,6 @@
 import type { CheckResult } from "./core/service.js";
 import type { PostInput } from "./model/post.js";
-import type { PostState, Violation } from "./model/types.js";
+import type { CommentState, PostState, Violation } from "./model/types.js";
 
 export type { CheckResult, PostInput };
 
@@ -27,6 +27,11 @@ export interface PostOutcome {
   /** Fixed code of a failure, unknown outcome or missed post. */
   code: string | null;
   scheduledBy: string;
+  /**
+   * The post's first comment (spec 017): null when `social` was given none; `pending` until the post is out and the
+   * comment is attempted.
+   */
+  comment: { state: CommentState | "pending"; code: string | null } | null;
 }
 
 export interface AccountInfo {
@@ -35,6 +40,8 @@ export interface AccountInfo {
   displayName: string;
   /** Agents that may use the account (FR-035). */
   permittedAgents: readonly string[];
+  /** The network adds a post's first comment itself (spec 017); otherwise `check` refuses `firstComment`. */
+  firstComment: boolean;
 }
 
 /**

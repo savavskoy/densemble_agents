@@ -51,6 +51,11 @@ export interface Connector {
    * should. The core never calls publish twice for one post.
    */
   publish(post: PublishablePost, idempotencyKey: string): Promise<PublishOutcome>;
+  /**
+   * Adds the post's first comment under the published post `remoteId`; required when the capabilities declare
+   * `firstComment`. `published.remoteId` is the comment's id. The core calls it at most once per post.
+   */
+  comment?(remoteId: string, text: string, idempotencyKey: string): Promise<PublishOutcome>;
   readHistory?(period: Period): Promise<HistoryEntry[]>;
   /** False when the last history read used an incomplete fallback or truncated page. */
   historyIsComplete?(): boolean;

@@ -78,7 +78,8 @@ export const module: ModuleDefinition<ContentSettings, undefined> = {
     const notices = new Notices(board, (agent, text, key) =>
       (agent !== null && context.core.notifyOwnerAs?.(agent, text, key) === true) || context.core.notifyOwner(text, key));
     publisher.board = board;
-    const views = new Views(board, owner.email, owner.name, (postId) => chat.thinking(postId));
+    const views = new Views(board, owner.email, owner.name, (postId) => chat.thinking(postId),
+      (account) => context.optional<SocialApi>("social")?.accounts?.().some((item) => item.id === account && item.firstComment) === true);
     const key = await boardKey(context.dataPath);
     const { auth, web: { publicUrl } } = settings;
     let signIn;

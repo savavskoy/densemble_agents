@@ -47,7 +47,7 @@ describe("module definition", () => {
     expect(await instance.invoke!("social_nothing", {}, fakeCall("owner-local", "/tmp"))).toMatchObject({ ok: false });
     expect(typeof instance.provides!.schedule).toBe("function");
     expect(instance.provides!.outcomes()).toEqual([]);
-    expect(instance.provides!.accounts()).toEqual([{ id: "main", network: "ghost", displayName: "Main", permittedAgents: [] }]);
+    expect(instance.provides!.accounts()).toEqual([{ id: "main", network: "ghost", displayName: "Main", permittedAgents: [], firstComment: false }]);
     await instance.stop();
   });
 });

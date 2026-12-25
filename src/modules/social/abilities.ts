@@ -67,7 +67,9 @@ export function summary(record: PostRecord, full = false): Json {
     id: record.id, account: record.account, network: record.network, state: record.state, at: new Date(record.dueAt).toISOString(),
     textStart: textStart(record.post.text), mediaCount: record.post.media.length, url: record.url, code: record.code,
     ...(reason === undefined ? {} : { cause: reason.cause, fix: reason.fix }), scheduledBy: record.scheduledBy,
+    ...(record.comment === null ? {} : { comment: { state: record.comment.state, code: record.comment.code } }),
     ...(full ? { text: record.post.text, formats: record.post.formats, links: record.post.links,
+      ...(record.post.firstComment === undefined ? {} : { firstComment: record.post.firstComment }),
       media: record.post.media.map((item) => ({ kind: item.kind, mimeType: item.mimeType, bytes: item.bytes })), attempts: record.attempts } : {}),
   });
 }

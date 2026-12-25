@@ -39,7 +39,7 @@ export function checkAgainst(post: Post, caps: NetworkCapabilities): Violation[]
   }
   if (!media.allowMix && photos.length > 0 && videos.length > 0) found.push(violation("SOCIAL_MEDIA_MIX_NOT_ALLOWED"));
   post.media.forEach((item, index) => {
-    const allowed = item.kind === "photo" ? media.photoMimeTypes : media.videoMimeTypes;
+    const allowed = item.kind === "photo" ? [...media.photoMimeTypes, ...media.convertPhotos?.from ?? []] : media.videoMimeTypes;
     if (!allowed.includes(item.mimeType)) found.push(violation("SOCIAL_MEDIA_TYPE_UNSUPPORTED", `#${index + 1} ${item.mimeType}`));
     const maxBytes = item.kind === "photo" ? media.maxPhotoBytes : media.maxVideoBytes;
     if (item.bytes > maxBytes) found.push(violation("SOCIAL_MEDIA_TOO_LARGE", `#${index + 1} ${item.bytes}/${maxBytes}`));
@@ -48,6 +48,11 @@ export function checkAgainst(post: Post, caps: NetworkCapabilities): Violation[]
       found.push(violation("SOCIAL_MEDIA_TOO_LONG", `#${index + 1} ${item.durationSeconds}/${media.maxVideoSeconds}`));
     }
   });
+  if (post.firstComment !== undefined) {
+    const comment = textLength(post.firstComment);
+    if (caps.firstComment === undefined) found.push(violation("SOCIAL_FIRST_COMMENT_UNSUPPORTED"));
+    else if (comment > caps.firstComment.maxChars) found.push(violation("SOCIAL_FIRST_COMMENT_TOO_LONG", `${comment}/${caps.firstComment.maxChars}`));
+  }
   return found;
 }
 

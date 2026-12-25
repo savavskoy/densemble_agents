@@ -1,8 +1,8 @@
 import { ContentError, describe } from "../model/reasons.js";
 import type { Post, PostVersion } from "../model/types.js";
 import type { ModuleJob, ModuleSchedule } from "../../core-api.js";
-import { socialCode, type SocialApi, type SocialPostInput } from "../social.js";
-import { mediaOf, textOf, type Board } from "./board.js";
+import { socialCode, type SocialApi, type SocialOutcome, type SocialPostInput } from "../social.js";
+import { firstCommentOf, mediaOf, textOf, type Board } from "./board.js";
 import type { FileStore } from "./files.js";
 
 /** `social` gets the post this long before its time, so its own schedule publishes it on time (FR-020). */
@@ -79,13 +79,24 @@ export class Publisher {
     this.schedule.cancel(jobKey(post.id));
   }
 
-  /** What `social` gets for one network: that network's text and the shared media, or none for a text-only network (FR-042). */
+  /** The first comment `social` adds itself for this network (spec 017 FR-014), or "" when it has none or the network cannot. */
+  private socialComment(version: PostVersion, account: string): string {
+    const comment = firstCommentOf(version, account);
+    if (comment.trim() === "") return "";
+    return this.social()?.accounts().find((item) => item.id === account)?.firstComment === true ? comment : "";
+  }
+
+  /**
+   * What `social` gets for one network: that network's text and the shared media, or none for a text-only network
+   * (FR-042), and its first comment when `social` adds it there itself (spec 017).
+   */
   async input(version: PostVersion, account: string): Promise<SocialPostInput> {
     const media = mediaOf(version, account);
     const materials = await this.board.materialsOf(media.map((ref) => ref.materialId));
     const byId = new Map(materials.map((material) => [material.id, material]));
+    const firstComment = this.socialComment(version, account);
     return {
-      text: textOf(version, account), formats: [], links: [],
+      text: textOf(version, account), formats: [], links: [], ...(firstComment === "" ? {} : { firstComment }),
       media: media.map((ref) => {
         const material = byId.get(ref.materialId);
         if (material === undefined || (material.kind !== "photo" && material.kind !== "video")) throw new ContentError("CONTENT_MEDIA_INVALID");
@@ -193,12 +204,22 @@ export class Publisher {
     for (const item of handed) {
       const outcome = outcomes.get(item.socialId);
       if (outcome === undefined) continue;
-      if (outcome.state === "published") await this.board.publishedBySocial(item.postId, item.account, outcome.url);
-      else if (outcome.state === "failed" || outcome.state === "outcome_unknown" || outcome.state === "missed" || outcome.state === "cancelled") {
+      if (outcome.state === "published") {
+        const comment = this.commentOutcome(outcome);
+        if (comment !== "wait") await this.board.publishedBySocial(item.postId, item.account, outcome.url, comment);
+      } else if (outcome.state === "failed" || outcome.state === "outcome_unknown" || outcome.state === "missed" || outcome.state === "cancelled") {
         await this.board.setTargetState(item.postId, item.account, "failed", { code: outcome.code ?? "CONTENT_SOCIAL_REFUSED" });
         await this.failed(item.postId, item.account, item.socialId, outcome.state, outcome.code);
       }
     }
+  }
+
+  /**
+   * The first comment `social` was given with the post, as `social` reports it: its outcome, or "wait" while it is being
+   * added, so the post is not settled before it (spec 017 FR-014). Null when `social` got none: the manual path of spec 014.
+   */
+  private commentOutcome(outcome: SocialOutcome): SocialOutcome["comment"] | "wait" {
+    return outcome.comment === null || (outcome.comment.state !== "pending" && outcome.comment.state !== "sending") ? outcome.comment : "wait";
   }
 
   private async failed(postId: string, account: string, socialId: string, state: string, code: string | null): Promise<void> {

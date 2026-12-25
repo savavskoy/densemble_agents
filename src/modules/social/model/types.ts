@@ -30,6 +30,9 @@ export interface MediaItem {
   sha256?: string;
   durationSeconds?: number;
   alt?: string;
+  /** Pixel size of a photo, when it could be read. */
+  width?: number;
+  height?: number;
 }
 
 export interface Post {
@@ -40,6 +43,8 @@ export interface Post {
   media: MediaItem[];
   /** Tracking provenance is metadata, not hidden hyperlink formatting. */
   trackedLinks?: { url: string; destination: string }[];
+  /** Comment the module adds under the post once it is out (spec 017 FR-008); never blank. */
+  firstComment?: string;
 }
 
 /** What a connector receives: media may carry a temporary one-time URL for networks that fetch by link. */
@@ -59,6 +64,11 @@ export interface MediaLimits {
   maxPhotoBytes: number;
   maxVideoBytes: number;
   maxVideoSeconds?: number;
+  /**
+   * Photo types the module converts to `convertPhotosTo` in its own copy at scheduling, so they pass although they are
+   * not in `photoMimeTypes` (spec 017: PNG and WebP become JPEG for Instagram).
+   */
+  convertPhotos?: { from: readonly string[]; to: string };
   /** The network fetches media by link: needs a `MediaStore`. */
   needsPublicUrl: boolean;
 }
@@ -72,6 +82,8 @@ export interface NetworkCapabilities {
   stats: { source: HistorySource; metrics: readonly string[] };
   /** Longest wait for `publish` before the outcome is treated as unknown (default 120 000). */
   publishTimeoutMs?: number;
+  /** The network publishes a post's first comment itself, right after the post (spec 017); absent: it refuses one. */
+  firstComment?: { maxChars: number };
 }
 
 export interface Account {
@@ -84,6 +96,9 @@ export interface Account {
 }
 
 export type PostState = "scheduled" | "publishing" | "published" | "failed" | "outcome_unknown" | "missed" | "cancelled";
+
+/** The first comment of a published post (spec 017): `sending` is written before the network call, so it is sent once. */
+export type CommentState = "sending" | "added" | "failed" | "unknown";
 
 export interface Violation {
   /** Fixed code from the reasons table. */

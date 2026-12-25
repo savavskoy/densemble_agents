@@ -12,7 +12,7 @@ import { migrate } from "../../../src/modules/content/db/schema.js";
 import type { Actor, Person } from "../../../src/modules/content/model/types.js";
 import type { ConversationModels, ConverseRequest, ConverseResult, ModuleAgents, ModuleJob, ModuleSchedule,
   SetModelResult } from "../../../src/modules/core-api.js";
-import type { SocialApi, SocialCheck, SocialOutcome } from "../../../src/modules/content/social.js";
+import type { SocialAccount, SocialApi, SocialCheck, SocialOutcome, SocialPostInput } from "../../../src/modules/content/social.js";
 
 export const OWNER: Person = { kind: "person", email: "owner@example.com", name: "Owner" };
 export const SASHA: Person = { kind: "person", email: "sasha@example.com", name: "Sasha" };
@@ -42,21 +42,27 @@ const LIMITS = {} as SocialCheck["limits"];
 
 export class FakeSocial implements SocialApi {
   refuse = false;
-  scheduled: { account: string; at: number; text: string; media: number }[] = [];
+  scheduled: { account: string; at: number; text: string; media: number; firstComment?: string }[] = [];
   outcomesById = new Map<string, SocialOutcome>();
-  async check(): Promise<SocialCheck> {
+  /** What `accounts()` lists, e.g. an Instagram account that adds its first comment itself (spec 017). */
+  accountList: SocialAccount[] = [];
+  /** Every post input checked, by account. */
+  checked: { account: string; post: SocialPostInput }[] = [];
+  async check(account: string, post: SocialPostInput): Promise<SocialCheck> {
+    this.checked.push({ account, post });
     return this.refuse ? { valid: false, violations: [{ code: "SOCIAL_TEXT_TOO_LONG", message: "Задовгий текст." }], limits: LIMITS }
       : { valid: true, violations: [], limits: LIMITS };
   }
   async preview(): Promise<never> { throw new Error("no preview"); }
   async schedule(request: Parameters<SocialApi["schedule"]>[0]) {
     const id = `sp-${this.scheduled.length + 1}`;
-    this.scheduled.push({ account: request.account, at: request.at, text: request.post.text, media: request.post.media.length });
+    this.scheduled.push({ account: request.account, at: request.at, text: request.post.text, media: request.post.media.length,
+      ...(request.post.firstComment === undefined ? {} : { firstComment: request.post.firstComment }) });
     this.outcomesById.set(id, { id, account: request.account, network: "telegram", state: "scheduled", at: request.at, url: null, code: null,
-      scheduledBy: `module:${request.by}` });
+      scheduledBy: `module:${request.by}`, comment: request.post.firstComment === undefined ? null : { state: "pending", code: null } });
     return { id, state: "scheduled" as const, duplicate: false, warnings: [] };
   }
-  accounts() { return []; }
+  accounts() { return this.accountList; }
   outcomes(filter: { ids?: readonly string[] } = {}) {
     return (filter.ids ?? []).flatMap((id) => this.outcomesById.get(id) ?? []);
   }

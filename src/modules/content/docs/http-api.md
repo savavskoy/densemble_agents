@@ -61,6 +61,7 @@ interface Net {
   comment: "owed" | "added" | null;                                  // its first comment once out (spec 014)
   text?: string;                                                     // in PostView only
   firstComment?: string; commentLimit?: number;                      // in PostView only; "" when none
+  commentAuto?: boolean;                                             // in PostView only; social adds the first comment itself (spec 017)
 }
 
 interface Card {

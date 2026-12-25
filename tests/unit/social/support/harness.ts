@@ -51,6 +51,8 @@ export class FakeSchedule implements ModuleSchedule {
 export interface FakeBehaviour {
   publish?: (post: PublishablePost, key: string) => Promise<PublishOutcome>;
   health?: () => Promise<HealthReport>;
+  /** Adds the first comment (spec 017); declare `caps.firstComment` too. */
+  comment?: (remoteId: string, text: string, key: string) => Promise<PublishOutcome>;
   caps?: Partial<NetworkCapabilities>;
 }
 
@@ -66,6 +68,7 @@ export const FAKE_CAPS: NetworkCapabilities = {
 export class FakeConnector implements Connector {
   readonly network = "fake";
   publishCalls: { key: string; post: PublishablePost }[] = [];
+  commentCalls: { remoteId: string; text: string; key: string }[] = [];
   /** Bytes of media at publish time, kept by the fake because the copies are deleted afterwards. */
   copies: Buffer[] = [];
   behaviour: FakeBehaviour;
@@ -79,6 +82,10 @@ export class FakeConnector implements Connector {
     return this.behaviour.publish ? this.behaviour.publish(post, key) : { status: "published", remoteId: `r${this.publishCalls.length}`, url: `https://fake.example/${this.publishCalls.length}` };
   }
   async health(): Promise<HealthReport> { return this.behaviour.health ? this.behaviour.health() : { capabilities: {} }; }
+  async comment(remoteId: string, text: string, key: string): Promise<PublishOutcome> {
+    this.commentCalls.push({ remoteId, text, key });
+    return this.behaviour.comment ? this.behaviour.comment(remoteId, text, key) : { status: "published", remoteId: `c${this.commentCalls.length}` };
+  }
 }
 
 export const fakeCall = (agentId: string, workspace: string, owner = true): AbilityCall => ({
