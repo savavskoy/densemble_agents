@@ -33,6 +33,8 @@ export interface ComposeRequest {
   segments: ComposeSegment[];
   /** Burned-in subtitles from the sources' transcripts when they were prepared with `reels_prepare`; default true. */
   subtitles?: boolean;
+  /** Subtitles one word at a time (`word`, the default; spec 020, FR-027) or two lines with the spoken word highlighted. */
+  subtitleStyle?: "word" | "lines";
   /** Shown during the first seconds, as the title of a reel. */
   title?: string;
   /** Absolute path inside `root` of the `.mp4` to create; created exclusively, never replaced. */

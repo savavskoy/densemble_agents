@@ -78,6 +78,15 @@ async function main(): Promise<void> {
       : formatStatus({ configured, status, now: Date.now() }));
     return;
   }
+  if (args.command === "tools") {
+    // Lock-free: the service picks the updated copy up on its next yt-dlp run (after a restart the first time).
+    const { updateYtDlp } = await import("./operations/tools.js");
+    const reels = moduleEntries(config.config).find((entry) => entry.id === "reels")?.settings as { ytDlpPath?: unknown } | undefined;
+    const configured = typeof reels?.ytDlpPath === "string" ? resolve(dirname(args.config), reels.ytDlpPath) : undefined;
+    process.exitCode = await updateYtDlp({ runtimeDataPath: config.config.runtimeDataPath, os: platform.os, configured,
+      write: (text) => process.stdout.write(text) });
+    return;
+  }
   if (args.command === "modules-status") {
     // Read-only and lock-free: it only reads the snapshot the running service writes.
     const { formatModulesStatus, isModulesStateStale, modulesStatePath, readModulesState } = await import("./modules/state.js");

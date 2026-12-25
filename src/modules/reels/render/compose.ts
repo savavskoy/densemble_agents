@@ -1,6 +1,6 @@
 import { ModuleError } from "../../core-api.js";
 import { encode, CROP_FILTER, writeOverlays, type EncodeOptions } from "./render.js";
-import { FRAME, subtitleCards, type OverlayText } from "./layout.js";
+import { FRAME, styledCards, type OverlayText } from "./layout.js";
 import { cleanWords, type ReelWord } from "./words.js";
 
 /** One piece of a composed video: `from`–`to` seconds of `source`, already validated against its probe. */
@@ -24,6 +24,8 @@ export interface ComposeRenderRequest extends EncodeOptions {
   parts: readonly ComposePart[];
   /** Burned-in subtitles from the parts' words. */
   subtitles: boolean;
+  /** FR-027: one word at a time (default) or two lines with the spoken word highlighted. */
+  subtitleStyle?: "word" | "lines";
   /** Shown during the first `TITLE_SECONDS`. */
   title?: string;
 }
@@ -99,7 +101,7 @@ export async function renderComposition(request: ComposeRenderRequest): Promise<
     const words = request.subtitles ? composedWords(parts) : [];
     const texts = composedTexts(parts);
     const overlays = await writeOverlays(request.workDir, request.signal, {
-      ...(words.length ? { cards: subtitleCards(words, 0, duration) } : {}),
+      ...(words.length ? { cards: styledCards(words, 0, duration, request.subtitleStyle) } : {}),
       ...(request.title ? { title: request.title } : {}),
       ...(texts.length ? { texts } : {}) }, duration);
     const inputs = parts.flatMap((part) => ["-ss", part.from.toFixed(3), "-t", (part.to - part.from).toFixed(3),

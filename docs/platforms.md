@@ -19,7 +19,7 @@ there with `PLATFORM_UNSUPPORTED`. On Windows use Docker Desktop.
 | Voice messages, documents, photos, file export | yes | yes |
 | Proactivity, multi-user workspaces, permissions | yes | yes |
 | `doctor`, backup / restore, `modules-status` | yes | yes |
-| Modules `recordings` and `reels` | yes | not yet — reported as `unavailable` (`MODULE_PLATFORM_UNSUPPORTED`) |
+| Modules `recordings` and `reels` | yes | yes — the image ships whisper.cpp with its speech-detection tool, yt-dlp and fonts ([below](#recordings-and-reels-in-docker)) |
 | System notifications | yes | — |
 
 All the platform differences live in [`src/platform/`](../src/platform/); no other code checks the
@@ -105,6 +105,62 @@ sets `DENSEMBLE_CONFIG=/config/config.json`, so container commands need no `--co
 
 Update: `git pull`, then `build` and `up -d` again. Stop: `down`.
 
+### Recordings and reels in Docker
+
+The image has everything both modules run: `whisper-cli` and `whisper-vad-speech-segments`
+(whisper.cpp v1.9.4) in `/usr/local/bin`, FFmpeg, the official yt-dlp release and Noto Sans for
+subtitles (Cyrillic, Latin, á é í ó ú ñ ü ¿ ¡). What lives where:
+
+| What | Host folder (`docker/.env`) | Container path |
+|---|---|---|
+| Speech models: `ggml-large-v3-turbo.bin`, `ggml-silero-v5.1.2.bin`, `speaker-segmentation.onnx`, `speaker-embedding.onnx`, `speaker-verification.onnx` | `DENSEMBLE_MODELS` (read-only) | `/models/…` |
+| Recordings and their transcripts | a folder in a workspace, e.g. `workspaces/my-workspace/raw/recordings` (create it) | `/workspaces/my-workspace/raw/recordings` |
+| Prepared videos and their reels | the reels folder, default `<workspace>/raw/reels` (created at start) | `/workspaces/my-workspace/raw/reels` |
+| yt-dlp updated without a rebuild | `instance/state/data/tools/yt-dlp` | `/state/data/tools/yt-dlp` (`<runtimeDataPath>/tools`) |
+
+A working configuration with both modules and an SMM agent (`smm-agent` with its own bot, allowed
+to use reels) is [`docker/config.container.example.json`](../docker/config.container.example.json):
+
+```json
+"modules": {
+  "recordings": {
+    "agents": [],
+    "settings": {
+      "path": "/workspaces/my-workspace/raw/recordings",
+      "modelPath": "/models/ggml-large-v3-turbo.bin",
+      "vadModelPath": "/models/ggml-silero-v5.1.2.bin",
+      "speakers": {
+        "segmentationModelPath": "/models/speaker-segmentation.onnx",
+        "embeddingModelPath": "/models/speaker-embedding.onnx",
+        "verificationModelPath": "/models/speaker-verification.onnx"
+      }
+    }
+  },
+  "reels": { "agents": ["smm-agent"], "settings": { "folder": "/workspaces/my-workspace/raw/reels" } }
+}
+```
+
+Keep `audio.whisperPath` at `/usr/local/bin/whisper-cli`: recordings finds the speech-detection
+tool next to it. Leave `modules.reels.settings.ytDlpPath` unset: on Linux the default is
+`/state/data/tools/yt-dlp` when that copy exists, else the image's `/usr/local/bin/yt-dlp`. `doctor`
+then lists `module:reels`, `reels-folder`, `reels-yt-dlp` (with the path in use), `module:recordings`
+and its model, `recordings-vad`, `recordings-vad-tool` and speaker lines.
+
+**When YouTube starts refusing downloads** (`REELS_FETCH_FAILED`), update yt-dlp — no rebuild:
+
+```sh
+docker compose -f docker/compose.yaml run --rm densemble tools update-yt-dlp
+docker compose -f docker/compose.yaml restart   # only the first time, so the service switches to the copy in /state
+```
+
+The first run copies the image's yt-dlp to `/state/data/tools/yt-dlp`; every run lets yt-dlp
+update itself (it checks the release's checksums) and prints the version. The copy is in the
+state folder, so it survives restarts and new images. Natively on Linux the same command is
+`make yt-dlp-update`; on macOS it is `brew upgrade yt-dlp`.
+
+YouTube may refuse server (datacenter) addresses whatever the yt-dlp version: the video is then
+reported unavailable. Put the video file into the workspace and prepare that file instead.
+
 ### What is and is not isolated
 
 - Isolated: every host path that is not mounted, other instances, your own engine logins.
@@ -137,7 +193,9 @@ A backup restores on any supported platform, natively or in Docker.
 
 ## Native Linux
 
-Install Node 24 (`.nvmrc`), `ffmpeg` and `whisper-cli`, then as on macOS: `npm ci`, `npm run build`,
+Install Node 24 (`.nvmrc`), `ffmpeg` and `whisper-cli` (for recordings and reels also
+`whisper-vad-speech-segments` next to it, `lsof`, `fonts-noto-core` and the official yt-dlp release in
+`/usr/local/bin/yt-dlp`, updated with `make yt-dlp-update`), then as on macOS: `npm ci`, `npm run build`,
 `node dist/main.js login copilot --config config.local.json` (or `make copilot-login` /
 `make claude-login`; stop the service first, the login takes the instance lock), `doctor`, `start`. Point
 `audio.*Path` at `/usr/bin/ffmpeg`, `/usr/bin/ffprobe` and your `whisper-cli`. For a background

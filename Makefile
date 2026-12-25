@@ -14,7 +14,7 @@ NODE := $(firstword \
 	$(sort $(wildcard $(HOME)/.nvm/versions/node/v24.*/bin/node)) \
 	node)
 
-.PHONY: help build typecheck test doctor claude-login copilot-login run install start stop restart status logs transcribe-status modules-status
+.PHONY: help build typecheck test doctor claude-login copilot-login run install start stop restart status logs transcribe-status modules-status yt-dlp-update
 
 help:
 	@printf '%s\n' \
@@ -31,6 +31,7 @@ help:
 		'make doctor     Check prerequisites (stop the service first)' \
 		'make transcribe-status  Show recording transcription progress, queue and failures' \
 		'make modules-status  Show each module: enabled, state, cause and fix, status line' \
+		'make yt-dlp-update  Linux: update the reels yt-dlp in <runtimeDataPath>/tools (no rebuild)' \
 		'make claude-login  Log the service-owned Claude Code home in with your Claude subscription' \
 		'make copilot-login Log the service-owned Copilot home in with your GitHub account' \
 		'make cursor-login  Log the service-owned Cursor home in with your Cursor subscription' \
@@ -58,6 +59,10 @@ transcribe-status:
 # Read-only; works while the service runs (no process lock).
 modules-status:
 	$(NODE) dist/main.js modules-status --config "$(CONFIG)"
+
+# Linux: self-updating yt-dlp in <runtimeDataPath>/tools (spec 020); works while the service runs. macOS: brew upgrade yt-dlp.
+yt-dlp-update: build
+	$(NODE) dist/main.js tools update-yt-dlp --config "$(CONFIG)"
 
 # One-time, interactive: logs the pinned engine in under its service-owned home (claudeCode.homePath or
 # runtimeHomePath). It never touches the interactive ~/.claude or ~/.copilot, and stores no API key or token in config.

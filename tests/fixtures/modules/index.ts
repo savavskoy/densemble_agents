@@ -38,6 +38,7 @@ export function fakeCore(overrides: Partial<CoreOffer> = {}): CoreOffer {
     ownerWorkspaces: [],
     managedRoots: [],
     resolveFromConfig: (path) => path,
+    toolsPath: "/nonexistent/densemble-tools",
     quietHours: { start: "22:00", end: "08:00", timezone: "UTC" },
     workspaces: [],
     gate: createWorkspaceGate({ record: () => undefined }),

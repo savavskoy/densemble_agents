@@ -4,11 +4,15 @@
  */
 import type { SpeakerTurn } from "./speakers/index.js";
 
-/** Seconds from the start of the media; `text` is the word as spoken. */
-export interface TimedWord { start: number; end: number; text: string }
+/** Seconds from the start of the media; `text` is the word as spoken; `lang` only in two-language mode (spec 020). */
+export interface TimedWord { start: number; end: number; text: string; lang?: string }
 export interface TranscriptPhrase { start: number; end: number; speaker: string; text: string; words: TimedWord[] }
 /** `<key>.words.json`: the readable transcript's phrases with per-word timing (same text, same labels). */
-export interface TimedTranscript { version: 1; language?: string; speakers: string[]; phrases: TranscriptPhrase[] }
+export interface TimedTranscript {
+  version: 1; language?: string; speakers: string[]; phrases: TranscriptPhrase[];
+  /** Two-language mode (spec 020); absent in single mode. */
+  languages?: { main: string; secondary: string };
+}
 
 export const NO_SPEECH = "[no speech detected]";
 /** Label of every phrase when speakers could not be separated (plan D3). */
@@ -24,10 +28,12 @@ const ISLAND_SECONDS = 1;
 const SENTENCE_PAUSE_SECONDS = 1.5;
 const PAUSE_SECONDS = 3;
 
-interface WhisperToken { text?: unknown; offsets?: { from?: unknown; to?: unknown }; t_dtw?: unknown }
+interface WhisperToken { text?: unknown; offsets?: { from?: unknown; to?: unknown }; t_dtw?: unknown; p?: unknown }
 interface WhisperSegment { offsets?: { from?: unknown; to?: unknown }; tokens?: unknown }
 /** One whisper segment's words; segments are the natural phrase units before speaker splits. */
 export interface TimedSegment { start: number; end: number; words: TimedWord[] }
+/** A word with its mean token probability (`-ojf` token `p`), for merging two passes (spec 020). */
+export interface ScoredWord extends TimedWord { p?: number }
 
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
@@ -37,7 +43,7 @@ const finite = (value: unknown): value is number => typeof value === "number" &&
  * centiseconds) when present, else at the token offset (ms). All times are relative to the decoded chunk,
  * which starts `offset` seconds into the recording.
  */
-export function whisperSegments(json: unknown, offset: number): { language?: string; segments: TimedSegment[] } {
+export function whisperSegments(json: unknown, offset: number, options: { probabilities?: boolean } = {}): { language?: string; segments: TimedSegment[] } {
   const root = (json ?? {}) as { result?: { language?: unknown }; transcription?: unknown };
   if (!Array.isArray(root.transcription)) throw new Error("OUTPUT_INVALID");
   const segments: TimedSegment[] = [];
@@ -47,7 +53,7 @@ export function whisperSegments(json: unknown, offset: number): { language?: str
     if (!finite(from) || !finite(to) || !Array.isArray(raw.tokens)) throw new Error("OUTPUT_INVALID");
     const segmentStart = offset + from / 1000;
     const segmentEnd = Math.max(segmentStart, offset + to / 1000);
-    const pieces: { text: string; first: number; last: number }[] = [];
+    const pieces: { text: string; first: number; last: number; p: number[] }[] = [];
     for (const token of raw.tokens as WhisperToken[]) {
       if (typeof token.text !== "string" || /^\s*(?:\[_|<\|)/u.test(token.text)) continue;
       const time = finite(token.t_dtw) && token.t_dtw >= 0 ? token.t_dtw / 100
@@ -55,17 +61,20 @@ export function whisperSegments(json: unknown, offset: number): { language?: str
       if (time === undefined) continue;
       const at = Math.min(segmentEnd, Math.max(segmentStart, offset + time));
       const current = pieces.at(-1);
-      if (!current || /^\s/u.test(token.text)) pieces.push({ text: token.text, first: at, last: at });
-      else { current.text += token.text; current.last = at; }
+      const p = finite(token.p) ? [token.p] : [];
+      if (!current || /^\s/u.test(token.text)) pieces.push({ text: token.text, first: at, last: at, p });
+      else { current.text += token.text; current.last = at; current.p.push(...p); }
     }
-    const words: TimedWord[] = [];
+    const words: ScoredWord[] = [];
     pieces.forEach((piece, index) => {
       const text = piece.text.replace(/�/gu, "").trim().replace(/\s+/gu, " ");
       if (!text) return;
       const next = pieces[index + 1]?.first;
       const tail = Math.min(segmentEnd, piece.last + WORD_TAIL_SECONDS);
       const end = next !== undefined && next - piece.first <= MAX_WORD_GAP_SECONDS + WORD_TAIL_SECONDS ? Math.max(piece.last, next) : tail;
-      words.push({ start: round(piece.first), end: round(Math.max(piece.first + 0.05, end)), text });
+      const word: ScoredWord = { start: round(piece.first), end: round(Math.max(piece.first + 0.05, end)), text };
+      if (options.probabilities && piece.p.length) word.p = piece.p.reduce((sum, value) => sum + value, 0) / piece.p.length;
+      words.push(word);
     });
     segments.push({ start: round(segmentStart), end: round(segmentEnd), words });
   }
@@ -225,11 +234,12 @@ export function parseTimedTranscript(value: unknown): TimedTranscript | undefine
   if (typeof value !== "object" || value === null) return undefined;
   const data = value as Partial<TimedTranscript>;
   const word = (item: unknown) => {
-    const { start, end, text } = (item ?? {}) as Partial<TimedWord>;
-    return finite(start) && finite(end) && end >= start && typeof text === "string";
+    const { start, end, text, lang } = (item ?? {}) as Partial<TimedWord>;
+    return finite(start) && finite(end) && end >= start && typeof text === "string" && (lang === undefined || typeof lang === "string");
   };
   if (data.version !== 1 || !Array.isArray(data.speakers) || !data.speakers.every((name) => typeof name === "string") ||
       !Array.isArray(data.phrases)) return undefined;
+  if (data.languages !== undefined && (typeof data.languages?.main !== "string" || typeof data.languages.secondary !== "string")) return undefined;
   const valid = data.phrases.every((phrase) => {
     const { start, end, speaker, text, words } = (phrase ?? {}) as Partial<TranscriptPhrase>;
     return finite(start) && finite(end) && typeof speaker === "string" && typeof text === "string" &&

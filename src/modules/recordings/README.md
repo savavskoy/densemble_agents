@@ -1,7 +1,7 @@
 # Recordings module
 
 Turns recordings saved into one folder (calls, lectures, meetings) into text files next to
-them, locally on this Mac. Everyday use, troubleshooting and every setting explained for the
+them, locally on this computer (macOS, Linux or the Docker image). Everyday use, troubleshooting and every setting explained for the
 owner: [user guide → Recording transcription](../../../docs/user-guide/recordings.md). The
 folder/file contract and the only mutations Densemble makes:
 [contracts → Recording transcription](../../../docs/contracts.md#recording-transcription).
@@ -47,7 +47,7 @@ error (`MODULE_SETTINGS_DUPLICATED`).
 ## Prerequisites
 
 - FFmpeg/ffprobe and whisper.cpp (paths shared with `audio`), including its
-  `whisper-vad-speech-segments` tool next to `whisper-cli` (Homebrew and source builds ship both).
+  `whisper-vad-speech-segments` tool next to `whisper-cli` (Homebrew, source builds and the Docker image ship both).
 - A multilingual whisper.cpp GGML model (`modelPath`) and the Silero VAD model
   (`vadModelPath`); optionally a stronger `retry.modelPath`. No automatic download.
 - The folder must be an existing, non-symlink directory inside `workspacePath` or an
@@ -58,7 +58,9 @@ error (`MODULE_SETTINGS_DUPLICATED`).
   labelled `Speaker`.
 
 `make doctor` (service stopped) shows `module:recordings` plus `recordings-folder`,
-`recordings-model`, `recordings-retry-model`, `recordings-vad` and `recordings-speakers`.
+`recordings-model`, `recordings-retry-model`, `recordings-vad`, `recordings-vad-tool`
+(`RECORDINGS_VAD_TOOL_MISSING`: the speech-detection tool is not next to `whisper-cli`, so every
+transcription would fail) and `recordings-speakers`.
 
 ## Recognition
 
@@ -107,8 +109,8 @@ M4 and runs in a child process (`speakers/worker.ts`).
 
 Each code has a Ukrainian cause and fix (`reasons` in `index.ts`), shown by
 `make modules-status`, the «Модулі» section of `/status` and `densemble_state`, and sent once
-to the coordinator's chat. A failed recording is a per-file failure (status + macOS
-notification), not a module failure.
+to the coordinator's chat. A failed recording is a per-file failure (status + a macOS
+notification; none on Linux), not a module failure.
 
 ## What it gives agents
 

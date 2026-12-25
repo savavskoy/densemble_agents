@@ -3,8 +3,13 @@
  * `recordings-status` CLI reads the module's status snapshot with the module's own formatter.
  */
 import { readBounded } from "../core-api.js";
+import type { Languages } from "./bilingual.js";
+import type { Glossary } from "./glossary.js";
 import { parseTimedTranscript, type TimedTranscript } from "./timed.js";
 
+export { type Languages } from "./bilingual.js";
+export { foldKey, GLOSSARY_LIMITS, parseGlossary, soundKey, WHISPER_LANGUAGES, type Glossary, type GlossaryEntry } from "./glossary.js";
+export { memoryCheck } from "./transcribe.js";
 export { formatStatus, readStatus, type RecordingStatus } from "./status.js";
 export { formatTranscript, NO_SPEECH, timecode, UNSEPARATED, type TimedTranscript, type TimedWord, type TranscriptPhrase } from "./timed.js";
 
@@ -21,6 +26,14 @@ export interface TranscribeMediaRequest {
   onProgress?: (percent: number) => void;
   /** Called when the job leaves the shared queue and starts. */
   onStart?: () => void;
+  /** Spec 020, D5: a model for this media only (videos); default the recordings model. The watched folder never sets it. */
+  modelPath?: string | undefined;
+  /** Spec 020, D6: two-language mode; omitted = one pass in the recordings `language`. */
+  languages?: Languages | undefined;
+  /** Parsed glossary (D7) guiding two-language mode. */
+  glossary?: Glossary | undefined;
+  /** Two-language mode: chunks of pass A and how many went to pass B. */
+  onPasses?: (passes: { chunks: number; secondary: number }) => void;
 }
 export interface TranscribeMediaResult {
   transcript: string;

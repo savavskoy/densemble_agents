@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { lstat, readdir } from "node:fs/promises";
+import { lstat, readdir, rename, unlink } from "node:fs/promises";
 import { extname, isAbsolute, join, relative, resolve } from "node:path";
-import { checkedPath, isWithin, MediaError, ModuleError, type ProcessControl, type ProcessRunner } from "../core-api.js";
+import sharp from "sharp";
+import { checkedPath, currentPlatform, isWithin, MediaError, ModuleError, type ProcessControl, type ProcessRunner } from "../core-api.js";
 import type { VideoProbe } from "./api.js";
 import type { ReelsSettings } from "./settings.js";
 
@@ -57,6 +58,8 @@ function failure(error: unknown, stderr: readonly string[], fallback: string): M
 
 const keepTail = (lines: string[], line: string) => { lines.push(line); if (lines.length > 40) lines.shift(); };
 const BASE_ARGS = ["--ignore-config", "--no-playlist", "--no-warnings", "--no-color"];
+/** YouTube's challenges need a JS runtime; yt-dlp enables only Deno by default, Linux images have this Node (spec 020, D2). */
+const ytDlpArgs = () => [...BASE_ARGS, ...(currentPlatform().os === "linux" ? ["--js-runtimes", `node:${process.execPath}`] : [])];
 
 export interface FetchOptions {
   runner: ProcessRunner;
@@ -69,7 +72,7 @@ export async function youtubeInfo(id: string, settings: ReelsSettings, options: 
   const stderr: string[] = [];
   let stdout: string;
   try {
-    ({ stdout } = await options.runner(settings.ytDlpPath, [...BASE_ARGS, "--skip-download", "--dump-single-json",
+    ({ stdout } = await options.runner(settings.ytDlpPath, [...ytDlpArgs(), "--skip-download", "--dump-single-json",
       `https://www.youtube.com/watch?v=${id}`], { signal: options.signal, timeoutMs: 120_000, maxOutputBytes: 32_000_000,
       onStderrLine: (line) => keepTail(stderr, line), ...(options.onSpawn ? { onSpawn: options.onSpawn } : {}) }));
   } catch (error) { throw failure(error, stderr, "REELS_FETCH_FAILED"); }
@@ -102,7 +105,7 @@ export async function youtubeDownload(id: string, directory: string, settings: R
   };
   try {
     // yt-dlp prints progress on stdout; the runner streams stderr lines, so stdout is sent there.
-    await options.runner("/bin/sh", ["-c", 'exec "$0" "$@" 1>&2', settings.ytDlpPath, ...BASE_ARGS, "--newline", "--progress", "--no-mtime", "--no-part",
+    await options.runner("/bin/sh", ["-c", 'exec "$0" "$@" 1>&2', settings.ytDlpPath, ...ytDlpArgs(), "--newline", "--progress", "--no-mtime", "--no-part",
       "-f", `bv*[height<=${h}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=${h}]+ba/b[height<=${h}]/b`,
       "--merge-output-format", "mp4", "--ffmpeg-location", settings.ffmpegPath, "-P", directory, "-o", "source.%(ext)s",
       `https://www.youtube.com/watch?v=${id}`], {
@@ -149,4 +152,29 @@ export async function probeMedia(path: string, settings: Pick<ReelsSettings, "ff
 /** Container duration in seconds (ffprobe); `REELS_SOURCE_INVALID` when it has none or no video stream. */
 export async function probeVideo(path: string, settings: ReelsSettings, options: FetchOptions): Promise<number> {
   return (await probeMedia(path, settings, options)).durationSeconds;
+}
+
+/** Stills are at most this wide (spec 020, D10). */
+export const FRAME_MAX_WIDTH = 1280;
+
+/**
+ * One JPEG still of `path` at `at` seconds into `target` (replaced, via a temp file beside it), at most 1280 px wide;
+ * its size. `REELS_FRAME_FAILED` when FFmpeg gives no picture (e.g. past the last frame).
+ */
+export async function stillFrame(path: string, at: number, target: string, settings: Pick<ReelsSettings, "ffmpegPath">,
+  options: FetchOptions): Promise<{ width: number; height: number }> {
+  const temp = `${target}.${process.pid}.partial.jpg`;
+  try {
+    await options.runner(settings.ffmpegPath, ["-nostdin", "-hide_banner", "-v", "error", "-ss", at.toFixed(3), "-protocol_whitelist", "file",
+      "-i", path, "-frames:v", "1", "-vf", `scale='min(${FRAME_MAX_WIDTH},iw)':-2:flags=lanczos`, "-q:v", "3", "-f", "image2", "-y", temp],
+    { signal: options.signal, timeoutMs: 60_000, discardStdout: true, ...(options.onSpawn ? { onSpawn: options.onSpawn } : {}) });
+    const meta = await sharp(temp).metadata();
+    if (!(meta.width && meta.height)) throw new Error("no picture");
+    await rename(temp, target);
+    return { width: meta.width, height: meta.height };
+  } catch (error) {
+    if (error instanceof MediaError && error.code === "MEDIA_ABORTED") throw new ModuleError("REELS_ABORTED");
+    if (error instanceof MediaError && error.code === "MEDIA_AUDIO_TOOLS_MISSING") throw new ModuleError("REELS_TOOLS_MISSING");
+    throw new ModuleError("REELS_FRAME_FAILED");
+  } finally { await unlink(temp).catch(() => undefined); }
 }

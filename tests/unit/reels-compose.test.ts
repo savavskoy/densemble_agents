@@ -62,7 +62,7 @@ function recorder() {
 }
 
 const settings = (): ReelsSettings => ({ folder: join(workspace, "raw", "reels"), workspace, ytDlpPath: "yt-dlp", maxVideoSeconds: 10_800,
-  maxHeight: 1080, ffmpegPath: "ffmpeg", ffprobePath: "ffprobe" });
+  maxHeight: 1080, ffmpegPath: "ffmpeg", ffprobePath: "ffprobe", glossaryPath: join(workspace, "raw", "reels", "glossary.md") });
 
 /**
  * A fake ffprobe (a 10 s 1920×1080 video with sound) and ffmpeg (writes the output file, or waits for an abort when

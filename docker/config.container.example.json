@@ -25,11 +25,22 @@
       "id": "example-bot",
       "agentId": "example-agent",
       "tokenRef": "telegram.example_bot_token"
+    },
+    {
+      "id": "smm-bot",
+      "agentId": "smm-agent",
+      "tokenRef": "telegram.smm_bot_token"
     }
   ],
   "bindings": [
     {
       "botId": "example-bot",
+      "chatId": 1,
+      "kind": "private",
+      "topicId": null
+    },
+    {
+      "botId": "smm-bot",
       "chatId": 1,
       "kind": "private",
       "topicId": null
@@ -46,5 +57,30 @@
     "language": "auto",
     "threads": 4
   },
-  "coordinatorAgentId": "example-agent"
+  "coordinatorAgentId": "example-agent",
+  "modules": {
+    "recordings": {
+      "agents": [],
+      "settings": {
+        "path": "/workspaces/my-workspace/raw/recordings",
+        "modelPath": "/models/ggml-large-v3-turbo.bin",
+        "vadModelPath": "/models/ggml-silero-v5.1.2.bin",
+        "language": "auto",
+        "threads": 4,
+        "speakers": {
+          "segmentationModelPath": "/models/speaker-segmentation.onnx",
+          "embeddingModelPath": "/models/speaker-embedding.onnx",
+          "verificationModelPath": "/models/speaker-verification.onnx"
+        }
+      }
+    },
+    "reels": {
+      "agents": [
+        "smm-agent"
+      ],
+      "settings": {
+        "folder": "/workspaces/my-workspace/raw/reels"
+      }
+    }
+  }
 }

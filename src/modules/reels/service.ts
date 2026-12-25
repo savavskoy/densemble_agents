@@ -85,12 +85,14 @@ export function createReelsApi(options: ReelsServiceOptions): ReelsApi {
   }
 
   /** Validates the whole request and probes every distinct source; the parts to render. */
-  async function plan(request: ComposeRequest): Promise<{ parts: ComposePart[]; target: string; subtitles: boolean; title?: string }> {
+  async function plan(request: ComposeRequest): Promise<{ parts: ComposePart[]; target: string; subtitles: boolean; subtitleStyle?: "word" | "lines";
+    title?: string; }> {
     if (typeof request !== "object" || request === null) throw invalid();
     const root = trustedRoot(request.root);
     const { segments } = request;
     if (!Array.isArray(segments) || segments.length < 1 || segments.length > COMPOSE_LIMITS.maxSegments) throw invalid();
     if (request.subtitles !== undefined && typeof request.subtitles !== "boolean") throw invalid();
+    if (request.subtitleStyle !== undefined && request.subtitleStyle !== "word" && request.subtitleStyle !== "lines") throw invalid();
     if (request.title !== undefined && !titleValid(request.title)) throw invalid();
     const target = inside(root, request.target);
     if (extname(target).toLowerCase() !== ".mp4") throw invalid();
@@ -117,7 +119,8 @@ export function createReelsApi(options: ReelsServiceOptions): ReelsApi {
     });
     if (parts.some((part) => part.to <= part.from)) throw invalid();
     const title = request.title?.trim();
-    return { parts, target, subtitles: request.subtitles !== false, ...(title ? { title } : {}) };
+    return { parts, target, subtitles: request.subtitles !== false, ...(request.subtitleStyle ? { subtitleStyle: request.subtitleStyle } : {}),
+      ...(title ? { title } : {}) };
   }
 
   /** `job`/`hooks` let a cancel of a job still waiting in the queue settle it at once, not when its turn comes. */
@@ -149,7 +152,8 @@ export function createReelsApi(options: ReelsServiceOptions): ReelsApi {
         signal.throwIfAborted();
         part.words = await preparedWords(part.source, settings.folder, settings.workspace, digest).catch(() => undefined) ?? [];
       }
-      const result = await renderComposition({ parts: planned.parts, subtitles: planned.subtitles, ...(planned.title ? { title: planned.title } : {}),
+      const result = await renderComposition({ parts: planned.parts, subtitles: planned.subtitles,
+        ...(planned.subtitleStyle ? { subtitleStyle: planned.subtitleStyle } : {}), ...(planned.title ? { title: planned.title } : {}),
         target: planned.target, workDir: scratch.path, ffmpegPath: settings.ffmpegPath, runner: options.runner, signal,
         onSpawn: paused.onSpawn, onProgress: (percent) => {
           jobs.progress(live, percent);

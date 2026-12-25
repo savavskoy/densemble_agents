@@ -9,7 +9,7 @@ import type { RecordingsApi } from "../../src/modules/recordings/api.js";
 import { module as reels } from "../../src/modules/reels/index.js";
 import { entry, fakeCore, fakeLoader, fakeModule } from "../fixtures/modules/index.js";
 
-// Recordings and reels are macOS-only modules for now; their own behaviour is tested on every OS as if on macOS.
+// Recordings and reels pick defaults (yt-dlp, lsof, notifications) by OS; their behaviour is tested on every OS as if on macOS.
 vi.mock("../../src/platform/index.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/platform/index.js")>();
   return { ...actual, currentPlatform: () => ({ ...actual.currentPlatform(), os: "darwin" as const }) };
@@ -143,9 +143,23 @@ describe("reels module abilities (spec 006)", () => {
     expect(readFileSync(join(folder, "cuts.md"), "utf8")).toMatch(/\| 1 \| reels\/01-pershyi-shmatok.mp4 \| 00:00:00 \| 00:00:06 \| Перший шматок \| yes \| yes \|/);
     // FR-014: the source and its transcript are untouched.
     expect(readFileSync(source).equals(before)).toBe(true);
+    // Spec 020, D10: a still to look at (640×360 source), then a reel with a speaker area and one insert.
+    const still = await ability("reels_frame").invoke({ video, at: "0:02" }, call());
+    expect(still).toMatchObject({ ok: true, video, at: 2, width: 640, height: 360, imageWidth: 640, imageHeight: 360,
+      path: join(folder, "frames", "at-2.0.jpg") });
+    expect(readFileSync(join(folder, "frames", "at-2.0.jpg")).subarray(0, 2).toString("hex")).toBe("ffd8");
+    expect(await ability("reels_frame").invoke({ video, at: 99 }, call())).toMatchObject({ ok: false, code: "REELS_TIME_INVALID" });
+    const badLayout = await ability("reels_cut").invoke({ video, reels: [{ start: 1, end: 9, title: "Макет",
+      speaker: { x: 600, y: 0, w: 200, h: 360 }, inserts: [{ start: 0, end: 3, area: { x: 0, y: 0, w: 320, h: 180 } }] }] }, call());
+    expect((badLayout as { message: string }).message).toContain("reel 1: REELS_AREA_INVALID; reel 1: REELS_INSERT_OUTSIDE_REEL");
+    await ability("reels_cut").invoke({ video, reels: [{ start: 1, end: 9, title: "Макет", speaker: { x: 200, y: 0, w: 200, h: 360 },
+      inserts: [{ start: 4, end: 6, area: { x: 320, y: 0, w: 320, h: 180 } }], subtitleStyle: "word" }] }, call());
+    await until(() => wakes.length === 3, 60_000);
+    expect(wakes[2]).toContain("03-maket.mp4");
     const status = await ability("reels_status").invoke({ video }, call());
-    expect(status).toMatchObject({ ok: true, videos: [{ id: video, reels: 2, speakers: "separated" }] });
-    expect((status as unknown as { jobs: { kind: string; stage: string }[] }).jobs.map((job) => [job.kind, job.stage])).toEqual([["cut", "done"], ["prepare", "done"]]);
+    expect(status).toMatchObject({ ok: true, videos: [{ id: video, reels: 3, speakers: "separated" }] });
+    expect((status as unknown as { jobs: { kind: string; stage: string }[] }).jobs.map((job) => [job.kind, job.stage]))
+      .toEqual([["cut", "done"], ["cut", "done"], ["prepare", "done"]]);
     expect((await modules.stop()).incomplete).toEqual([]);
   }, 90_000);
 

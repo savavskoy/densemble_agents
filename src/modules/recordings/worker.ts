@@ -1,6 +1,6 @@
 import { lstat, mkdir, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { MediaError, runManagedProcess, SpeechGate, type ProcessControl, type ProcessRunner, type DiagnosticSink } from "../core-api.js";
+import { currentPlatform, MediaError, runManagedProcess, SpeechGate, type ProcessControl, type ProcessRunner, type DiagnosticSink } from "../core-api.js";
 import { classify, dayFolder, isMediaName, parseDayFolder, parseReviewLog, PARTIAL_PATTERN, rootTargetDate,
   transcriptKey, type DayMedia } from "./contract.js";
 import { fileRecording, isFinished, repairInterruptedFiling, type FinishedCheckOptions } from "./filing.js";
@@ -48,7 +48,9 @@ export function createRecordingWorker(options: RecordingWorkerOptions): Recordin
   const lane = options.lane ?? createLane();
   const controller = new AbortController();
   const signal = controller.signal;
-  const notifier = options.notifier ?? createNotifier({ runner, enabled: settings.notifications, diagnostics, signal });
+  const notifier = options.notifier ?? createNotifier({ runner,
+    // System notifications are macOS-only (osascript).
+    enabled: settings.notifications && currentPlatform().os === "darwin", diagnostics, signal });
   const base = options.dataPath;
   const workRoot = join(base, "work");
   const statusPath = join(base, "status.json");

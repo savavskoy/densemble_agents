@@ -24,7 +24,7 @@ import { createCoreOffer } from "../../src/modules/offer.js";
 import { module } from "../../src/modules/recordings/index.js";
 import { recordingSettings, type RecordingSettings, type RecordingsConfig } from "../../src/modules/recordings/settings.js";
 
-// Recordings and reels are macOS-only modules for now; their own behaviour is tested on every OS as if on macOS.
+// Recordings and reels pick defaults (yt-dlp, lsof, notifications) by OS; their behaviour is tested on every OS as if on macOS.
 vi.mock("../../src/platform/index.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/platform/index.js")>();
   return { ...actual, currentPlatform: () => ({ ...actual.currentPlatform(), os: "darwin" as const }) };

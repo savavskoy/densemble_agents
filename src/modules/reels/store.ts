@@ -3,7 +3,7 @@ import { mkdir, open, readdir, rename, unlink } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 import { checkedPath, isWithin, ModuleError, readBounded } from "../core-api.js";
-import { timecode } from "../recordings/api.js";
+import { formatTranscript, GLOSSARY_LIMITS, parseGlossary, timecode, type Glossary, type Languages, type TimedTranscript } from "../recordings/api.js";
 
 /**
  * One folder per video under the reels folder (plan, Storage):
@@ -12,6 +12,7 @@ import { timecode } from "../recordings/api.js";
  *   <folder>/<id>/transcript.txt            readable transcript, `[HH:MM:SS] Label: text`
  *   <folder>/<id>/transcript.words.json     word-timed transcript
  *   <folder>/<id>/reels/NN-<slug>.mp4       cut reels
+ *   <folder>/<id>/frames/at-<seconds>.jpg   stills for the agent to look at (`reels_frame`)
  *   <folder>/<id>/cuts.md                   what was cut, one section per request
  */
 export const VIDEO_ID = /^(?:yt-[A-Za-z0-9_-]{11}|file-[0-9a-f]{12})$/;
@@ -28,6 +29,11 @@ export interface VideoRecord {
   media: string;
   preparedAt: string;
   speakers: "separated" | "unavailable" | "off";
+  /** Two-language mode (spec 020, FR-012); absent = one language. */
+  languages?: Languages;
+  /** The picture as displayed (spec 020, D10); absent in records of older versions. */
+  width?: number;
+  height?: number;
 }
 
 export const videoDirectory = (folder: string, id: string) => join(folder, id);
@@ -140,4 +146,35 @@ export async function appendCuts(folder: string, video: VideoRecord, entries: re
   // O_NOFOLLOW: a symlinked cuts.md is refused, never followed.
   const handle = await open(path, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, 0o644);
   try { await handle.writeFile(`${lines.join("\n")}\n`, "utf8"); } finally { await handle.close(); }
+}
+
+/**
+ * Atomic rewrite of a video's `transcript.words.json` and `transcript.txt` (spec 020, `reels_transcript_fix`):
+ * both are written to temps and fsynced first, then renamed into place, words first.
+ */
+export async function writeTranscript(folder: string, id: string, transcript: TimedTranscript): Promise<void> {
+  const directory = videoDirectory(folder, id);
+  await ensureDirectory(directory);
+  const files = [[wordsPath(folder, id), `${JSON.stringify(transcript)}\n`], [transcriptPath(folder, id), formatTranscript(transcript)]] as const;
+  const temps = files.map(() => join(directory, `.densemble-${randomUUID()}.partial`));
+  try {
+    for (const [index, [, content]] of files.entries()) {
+      const handle = await open(temps[index]!, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o644);
+      try { await handle.writeFile(content, "utf8"); await handle.sync(); } finally { await handle.close(); }
+    }
+    for (const [index, [target]] of files.entries()) await rename(temps[index]!, target);
+  } finally { for (const temp of temps) await unlink(temp).catch(() => undefined); }
+}
+
+/** The glossary file (spec 020, D7), read fresh: `missing` when absent, `unreadable` when unsafe, too big or not UTF-8. */
+export async function readGlossary(path: string): Promise<{ state: "read" | "missing" | "unreadable"; glossary: Glossary }> {
+  const empty: Glossary = { entries: [], cues: [], ignored: 0 };
+  try { checkedPath(path, "file"); }
+  catch (error) {
+    return { state: (error as { code?: string }).code === "PATH_MISSING_OR_UNREADABLE" ? "missing" : "unreadable", glossary: empty };
+  }
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(await readBounded(path, GLOSSARY_LIMITS.bytes));
+    return { state: "read", glossary: parseGlossary(text) };
+  } catch { return { state: "unreadable", glossary: empty }; }
 }

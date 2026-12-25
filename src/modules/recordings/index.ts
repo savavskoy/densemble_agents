@@ -25,8 +25,8 @@ const settingsFix = "Виправте modules.recordings.settings.path у config
 export const module: ModuleDefinition<RecordingsConfig, RecordingsApi> = {
   id: "recordings",
   version: "1.1.0",
-  // Relies on macOS tools (lsof, osascript, ps -o pgid) and Homebrew paths; Linux comes in a later stage.
-  platforms: ["darwin"],
+  // Linux (spec 020): lsof and ps from the distribution, whisper.cpp tools in the image; no system notifications there.
+  platforms: ["darwin", "linux"],
   settings: recordingsSchema,
   abilities: [{
     name: "recordings_status",
@@ -100,10 +100,11 @@ async function startRecordings(ctx: ModuleContext<RecordingsConfig>): Promise<Mo
       let unregister: (() => void) | undefined;
       const context: TranscriptionContext = { settings, runner: runManagedProcess, workRoot: mediaWork, signal,
         onSpawn: (control) => { unregister?.(); unregister = gate.registerBackground(control); },
-        ...(request.onProgress ? { onProgress: request.onProgress } : {}) };
+        ...(request.onProgress ? { onProgress: request.onProgress } : {}), ...(request.onPasses ? { onPasses: request.onPasses } : {}) };
       try {
         const result = await transcribeRecording({ recording: request.media, dayDirectory: request.outputDirectory, key: request.key,
-          durationSeconds: request.durationSeconds, mode: "first", replace: true }, context);
+          durationSeconds: request.durationSeconds, mode: "first", replace: true, modelPath: request.modelPath, languages: request.languages,
+          glossary: request.glossary }, context);
         if (result.speakers === "unavailable") diagnostics.record("RECORDING_SPEAKERS_UNAVAILABLE");
         // Dependents cut by word times: without the words file the result is not usable.
         if (!result.words) throw new RecordingError("OUTPUT_INVALID");

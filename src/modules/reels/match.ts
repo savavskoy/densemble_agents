@@ -47,7 +47,7 @@ export async function preparedWords(path: string, folder: string, workspace: str
       if (found.size !== wanted.size || found.sha256 !== wanted.sha256) continue;
     } catch { continue; }
     const timed = await readTimedTranscript(wordsPath(folder, video.id));
-    if (timed) return wordsFromPhrases(timed.phrases);
+    if (timed) return wordsFromPhrases(timed.phrases, timed.languages?.main);
   }
   return undefined;
 }

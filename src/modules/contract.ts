@@ -42,6 +42,8 @@ export interface CoreOffer {
   managedRoots: readonly string[];
   /** Resolves a path relative to the config file's directory, as core settings do. */
   resolveFromConfig(path: string): string;
+  /** `runtimeDataPath/tools/`: helper executables the owner updates without a rebuild (`densemble tools …`); may not exist. */
+  toolsPath: string;
   quietHours: QuietHoursConfig;
   /** The owner's configured name (`ownerName`); undefined when not set. */
   ownerName?: string | undefined;

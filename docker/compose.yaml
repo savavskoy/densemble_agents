@@ -4,6 +4,7 @@
 #   DENSEMBLE_INSTANCE   folder with config.json, secrets.local.json and state/{data,copilot,claude,home}
 #   DENSEMBLE_WORKSPACES folder with one subfolder per workspace, seen as /workspaces/<name>
 #   DENSEMBLE_MODELS     speech models (read-only)
+#   (state/data/tools/yt-dlp: the reels yt-dlp, updated by `run --rm densemble tools update-yt-dlp`)
 #   DENSEMBLE_UID/GID   Linux hosts: your `id -u` / `id -g`, so files in the workspace stay yours
 #
 # Put these in docker/.env (ignored by git) or export them, then from the repository root:

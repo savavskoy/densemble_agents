@@ -119,11 +119,11 @@ describe("module platforms", () => {
     } finally { rmSync(runtime, { recursive: true, force: true }); }
   });
 
-  it("keeps recordings and reels to macOS in this stage", async () => {
+  it("offers recordings and reels on macOS and Linux (spec 020)", async () => {
     const recordings = (await import("../../src/modules/recordings/index.js")).module;
     const reels = (await import("../../src/modules/reels/index.js")).module;
-    expect(recordings.platforms).toEqual(["darwin"]);
-    expect(reels.platforms).toEqual(["darwin"]);
+    expect(recordings.platforms).toEqual(["darwin", "linux"]);
+    expect(reels.platforms).toEqual(["darwin", "linux"]);
   });
 });
 

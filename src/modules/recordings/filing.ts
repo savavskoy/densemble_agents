@@ -1,6 +1,6 @@
 import { link, lstat, mkdir, unlink } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
-import { MediaError, type ProcessRunner } from "../core-api.js";
+import { currentPlatform, MediaError, type ProcessRunner } from "../core-api.js";
 
 export interface FinishedCheckOptions {
   runner: ProcessRunner;
@@ -23,7 +23,7 @@ export async function isOpenByAnyProcess(path: string, options: FinishedCheckOpt
   try {
     // lsof exits 1 both when nothing holds the file and on errors; only a silent exit 1 means "not open".
     const { stdout } = await options.runner("/bin/sh", ["-c", '"$0" -t -- "$1" 2>&1; echo "lsof-status:$?"',
-      options.lsofPath ?? "/usr/sbin/lsof", resolve(path)],
+      options.lsofPath ?? (currentPlatform().os === "darwin" ? "/usr/sbin/lsof" : "/usr/bin/lsof"), resolve(path)],
       { signal: options.signal, timeoutMs: TOOL_TIMEOUT_MS, maxOutputBytes: TOOL_MAX_OUTPUT });
     return stdout.trim() !== "lsof-status:1";
   } catch (error) {

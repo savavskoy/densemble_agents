@@ -12,6 +12,12 @@ import { readStatus, type RecordingStatus } from "../../src/modules/recordings/s
 import { filterTranscript, NO_SPEECH } from "../../src/modules/recordings/transcribe.js";
 import { createRecordingWorker, type RecordingWorkerOptions } from "../../src/modules/recordings/worker.js";
 
+// The macOS paths (`/usr/sbin/lsof`) and osascript notifications; Linux differs (spec 020).
+vi.mock("../../src/platform/index.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/platform/index.js")>();
+  return { ...actual, currentPlatform: () => ({ ...actual.currentPlatform(), os: "darwin" as const }) };
+});
+
 const MAGIC = 0x67676d6c;
 const OBS = "2026-10-29 17-01-21.mp4";
 const OBS_KEY = "transcript_2026-10-29_2026-10-29_17-01-21";

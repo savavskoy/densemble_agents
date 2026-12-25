@@ -1,11 +1,14 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createWorkspaceGate, type WorkspaceGate } from "../application/workspace-gate.js";
 import { defaultQuietHours, type LoadedConfig } from "../config/index.js";
 import type { Scope } from "../domain.js";
 import type { SpeechGate } from "../media/speech-gate.js";
 import type { CoreOffer } from "./contract.js";
+
+/** Owner-updatable helper executables, outside the (read-only) image: `<runtimeDataPath>/tools`. */
+export const toolsDirectory = (runtimeDataPath: string): string => join(runtimeDataPath, "tools");
 
 type WakeRunChat = (caller: { id: string }, scope: Scope, root: string, note: string, dedupKey: string) => Promise<boolean>;
 type ProtectedPaths = Parameters<CoreOffer["protectPaths"]>[0];
@@ -66,6 +69,7 @@ export function createCoreOffer(loaded: LoadedConfig, speechGate: SpeechGate, ho
       config.secretsPath,
     ],
     resolveFromConfig: (path) => configDirectory === undefined ? resolve(path) : resolve(configDirectory, path),
+    toolsPath: toolsDirectory(config.runtimeDataPath),
     quietHours: config.quietHours ?? { ...defaultQuietHours },
     ownerName: config.ownerName,
     workspaces: (config.workspaces ?? []).map(({ id, name, path, ownerUserId }) => ({ id, name, path, ownerUserId })),

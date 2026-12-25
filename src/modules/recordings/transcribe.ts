@@ -1,21 +1,23 @@
 import { constants } from "node:fs";
-import { link, mkdir, open, rename, rm, statfs, unlink } from "node:fs/promises";
+import { link, mkdir, open, rename, rm, stat, statfs, unlink } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import {
   MediaError, readBounded, checkVadModel, checkWhisperModel, vocabularyPrompt, whisperArgs, whisperDtwPreset,
   type ProcessControl, type ProcessRunner,
 } from "../core-api.js";
+import { indexGlossary, isCandidate, markMain, mergeChunk, type Languages } from "./bilingual.js";
 import { CHUNK_MAX_SECONDS, parseSpeechSegments, speechChunks, writeWavChunks } from "./chunks.js";
 import type { RecordingSettings } from "./settings.js";
 import { detectSilences, type SilenceSpan } from "./silence.js";
 import { diarize, type DiarizationResult } from "./speakers/index.js";
+import { glossaryPrompt, termsPrompt, type Glossary } from "./glossary.js";
 import { buildPhrases, collapseRuns, filterSegments, formatTranscript, NO_SPEECH, whisperSegments, type TimedSegment } from "./timed.js";
 
 export { NO_SPEECH };
 
 export const RECORDING_FAILURES = ["DECODE_FAILED", "ASR_FAILED", "TIMEOUT", "DISK_FULL", "TARGET_EXISTS",
-  "MODEL_UNAVAILABLE", "OUTPUT_INVALID"] as const;
+  "MODEL_UNAVAILABLE", "OUTPUT_INVALID", "MEMORY_LOW"] as const;
 export type RecordingFailure = typeof RECORDING_FAILURES[number];
 
 export class RecordingError extends Error {
@@ -39,6 +41,12 @@ export interface TranscriptionJob {
   mode: "first" | "retry";
   /** Replace existing outputs (a fresh video run); recordings never do (spec 004 no-clobber). */
   replace?: boolean;
+  /** A model for this job only (spec 020, D5: videos); default the pass's own. */
+  modelPath?: string | undefined;
+  /** Two-language mode (spec 020, D6); omitted = one pass in `settings.language`. */
+  languages?: Languages | undefined;
+  /** Parsed glossary for two-language mode (D7). */
+  glossary?: Glossary | undefined;
 }
 export interface TranscriptionContext {
   settings: RecordingSettings;
@@ -49,6 +57,8 @@ export interface TranscriptionContext {
   onSpawn?: (control: ProcessControl) => void;
   /** Called once the silence check is done, before recognition starts. */
   onSilences?: (spans: SilenceSpan[]) => void;
+  /** Two-language mode: how many chunks pass A produced and how many go to pass B. */
+  onPasses?: (passes: { chunks: number; secondary: number }) => void;
 }
 /** `separated`: labels by voice; `unavailable`: speakers configured but separation failed (all `Speaker`); `off`: not configured. */
 export type SpeakerOutcome = "separated" | "unavailable" | "off";
@@ -97,7 +107,8 @@ export function filterTranscript(text: string): string {
 export async function transcribeRecording(job: TranscriptionJob, context: TranscriptionContext): Promise<TranscriptionResult> {
   const { settings, runner, signal } = context;
   // A retry is a stronger pass (FR-029): its own model, VAD and flags, all defaulting to the first pass.
-  const pass = job.mode === "retry" ? settings.retry : settings;
+  const base = job.mode === "retry" ? settings.retry : settings;
+  const pass = job.modelPath ? { ...base, modelPath: job.modelPath } : base;
   if (await checkWhisperModel(pass.modelPath) !== "MEDIA_AUDIO_READY" ||
       await checkVadModel(settings.vadModelPath) !== "MEDIA_AUDIO_READY") throw new RecordingError("MODEL_UNAVAILABLE");
   const work = join(context.workRoot, randomUUID());
@@ -131,30 +142,59 @@ export async function transcribeRecording(job: TranscriptionJob, context: Transc
     }, "ASR_FAILED");
     const names = chunks.map((_, index) => `chunk-${String(index).padStart(5, "0")}`);
     await run(() => writeWavChunks(wav, chunks, names.map((name) => join(work, `${name}.wav`))), "DECODE_FAILED");
-    if (names.length) {
+    const languages = job.languages;
+    const glossary = languages ? indexGlossary(job.glossary ?? { entries: [], cues: [], ignored: 0 }, languages.main) : undefined;
+    const dtw = await whisperDtwPreset(pass.modelPath);
+    /** One whisper-cli run over `inputs` (the model loads once); progress runs from `from` to `to` percent. */
+    const recognise = async (inputs: string[], language: string, prompt: string | undefined, from: number, to: number) => {
+      await requireMemory(pass.modelPath);
       let done = 0;
-      const [first, ...rest] = names.map((name) => ({ wav: `${name}.wav`, outputPrefix: name }));
+      const [first, ...rest] = inputs.map((name) => ({ wav: `${name.replace(/-b$/u, "")}.wav`, outputPrefix: name }));
       await run(async () => runner(settings.whisperPath, whisperArgs({
-        model: pass.modelPath, wav: first!.wav, outputPrefix: first!.outputPrefix, moreInputs: rest, language: settings.language,
-        threads: settings.threads, prompt: vocabularyPrompt(settings.vocabulary), json: true, dtw: await whisperDtwPreset(pass.modelPath),
-        suppressNonSpeech: pass.suppressNonSpeech, maxContext: pass.maxContext,
+        model: pass.modelPath, wav: first!.wav, outputPrefix: first!.outputPrefix, moreInputs: rest, language,
+        threads: settings.threads, prompt, json: true, dtw, suppressNonSpeech: pass.suppressNonSpeech, maxContext: pass.maxContext,
       }), {
         signal, timeoutMs: Math.max(30 * 60_000, job.durationSeconds * 1_500), discardStdout: true, cwd: work,
         onStderrLine: (line) => {
-          if (PROCESSING.test(line)) context.onProgress?.(Math.floor(done++ / names.length * share));
+          if (PROCESSING.test(line)) context.onProgress?.(from + Math.floor(done++ / inputs.length * (to - from)));
         },
         ...spawn,
       }), "ASR_FAILED");
-      context.onProgress?.(share);
+      context.onProgress?.(to);
+    };
+    const read = async (name: string, start: number) => {
+      const text = new TextDecoder("utf-8").decode(await readBounded(join(work, `${name}.json`), MAX_JSON_BYTES));
+      if (text.includes("\0")) throw new RecordingError("OUTPUT_INVALID");
+      return whisperSegments(JSON.parse(text), start, { probabilities: languages !== undefined }).segments;
+    };
+    // Two-language mode: pass A takes most of the recognition share, pass B (candidate chunks only) the rest.
+    const shareA = languages ? Math.floor(share * 0.7) : share;
+    if (names.length) {
+      await recognise(names, languages?.main ?? settings.language,
+        languages ? glossaryPrompt(job.glossary ?? { entries: [] }, languages.main, settings.vocabulary) ?? vocabularyPrompt(settings.vocabulary)
+          : vocabularyPrompt(settings.vocabulary), 0, shareA);
     }
-    const segments: TimedSegment[] = [];
+    let segments: TimedSegment[] = [];
     try {
-      for (const [index, name] of names.entries()) {
-        const text = new TextDecoder("utf-8").decode(await readBounded(join(work, `${name}.json`), MAX_JSON_BYTES));
-        if (text.includes("\0")) throw new RecordingError("OUTPUT_INVALID");
-        segments.push(...whisperSegments(JSON.parse(text), chunks[index]!.start).segments);
-      }
-    } catch { throw new RecordingError("OUTPUT_INVALID"); }
+      const perChunk: TimedSegment[][] = [];
+      for (const [index, name] of names.entries()) perChunk.push(await read(name, chunks[index]!.start));
+      if (languages && glossary) {
+        const candidates = perChunk.flatMap((chunk, index) => isCandidate(chunk, glossary, languages.main, chunks[index]!.end - chunks[index]!.start) ? [index] : []);
+        context.onPasses?.({ chunks: names.length, secondary: candidates.length });
+        if (candidates.length) {
+          await recognise(candidates.map((index) => `${names[index]}-b`), languages.secondary, termsPrompt(job.glossary ?? { entries: [] }),
+            shareA, share);
+        } else context.onProgress?.(share);
+        const second = new Map<number, TimedSegment[]>();
+        for (const index of candidates) second.set(index, await read(`${names[index]}-b`, chunks[index]!.start));
+        segments = perChunk.flatMap((chunk, index) => second.has(index)
+          ? mergeChunk(chunk, second.get(index)!, glossary, languages) : markMain(chunk, languages));
+      } else segments = perChunk.flat();
+    } catch (error) {
+      if (error instanceof RecordingError && error.reason !== "OUTPUT_INVALID") throw error;
+      if (error instanceof MediaError) throw error;
+      throw new RecordingError("OUTPUT_INVALID");
+    }
     const kept = filterSegments(segments);
     let diarization: DiarizationResult | undefined;
     let speakers: SpeakerOutcome = "off";
@@ -172,11 +212,28 @@ export async function transcribeRecording(job: TranscriptionJob, context: Transc
       } else speakers = "separated";
     }
     const timed = buildPhrases(kept, diarization, settings.speakers?.ownerName ?? "");
+    if (languages) timed.languages = { main: languages.main, secondary: languages.secondary };
     const published = await publish(job, formatTranscript(timed), `${JSON.stringify(timed)}\n`);
     return { ...published, silences, speakers };
   } finally {
     await rm(work, { recursive: true, force: true });
   }
+}
+
+/**
+ * Plan D5 memory guard: a whisper pass needs about the model size × 1.4 + 300 MB. `process.availableMemory()` honours
+ * a container's memory limit (cgroup) and counts reclaimable memory on macOS, unlike `os.freemem()`.
+ */
+export async function memoryCheck(modelPath: string, available = process.availableMemory()): Promise<{ modelBytes: number; neededBytes: number;
+  availableBytes: number; fits: boolean }> {
+  let modelBytes = 0;
+  try { modelBytes = (await stat(modelPath)).size; } catch { /* checkWhisperModel reports it */ }
+  const neededBytes = Math.round(modelBytes * 1.4 + 300_000_000);
+  return { modelBytes, neededBytes, availableBytes: available, fits: available >= neededBytes };
+}
+
+async function requireMemory(modelPath: string): Promise<void> {
+  if (!(await memoryCheck(modelPath)).fits) throw new RecordingError("MEMORY_LOW");
 }
 
 /** Silence is information, not a failure: a failed check yields undefined; only an abort propagates. */
@@ -191,7 +248,7 @@ async function findSilences(wav: string, job: TranscriptionJob, context: Transcr
 }
 
 /** `whisper-vad-speech-segments` ships with whisper.cpp next to `whisper-cli` (Homebrew and source builds alike). */
-function vadToolPath(whisperPath: string): string {
+export function vadToolPath(whisperPath: string): string {
   const tool = "whisper-vad-speech-segments";
   return basename(whisperPath) === whisperPath ? tool : join(dirname(whisperPath), tool);
 }

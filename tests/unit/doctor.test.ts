@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LoadedConfig } from "../../src/config/index.js";
 
-// Recordings and reels are macOS-only modules for now; their own behaviour is tested on every OS as if on macOS.
+// Recordings and reels pick defaults (yt-dlp, lsof, notifications) by OS; their behaviour is tested on every OS as if on macOS.
 vi.mock("../../src/platform/index.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/platform/index.js")>();
   return { ...actual, currentPlatform: () => ({ ...actual.currentPlatform(), os: "darwin" as const }) };
@@ -122,7 +122,7 @@ describe("recording transcription diagnostics", () => {
     [0x67676d6c, vocab, 1500, 1280, 20, 32, 448, 1280, 20, 4, 128, 1].forEach((value, index) => bytes.writeInt32LE(value, index * 4));
     return bytes;
   };
-  const audio = { ffmpegPath: "ffmpeg", ffprobePath: "ffprobe", whisperPath: "whisper-cli", vocabulary: [] };
+  const audio = { ffmpegPath: "ffmpeg", ffprobePath: "ffprobe", whisperPath: `${root}/whisper-cli`, vocabulary: [] };
   const speakers = { segmentationModelPath: `${root}/seg.onnx`, embeddingModelPath: `${root}/emb.onnx` };
   const withRecordings = (modelPath: string, retryModel?: string) => recordingSettings({ path: `${root}/folder`, modelPath,
     vadModelPath: `${root}/vad.bin`, speakers, ...(retryModel ? { retry: { modelPath: retryModel } } : {}) }, audio);
@@ -147,14 +147,33 @@ describe("recording transcription diagnostics", () => {
       { component: "recordings-model", ready: true, code: "MEDIA_AUDIO_READY" },
       { component: "recordings-retry-model", ready: true, code: "MEDIA_AUDIO_READY" },
       { component: "recordings-vad", ready: true, code: "MEDIA_AUDIO_READY" },
+      { component: "recordings-vad-tool", ready: false, code: "RECORDINGS_VAD_TOOL_MISSING" },
       { component: "recordings-speakers", ready: false, code: "SPEAKERS_MODEL_MISSING" },
     ]);
     expect(ready.details).toEqual({ recordingsFolder: `${root}/folder`, recordingsModel: "turbo.bin",
-      recordingsRetryModel: "turbo.bin", recordingsVadModel: "vad.bin", recordingsSpeakers: "seg.onnx, emb.onnx" });
+      recordingsRetryModel: "turbo.bin", recordingsVadModel: "vad.bin", recordingsVadTool: `${root}/whisper-vad-speech-segments`,
+      recordingsSpeakers: "seg.onnx, emb.onnx" });
     const warned = await recordingChecks(withRecordings(`${root}/english.bin`));
     expect(warned.checks).toContainEqual({ component: "recordings-model", ready: false, code: "MEDIA_AUDIO_MODEL_ENGLISH_ONLY" });
     const missing = await recordingChecks(withRecordings(`${root}/absent.bin`));
     expect(missing.checks).toContainEqual({ component: "recordings-model", ready: false, code: "MEDIA_AUDIO_MODEL_MISSING" });
+  });
+  it("finds the speech-detection tool next to whisper-cli, or on PATH for a bare name (spec 020)", async () => {
+    const { chmodSync, writeFileSync } = await import("node:fs");
+    const { recordingDoctor } = await import("../../src/modules/recordings/doctor.js");
+    writeFileSync(`${root}/whisper-vad-speech-segments`, "#!/bin/sh\n");
+    chmodSync(`${root}/whisper-vad-speech-segments`, 0o755);
+    expect(await recordingDoctor(withRecordings(`${root}/turbo.bin`))).toContainEqual({ component: "recordings-vad-tool", ready: true,
+      code: "RECORDINGS_VAD_TOOL_READY", detail: `${root}/whisper-vad-speech-segments` });
+    const bare = recordingSettings({ path: `${root}/folder`, modelPath: `${root}/turbo.bin`, vadModelPath: `${root}/vad.bin` },
+      { ...audio, whisperPath: "whisper-cli" });
+    const previous = process.env.PATH;
+    try {
+      process.env.PATH = `/nonexistent-densemble:${root}`;
+      expect((await recordingChecks(bare)).checks).toContainEqual({ component: "recordings-vad-tool", ready: true, code: "RECORDINGS_VAD_TOOL_READY" });
+      process.env.PATH = "/nonexistent-densemble";
+      expect((await recordingChecks(bare)).checks).toContainEqual({ component: "recordings-vad-tool", ready: false, code: "RECORDINGS_VAD_TOOL_MISSING" });
+    } finally { process.env.PATH = previous; }
   });
   it("reports speaker models ready, or off when speakers are turned off", async () => {
     const { truncateSync, writeFileSync } = await import("node:fs");
