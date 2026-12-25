@@ -107,6 +107,13 @@ export interface Screen {
   script?: string | undefined; titles?: Record<string, string> | undefined;
 }
 
+/** What the board showed when a person wrote in its chat (spec 019 FR-004); sent by the page, fitted, never stored. */
+export interface BoardScreen {
+  view?: "board" | "mine" | "calendar" | undefined;
+  /** The elephant filter: an elephant id, `dir:<direction id>` or `none` (posts without an elephant). */
+  filter?: string | undefined;
+}
+
 export interface Approval { id: string; version: number; step: "team" | "owner"; by: string; via: string | null; at: number; clearedAt: number | null }
 
 export interface Comment { id: string; postId: string | null; ideaId: string | null; author: string; text: string; forAgent: boolean; seenAt: number | null; createdAt: number }

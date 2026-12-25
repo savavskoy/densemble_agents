@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { abilities, invokeAbility } from "./abilities.js";
 import { backup } from "./core/backup.js";
 import { Board } from "./core/board.js";
-import { PostChat } from "./core/chat.js";
+import { BoardChat, PostChat } from "./core/chat.js";
 import { Editor } from "./core/editor.js";
 import { FileStore } from "./core/files.js";
 import { Notices } from "./core/notices.js";
@@ -77,6 +77,8 @@ export const module: ModuleDefinition<ContentSettings, undefined> = {
       noticed: () => { context.run(() => notices.flush()); },
     });
     const chat = new PostChat(board, context.agents, record);
+    // Spec 019: a person's chat with the space's agent about the board as a whole, until `/new`.
+    const boardChat = new BoardChat(board, context.agents, record);
     const editor = new Editor(board, files, () => context.optional<ReelsApi>("reels"), context.dataPath, record);
     // A variant rendering when the service stopped is failed, never silently gone (spec 018 Edge Cases).
     await board.interruptVariants();
@@ -107,6 +109,7 @@ export const module: ModuleDefinition<ContentSettings, undefined> = {
       stopPost: (postId) => chat.stop(postId),
       cancelEdits: (postId) => editor.cancelPost(postId),
       probe: (file) => editor.probe(file),
+      boardChat,
     });
     await web.start();
 
@@ -135,14 +138,14 @@ export const module: ModuleDefinition<ContentSettings, undefined> = {
     return {
       invoke: (name, args, call) => invokeAbility({ db, board, views, files, link: () => web.link(), editor, probe: (file) => editor.probe(file),
         socialAccounts: () => context.optional<SocialApi>("social")?.accounts?.(),
-        speakerOf: (conversation) => chat.speakerOf(conversation) }, name, args, call),
+        speakerOf: (conversation) => chat.speakerOf(conversation) ?? boardChat.speakerOf(conversation) }, name, args, call),
       status: () => `board at ${web.origin}`,
       async stop() {
         publisher.stop();
         notices.stop();
         await web.stop();
         // The host has aborted the module's signal, so running turns end now; their notes land before the database closes.
-        await chat.idle();
+        await Promise.all([chat.idle(), boardChat.idle()]);
         await db.close();
       },
     };

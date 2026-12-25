@@ -125,6 +125,9 @@ interface CommentInfo { id: string; author: string; authorName: string; text: st
 | Method and path | Body / query | Response |
 | --- | --- | --- |
 | `GET /api/me` | | `{ me: {email, name}, owner: boolean, ownerName: string, auth: "local" \| "google", spaces: SpaceInfo[], waiting: number }` |
+| `GET /api/board-chat?space=<id>` | | `BoardChatView`: the person's board chat in the space (spec 019), its current session only; created on first read |
+| `POST /api/board-chat?space=<id>` | `{ text, screen?: { view?: "board" \| "mine" \| "calendar", filter?: string } }` | `BoardChatView`; the space's first agent answers in the person's own board conversation (not Telegram, not a post's chat), with `screen` (what the board shows: FR-004; never stored). `/new` starts a new session (the agent forgets the earlier one, the model is kept), `/stop` and `/model [name]` as in a post's chat: nothing is stored, and the reply adds `notice` |
+| `GET`/`POST /api/board-chat/model?space=<id>` | `{ model }` (owner) | as `/api/posts/<id>/model`, for the board chat |
 | `GET /api/board?space=<id>` | | `{ space: SpaceInfo, ideas: IdeaCard[] (open), posts: Card[], directions: DirectionInfo[], elephants: ElephantInfo[] }` |
 | `GET /api/waiting` | | `{ items: (Card & { spaceId, spaceName })[] }` — everything waiting on the viewer |
 | `GET /api/set-aside?space=<id>` | | `{ ideas: IdeaCard[] }` |
@@ -172,12 +175,20 @@ empty (`CONTENT_BAD_INPUT`); an id of another space or unknown is `CONTENT_ELEPH
 
 - `work` — Drafts → In work. `drafts` — In work → Drafts. `delete` — delete a post in Drafts or In work.
 - `ready` — from In work: to Ready in a team space; straight to the Planning queue in a simple space, owner only, recorded as his approval (`force: true` to move with open checklist items). A vertical video moves on only with its video (`CONTENT_VIDEO_MISSING`, never skipped by `force`), a YouTube title (`CONTENT_TITLE_MISSING`) and texts within limits (`CONTENT_TEXT_TOO_LONG`); `schedule` checks the same.
+- `remove_network` — with `account` and `version` (the version the viewer saw): takes a network out of a post in Drafts or In work altogether (its tab, text, title and first comment), in a new version; the column stays, and another network that is on must stay (`CONTENT_BAD_INPUT`).
 - `approve` — with `version` (the version the viewer saw). `send_back` — with `comment`, Ready → In work. Both only in a team space, by an approver or the owner.
 - `back` — back to In work without a comment, from review (who may approve) or from the Planning queue / Scheduled before any network went out (who may schedule).
 - `schedule` — with `at`; also reschedules a scheduled post. `unschedule` — back to the Planning queue.
 - `published` — mark a scheduled post's network (`account`, optional `url`) published by hand; without `account`, every network not out yet.
 
 ```ts
+interface BoardChatView {                         // spec 019: one per person per space
+  agentId?: string;                               // the space's first agent; absent: the space has no agent
+  messages: { id: string; author: string; authorName: string; text: string; createdAt: number }[];  // author: person:<email> | agent:<id> | content (a note)
+  thinking: boolean;                              // the agent is answering; re-read until false
+  notice?: string;                                // the result of /new, /stop or /model, for the person only
+}
+
 interface PostView {
   post: Card; idea: IdeaCard; space: SpaceInfo;
   nets: Net[];                                    // with each network's text of the current version

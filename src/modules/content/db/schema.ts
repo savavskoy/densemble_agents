@@ -245,6 +245,27 @@ const MIGRATIONS: readonly string[] = [
   );
   create index variants_post on variants(post_id, n);
   `,
+  // 2026-12-25: the board chat (spec 019): one per person per space, its session bumped by `/new`; never in `comments`,
+  // which feed the agent's inbox.
+  `
+  create table board_chats (
+    id text primary key,
+    space_id text not null references spaces(id) on delete cascade,
+    person text not null,
+    session int not null default 1,
+    created_at bigint not null,
+    unique (space_id, person)
+  );
+  create table board_messages (
+    id text primary key,
+    chat_id text not null references board_chats(id) on delete cascade,
+    session int not null,
+    author text not null,
+    text text not null,
+    created_at bigint not null
+  );
+  create index board_messages_chat on board_messages(chat_id, session, created_at);
+  `,
 ];
 
 /** Runs the migrations up to `upTo` (all by default; tests stop earlier to check an upgrade). */
@@ -262,4 +283,5 @@ export async function migrate(db: Db, upTo = MIGRATIONS.length): Promise<void> {
 
 /** Tables in dependency order, for export, backup and restore. */
 export const TABLES = ["spaces", "members", "space_agents", "space_accounts", "ideas", "materials", "posts", "checklist",
-  "post_versions", "post_targets", "approvals", "comments", "notices", "directions", "elephants", "idea_elephants", "variants"] as const;
+  "post_versions", "post_targets", "approvals", "comments", "notices", "directions", "elephants", "idea_elephants", "variants",
+  "board_chats", "board_messages"] as const;

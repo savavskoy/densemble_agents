@@ -12,7 +12,7 @@ import type { Db } from "../db/db.js";
 import { ContentError, describe } from "../model/reasons.js";
 import type { Actor, Idea, Person, Post, Space } from "../model/types.js";
 import type { ConversationModels, SetModelResult } from "../../core-api.js";
-import { pickModel } from "../core/chat.js";
+import { pickModel, type BoardChat } from "../core/chat.js";
 import { backTo, type GoogleSignIn, sessionCookieValue, sessionPerson } from "./google.js";
 
 const COOKIE = "content_session";
@@ -61,7 +61,7 @@ const schemas = {
   start: z.object({ idea: z.string().max(40).optional(), space: z.string().max(40).optional(), title: z.string().trim().max(200).optional(),
     accounts: z.array(z.string().max(32)).min(1).max(20), column: z.enum(["drafts", "work"]), format: z.enum(["post", "vertical"]).optional() }).strict(),
   action: z.object({
-    action: z.enum(["work", "drafts", "ready", "approve", "send_back", "back", "schedule", "unschedule", "published", "delete"]),
+    action: z.enum(["work", "drafts", "ready", "approve", "send_back", "back", "schedule", "unschedule", "published", "delete", "remove_network"]),
     version: z.number().int().min(1).optional(), force: z.boolean().optional(), comment: text(5_000).optional(),
     at: time.optional(), url: z.string().url().max(2_000).optional(), account: z.string().max(32).optional(),
   }).strict(),
@@ -71,6 +71,9 @@ const schemas = {
     script: text(20_000).optional(), titles: z.record(z.string().max(32), text(1_000)).optional(),
   }).strict().optional() }).strict(),
   ask: z.object({ text: text(5_000).min(1).optional() }).strict(),
+  boardChat: z.object({ text: z.string().trim().min(1).max(5_000), screen: z.object({
+    view: z.enum(["board", "mine", "calendar"]).optional(), filter: z.string().max(60).optional(),
+  }).strict().optional() }).strict(),
   model: z.object({ model: z.string().trim().min(1).max(200) }).strict(),
   space: z.object({ name: text(80).min(1), kind: z.enum(["simple", "team"]) }).strict(),
   spaceUpdate: z.object({ name: text(80).min(1).optional() }).strict(),
@@ -123,6 +126,15 @@ export interface WebOptions {
   cancelEdits?(postId: string): number;
   /** Spec 018: size and length of a stored video, when `reels` can tell. */
   probe?(file: string): Promise<VideoShape | undefined>;
+  /** Spec 019: a person's chat with the space's agent about the board; absent: the board has no chat. */
+  boardChat?: Pick<BoardChat, "ask" | "thinking" | "stop" | "newSession" | "model" | "setModel"> | undefined;
+}
+
+/** What `/stop` and `/model` act on: a post's chat or a board chat (FR-029, FR-030, spec 019 FR-008). */
+interface ChatTarget {
+  stop(): string;
+  models(): Promise<(ConversationModels & { agentId?: string }) | undefined>;
+  setModel(model: string): Promise<SetModelResult | undefined>;
 }
 
 /** The board's web page and JSON API (docs/http-api.md): on a local address from a keyed link, or for a team with Google sign-in. */
@@ -287,17 +299,10 @@ export class WebServer {
    * Chat commands, as in Telegram (FR-029, FR-030): `/stop` stops the agent's answer; `/model` shows the model and the
    * ones offered, `/model <name>` switches it (owner only). Commands are not comments: nothing is kept in the chat.
    */
-  private async command(actor: Actor, postId: string, name: string, argument: string): Promise<string> {
+  private async command(actor: Actor, target: ChatTarget, name: string, argument: string): Promise<string> {
     const { board } = this.options;
-    const current = (await board.post(actor, postId)).post;
-    if (name === "stop") {
-      const stopped = this.options.stopPost?.(current.id) === true;
-      const edits = this.options.cancelEdits?.(current.id) ?? 0;
-      if (edits > 0) return stopped ? "Агента й монтаж зупинено." : "Монтаж зупинено.";
-      return stopped ? "Агента зупинено." : "Агент зараз нічого не пише.";
-    }
-    const space = await board.space(current.spaceId);
-    const found = await this.options.postModel?.(space, current);
+    if (name === "stop") return target.stop();
+    const found = await target.models();
     if (found === undefined || !found.ok) return "Densemble зараз не може показати моделі агента. Спробуйте трохи згодом.";
     const label = (id: string) => found.models.find((model) => model.id === id)?.name ?? id;
     const list = found.models.map((model) => `${model.id === found.current ? "✓" : "•"} ${model.name} (${model.id})`).join("\n");
@@ -310,25 +315,62 @@ export class WebServer {
         : `Моделі «${argument}» немає.\n${list}`;
     }
     if (picked.id === found.current) return `Агент уже відповідає моделлю ${label(picked.id)}.`;
-    const result = await this.options.setPostModel?.(space, current, picked.id);
+    const result = await target.setModel(picked.id);
     if (result === undefined || !result.ok) throw new ContentError("CONTENT_MODEL_UNAVAILABLE", result?.ok === false ? result.code : undefined);
     return `Модель змінено: ${label(picked.id)}. Діє з наступного повідомлення.`;
   }
 
-  /** GET or POST `/api/posts/<id>/model` (FR-029): everyone in the space sees the model; only the owner changes it. */
-  private async model(request: IncomingMessage, response: ServerResponse, actor: Actor, postId: string, change: boolean): Promise<void> {
+  private async postTarget(actor: Actor, postId: string): Promise<ChatTarget> {
     const { board } = this.options;
     const current = (await board.post(actor, postId)).post;
     const space = await board.space(current.spaceId);
+    return {
+      stop: () => {
+        const stopped = this.options.stopPost?.(current.id) === true;
+        const edits = this.options.cancelEdits?.(current.id) ?? 0;
+        if (edits > 0) return stopped ? "Агента й монтаж зупинено." : "Монтаж зупинено.";
+        return stopped ? "Агента зупинено." : "Агент зараз нічого не пише.";
+      },
+      models: async () => this.options.postModel?.(space, current),
+      setModel: async (model) => this.options.setPostModel?.(space, current, model),
+    };
+  }
+
+  private async boardTarget(person: Person, spaceId: string): Promise<ChatTarget> {
+    const { board } = this.options;
+    const chats = this.options.boardChat;
+    if (chats === undefined) throw new HttpError(404, "CONTENT_NOT_FOUND");
+    const space = await board.space(spaceId);
+    const { chat } = await board.boardChat(person, space.id);
+    return {
+      stop: () => chats.stop(chat.id) ? "Агента зупинено." : "Агент зараз нічого не пише.",
+      models: async () => chats.model(space, chat),
+      setModel: async (model) => chats.setModel(space, chat, model),
+    };
+  }
+
+  /** `GET`/`POST /api/board-chat` (spec 019): the person's board chat in a space, its current session only. */
+  private async boardChatView(person: Person, spaceId: string, notice?: string): Promise<Record<string, unknown>> {
+    const { board, views } = this.options;
+    const space = await board.space(spaceId);
+    const { chat, messages } = await board.boardChat(person, space.id);
+    return { ok: true, ...(space.agents[0] === undefined ? {} : { agentId: space.agents[0] }),
+      messages: messages.map((message) => ({ ...message, authorName: views.nameOf(message.author, space) })),
+      thinking: this.options.boardChat?.thinking(chat.id) === true, ...(notice === undefined ? {} : { notice }) };
+  }
+
+  /** GET or POST `/api/posts/<id>/model` (FR-029): everyone in the space sees the model; only the owner changes it. */
+  private async model(request: IncomingMessage, response: ServerResponse, actor: Actor, target: ChatTarget, change: boolean): Promise<void> {
+    const { board } = this.options;
     const canChange = board.isOwner(actor);
     if (change) {
       const input = await this.body(request, schemas.model);
       if (!canChange) throw new ContentError("CONTENT_ROLE_REQUIRED");
-      if (this.options.setPostModel === undefined) throw new ContentError("CONTENT_MODEL_UNAVAILABLE");
-      const result = await this.options.setPostModel(space, current, input.model);
+      const result = await target.setModel(input.model);
+      if (result === undefined) throw new ContentError("CONTENT_MODEL_UNAVAILABLE");
       if (!result.ok) throw new ContentError(result.code === "MODEL_UNAVAILABLE" ? "CONTENT_MODEL_UNKNOWN" : "CONTENT_MODEL_UNAVAILABLE", result.code);
     }
-    const found = await this.options.postModel?.(space, current);
+    const found = await target.models();
     if (found === undefined || !found.ok) {
       return send(response, 200, { ok: true, available: false, canChange, ...(found && !found.ok ? { reason: found.code } : {}) });
     }
@@ -389,6 +431,29 @@ export class WebServer {
       return send(response, 200, { ok: true, me, owner: board.isOwner(actor), ownerName: this.options.owner.name,
         auth: this.options.signIn === undefined ? "local" : "google", waiting: waiting.length,
         spaces: await Promise.all(spaces.map(async (space) => views.space(space, (await board.role(space.id, actor)) ?? "member"))) });
+    }
+    if (kind === "board-chat" && (get || post)) {
+      if (actor.kind !== "person") throw new ContentError("CONTENT_ROLE_REQUIRED");
+      const chats = this.options.boardChat;
+      if (chats === undefined) throw new HttpError(404, "CONTENT_NOT_FOUND");
+      if (itemId === "model") return this.model(request, response, actor, await this.boardTarget(actor, spaceParam), post);
+      if (itemId !== undefined) throw new HttpError(404, "CONTENT_NOT_FOUND");
+      if (get) return send(response, 200, await this.boardChatView(actor, spaceParam));
+      const input = await this.body(request, schemas.boardChat);
+      const command = /^\/(stop|model|new)(?:@\S+)?(?:\s+([\s\S]*))?$/i.exec(input.text.trim());
+      if (command?.[1]?.toLowerCase() === "new") {
+        const space = await board.space(spaceParam);
+        await chats.newSession(space, (await board.boardChat(actor, space.id)).chat);
+        return send(response, 200, await this.boardChatView(actor, spaceParam, "Нова розмова. Агент не пам'ятає попередньої."));
+      }
+      if (command) {
+        const notice = await this.command(actor, await this.boardTarget(actor, spaceParam), command[1]!.toLowerCase(), (command[2] ?? "").trim());
+        return send(response, 200, await this.boardChatView(actor, spaceParam, notice));
+      }
+      const space = await board.space(spaceParam);
+      const { chat } = await board.boardChat(actor, space.id);
+      await chats.ask(space, chat, actor, input.text.trim(), input.screen);
+      return send(response, 200, await this.boardChatView(actor, spaceParam));
     }
     if (get && kind === "board") return send(response, 200, { ok: true, ...(await views.board_(spaceParam, actor)) });
     if (get && kind === "waiting") {
@@ -503,12 +568,12 @@ export class WebServer {
         await board.renamePost(actor, itemId, (await this.body(request, schemas.title)).title);
         return send(response, 200, { ok: true, ...(await this.postView(itemId, actor)) });
       }
-      if (sub === "model" && (get || post)) return this.model(request, response, actor, itemId, post);
+      if (sub === "model" && (get || post)) return this.model(request, response, actor, await this.postTarget(actor, itemId), post);
       if (post && sub === "comments") {
         const input = await this.body(request, schemas.comment);
         const command = input.forAgent ? /^\/(stop|model)(?:@\S+)?(?:\s+([\s\S]*))?$/i.exec(input.text.trim()) : null;
         if (command) {
-          const notice = await this.command(actor, itemId, command[1]!.toLowerCase(), (command[2] ?? "").trim());
+          const notice = await this.command(actor, await this.postTarget(actor, itemId), command[1]!.toLowerCase(), (command[2] ?? "").trim());
           return send(response, 200, { ok: true, ...(await this.postView(itemId, actor)), notice });
         }
         await board.addComment(actor, itemId, input.text, input.forAgent, input.screen);
@@ -519,6 +584,9 @@ export class WebServer {
         switch (input.action) {
           case "work": await board.takeIntoWork(actor, itemId); break;
           case "drafts": await board.backToDrafts(actor, itemId); break;
+          case "remove_network":
+            if (input.account === undefined) throw new HttpError(400, "CONTENT_BAD_INPUT");
+            await board.removeTarget(actor, itemId, input.account, input.version); break;
           case "ready": await board.submit(actor, itemId, input.force ?? false); break;
           case "approve":
             if (input.version === undefined) throw new HttpError(400, "CONTENT_BAD_INPUT");

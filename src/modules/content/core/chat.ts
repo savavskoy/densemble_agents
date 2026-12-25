@@ -1,14 +1,15 @@
-import type { Comment, Idea, Person, Post, Screen, Space } from "../model/types.js";
+import type { BoardScreen, Comment, Idea, Person, Post, Screen, Space } from "../model/types.js";
 import { VERTICAL } from "../model/video.js";
 import type { ConversationModels, ConverseResult, ModuleAgents, SetModelResult } from "../../core-api.js";
-import type { Board } from "./board.js";
-import { describeScreen } from "./screen.js";
+import type { Board, BoardChatRow } from "./board.js";
+import { describeBoard, describeScreen } from "./screen.js";
 
 /** The model a vertical video's chat starts with, when the agent's engine offers it (spec 018 FR-030). */
 export const VIDEO_MODEL = "claude-opus-5-5";
 
 /** Where the agent is told it talks (core spec 005 FR-028). */
 export const POST_CHAT_PLACE = "the chat of a post on the content board";
+export const BOARD_CHAT_PLACE = "the chat of the content board";
 
 /** Short Ukrainian notes for the post's chat when the agent could not answer. */
 const FAILED: Readonly<Record<string, string>> = {
@@ -184,6 +185,122 @@ export class PostChat {
     } else {
       await this.board.chatNote(post.id, agentId, `⚠ ${failure(result.code)}`);
     }
+  }
+}
+
+/**
+ * A person's board chat with the space's first agent (spec 019): one continuing conversation per person per space, like
+ * a Telegram chat, until `/new` starts the next session under a new key (FR-006, FR-007). Messages of one chat are
+ * answered in order, and abilities called from it act on that person's word (FR-010).
+ */
+export class BoardChat {
+  private readonly board: Board;
+  private readonly agents: ModuleAgents;
+  private readonly record: (code: string) => void;
+  private readonly speakers = new Map<string, Person>();
+  /** Per chat (not per key), so `/new` never runs a turn beside the one it stops. */
+  private readonly chains = new Map<string, Promise<void>>();
+  private readonly waiting = new Map<string, number>();
+  private readonly stops = new Map<string, AbortController>();
+
+  constructor(board: Board, agents: ModuleAgents, record: (code: string) => void) {
+    this.board = board;
+    this.agents = agents;
+    this.record = record;
+  }
+
+  static key(chat: BoardChatRow): string { return `board:${chat.id}:${chat.session}`; }
+
+  speakerOf(conversation: string): Person | undefined { return this.speakers.get(conversation); }
+
+  async idle(): Promise<void> {
+    while (this.chains.size > 0) await Promise.allSettled([...this.chains.values()]);
+  }
+
+  thinking(chatId: string): boolean { return (this.waiting.get(chatId) ?? 0) > 0; }
+
+  /**
+   * Keeps the person's message in the chat and queues the agent's answer. Resolves once the message is kept and the
+   * agent counts as writing, so the page shows both at once; `idle()` waits for the answer.
+   */
+  async ask(space: Space, chat: BoardChatRow, author: Person, text: string, screen?: BoardScreen): Promise<void> {
+    await this.board.boardMessage(chat.id, chat.session, `person:${author.email}`, text);
+    let controller = this.stops.get(chat.id);
+    if (controller === undefined) { controller = new AbortController(); this.stops.set(chat.id, controller); }
+    const signal = controller.signal;
+    this.waiting.set(chat.id, (this.waiting.get(chat.id) ?? 0) + 1);
+    const run = (this.chains.get(chat.id) ?? Promise.resolve()).then(() => this.answer(space, chat, author, text, signal, screen))
+      .catch(() => this.record("CONTENT_CHAT_FAILED"))
+      .finally(() => {
+        const left = (this.waiting.get(chat.id) ?? 1) - 1;
+        if (left > 0) this.waiting.set(chat.id, left); else this.waiting.delete(chat.id);
+        if (this.chains.get(chat.id) === run) { this.chains.delete(chat.id); this.stops.delete(chat.id); }
+      });
+    this.chains.set(chat.id, run);
+  }
+
+  /** `/stop`: the running answer ends with a short note and queued messages are dropped. False when nothing ran. */
+  stop(chatId: string): boolean {
+    const controller = this.stops.get(chatId);
+    if (controller === undefined || !this.thinking(chatId)) return false;
+    this.stops.delete(chatId);
+    controller.abort();
+    return true;
+  }
+
+  /**
+   * `/new` (FR-007): stops a running answer (its note stays in the old session), then starts the next session with the
+   * model the chat had, as Telegram's `/new` keeps the bot's model.
+   */
+  async newSession(space: Space, chat: BoardChatRow): Promise<BoardChatRow> {
+    this.stop(chat.id);
+    await this.chains.get(chat.id);
+    const before = await this.model(space, chat);
+    const next = { ...chat, session: await this.board.newBoardSession(chat.id) };
+    const agentId = space.agents[0];
+    if (agentId !== undefined && before.ok) {
+      const fresh = await this.agents.models(agentId, BoardChat.key(next));
+      if (fresh.ok && fresh.current !== before.current) {
+        const result = await this.agents.setModel(agentId, BoardChat.key(next), before.current);
+        if (!result.ok) this.record("CONTENT_MODEL_FAILED");
+      }
+    }
+    return next;
+  }
+
+  /** The model the space's agent answers with in this chat, and the models it may switch to (012 FR-029). */
+  async model(space: Space, chat: BoardChatRow): Promise<ConversationModels & { agentId?: string }> {
+    const agentId = space.agents[0];
+    if (agentId === undefined) return { ok: false, code: "CONTENT_NO_AGENT" };
+    return { ...(await this.agents.models(agentId, BoardChat.key(chat))), agentId };
+  }
+
+  async setModel(space: Space, chat: BoardChatRow, model: string): Promise<SetModelResult> {
+    const agentId = space.agents[0];
+    if (agentId === undefined) return { ok: false, code: "CONTENT_NO_AGENT" };
+    const result = await this.agents.setModel(agentId, BoardChat.key(chat), model);
+    if (!result.ok) this.record("CONTENT_MODEL_FAILED");
+    return result;
+  }
+
+  private async answer(space: Space, chat: BoardChatRow, author: Person, text: string, signal: AbortSignal, screen?: BoardScreen): Promise<void> {
+    // A message that raced `/new` belongs to a session nobody sees any more: never answer it with the old context.
+    if (signal.aborted || await this.board.boardSession(chat.id) !== chat.session) return;
+    const agentId = space.agents[0];
+    if (agentId === undefined) {
+      await this.board.boardMessage(chat.id, chat.session, "content", "У просторі немає агента: додайте його в налаштуваннях простору.");
+      return;
+    }
+    const key = BoardChat.key(chat);
+    const request = `${text}\n\n[${await describeBoard(this.board, space, author, screen)}]`;
+    this.speakers.set(key, author);
+    let result: ConverseResult;
+    try {
+      result = await this.agents.converse({ agentId, conversation: key, text: request, speaker: author.name, place: BOARD_CHAT_PLACE }, signal);
+    } finally { this.speakers.delete(key); }
+    const note = signal.aborted ? "⏹ Зупинено." : result.ok ? result.text.trim() || "(агент нічого не відповів)" : `⚠ ${failure(result.code)}`;
+    if (!result.ok && !signal.aborted) this.record("CONTENT_CHAT_FAILED");
+    await this.board.boardMessage(chat.id, chat.session, `agent:${agentId}`, note);
   }
 }
 

@@ -11,6 +11,11 @@ import { textProblem, VERTICAL, videoNetwork } from "../model/video.js";
 
 export type Role = "owner" | "member" | "agent";
 
+/** A person's board chat (spec 019); `session` is bumped by `/new`. */
+export interface BoardChatRow { id: string; spaceId: string; person: string; session: number }
+/** `author` is `person:<email>`, `agent:<id>` or `content` (a note of the board). */
+export interface BoardMessage { id: string; author: string; text: string; createdAt: number }
+
 /** What happens around the board when its state changes; the module wires these to scheduling, `social` and chats. */
 export interface BoardHooks {
   /** A post entered Scheduled (or was rescheduled). */
@@ -970,6 +975,30 @@ export class Board {
     });
   }
 
+  /**
+   * Removes a network from a post in Drafts or In work (Oleh, 2026-12-25: «не просто … виключити, а прям видалити»): unlike
+   * switching it off, it leaves the post's tabs, and its text, title and first comment go too, in a new version. The
+   * post keeps its column, and at least one network that is on must stay.
+   */
+  async removeTarget(actor: Actor, postId: string, account: string, expectedVersion?: number): Promise<Post> {
+    return this.db.tx(async (db) => {
+      const post = await this.postRow(postId, db);
+      await this.need(post.spaceId, actor, db);
+      if (post.column !== "drafts" && post.column !== "work") throw new ContentError("CONTENT_WRONG_COLUMN", post.column);
+      if (actor.kind === "person" && expectedVersion === undefined) throw new ContentError("CONTENT_BAD_INPUT", "expectedVersion");
+      if (expectedVersion !== undefined && expectedVersion !== post.version) throw new ContentError("CONTENT_CONFLICT", String(post.version));
+      if (!post.targets.some((target) => target.account === account)) throw new ContentError("CONTENT_BAD_INPUT", `network ${account}`);
+      if (!post.targets.some((target) => target.account !== account && target.on)) throw new ContentError("CONTENT_BAD_INPUT", "at least one network stays on");
+      const current = await this.versionRow(post.id, post.version, db);
+      await db.query("delete from post_targets where post_id = $1 and account = $2", [post.id, account]);
+      const without = (record: Record<string, string>) => Object.fromEntries(Object.entries(record).filter(([key]) => key !== account));
+      return this.writeVersionIn(db, actor, { ...post, targets: post.targets.filter((target) => target.account !== account) }, {
+        texts: without(current.texts), media: current.media, textOnly: current.textOnly.filter((item) => item !== account),
+        firstComments: without(current.firstComments), titles: without(current.titles), note: "",
+      });
+    });
+  }
+
   private async writeVersionIn(db: Db, actor: Actor, post: Post, input: {
     texts: Record<string, string>; media: MediaRef[]; textOnly: string[]; firstComments: Record<string, string>; titles: Record<string, string>;
     note: string;
@@ -1473,6 +1502,50 @@ export class Board {
       if (rows.length > 0) await db.query("update comments set seen_at = $2 where id = any($1)", [rows.map((row) => row.id), this.now()]);
       return rows.map((row) => ({ ...toComment(row), spaceId: String(row.space_id) }));
     });
+  }
+
+  // ---- the board chat (spec 019) -----------------------------------------------------------------------------
+
+  /**
+   * A person's chat with the space's agent about its board (FR-005): created on first use, one per person per space,
+   * with the messages of its current session, oldest first.
+   */
+  async boardChat(actor: Person, spaceId: string): Promise<{ chat: BoardChatRow; messages: BoardMessage[] }> {
+    await this.need(spaceId, actor);
+    const find = () => this.db.query("select * from board_chats where space_id = $1 and person = $2", [spaceId, actor.email]);
+    let [row] = await find();
+    if (row === undefined) {
+      await this.db.query(`insert into board_chats (id, space_id, person, session, created_at) values ($1, $2, $3, 1, $4)
+        on conflict (space_id, person) do nothing`, [id("bc"), spaceId, actor.email, this.now()]);
+      [row] = await find();
+    }
+    const chat = { id: String(row!.id), spaceId, person: actor.email, session: num(row!.session) };
+    const messages = await this.db.query("select * from board_messages where chat_id = $1 and session = $2 order by created_at, id",
+      [chat.id, chat.session]);
+    return { chat, messages: messages.map((m) => ({ id: String(m.id), author: String(m.author), text: String(m.text), createdAt: num(m.created_at) })) };
+  }
+
+  /** One message of a board chat's session; nothing when the chat is gone with its space. */
+  async boardMessage(chatId: string, session: number, author: string, text: string): Promise<void> {
+    const [row] = await this.db.query("select 1 from board_chats where id = $1", [chatId]);
+    if (row === undefined) return;
+    // Strictly after the chat's last message, so an answer in the same millisecond never sorts before its question.
+    await this.db.query(`insert into board_messages (id, chat_id, session, author, text, created_at)
+      select $1, $2, $3, $4, $5, greatest($6::bigint, coalesce(max(created_at) + 1, 0)) from board_messages where chat_id = $2`,
+      [id("bm"), chatId, session, author, text.slice(0, 20_000), this.now()]);
+  }
+
+  /** The chat's current session; undefined when the chat is gone with its space. */
+  async boardSession(chatId: string): Promise<number | undefined> {
+    const [row] = await this.db.query<{ session: number }>("select session from board_chats where id = $1", [chatId]);
+    return row === undefined ? undefined : num(row.session);
+  }
+
+  /** `/new` (FR-007): the chat's next session; earlier messages stay stored but are never shown again. */
+  async newBoardSession(chatId: string): Promise<number> {
+    const [row] = await this.db.query<{ session: number }>("update board_chats set session = session + 1 where id = $1 returning session", [chatId]);
+    if (row === undefined) throw new ContentError("CONTENT_SPACE_UNKNOWN");
+    return num(row.session);
   }
 
   // ---- board views -------------------------------------------------------------------------------------------

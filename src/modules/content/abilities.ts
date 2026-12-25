@@ -58,6 +58,7 @@ const schemas = {
     texts: z.record(accountRef, z.string().max(100_000)).optional(), on: z.record(accountRef, z.boolean()).optional(), media: media.optional(),
     textOnly: z.record(accountRef, z.boolean()).optional(), firstComments: z.record(accountRef, z.string().max(10_000)).optional(),
     titles: z.record(accountRef, z.string().max(1_000)).optional(), script: z.string().max(20_000).optional(),
+    remove: z.array(accountRef).min(1).max(20).optional(),
     basedOn: z.number().int().min(1).optional(), note: z.string().max(500).optional() }).strict(),
   content_checklist: z.object({ post: ref.optional(), idea: ref.optional(), add: z.array(z.string().trim().min(1).max(500)).max(30).optional(),
     rename: z.record(ref, z.string().trim().min(1).max(500)).optional(), remove: z.array(ref).max(50).optional(),
@@ -105,7 +106,7 @@ export const abilities: readonly AbilitySpec[] = [
   { name: "content_material_fetch", input: schemas.content_material_fetch,
     description: "Copy a material (m-…) into your workspace under content-materials/ and return its path, to watch, cut or reuse it." },
   { name: "content_post_write", input: schemas.content_post_write,
-    description: "Write a post: with idea + texts (one text per target account, e.g. {\"tg-main\": …, \"threads-main\": …}) one new draft for all those networks; with post a new version (texts of some networks, media, networks on/off, title). A vertical video (format \"vertical\", only for the space's youtube, instagram and tiktok accounts): texts are the YouTube description and the Instagram/TikTok captions, titles {account: title} the YouTube Shorts title (required, ≤100), script the plain-text brief for people (never published; changing it alone is no version, keeps approvals and column), media at most one video. Media is shared by all networks; textOnly {account: true} sends that network without any media, false gives it the media back. firstComments {account: text} sets a network's first comment, added under the post after it is out (\"\" clears it); it is part of the version. A new version of a post waiting for approval or in the Planning queue returns it to In work and clears approvals. With post + title only it just renames the card (any column but Published): no new version, column and approvals stay." },
+    description: "Write a post: with idea + texts (one text per target account, e.g. {\"tg-main\": …, \"threads-main\": …}) one new draft for all those networks; with post a new version (texts of some networks, media, networks on/off, title). A vertical video (format \"vertical\", only for the space's youtube, instagram and tiktok accounts): texts are the YouTube description and the Instagram/TikTok captions, titles {account: title} the YouTube Shorts title (required, ≤100), script the plain-text brief for people (never published; changing it alone is no version, keeps approvals and column), media at most one video. Media is shared by all networks; textOnly {account: true} sends that network without any media, false gives it the media back. firstComments {account: text} sets a network's first comment, added under the post after it is out (\"\" clears it); it is part of the version. remove [account] takes networks out of a post in Drafts or In work altogether (its tab, text, title and first comment; a new version), unlike on: false, which keeps them; only on a person's word. A new version of a post waiting for approval or in the Planning queue returns it to In work and clears approvals. With post + title only it just renames the card (any column but Published): no new version, column and approvals stay." },
   { name: "content_checklist", input: schemas.content_checklist,
     description: "Change the checklist of what people must provide for a post (or an idea): add items (text), rename {id: text}, remove [id], tick done {id: true|false}. Not a version: approvals and the column stay. Only on a person's word or as part of your draft." },
   { name: "content_video_edit", input: schemas.content_video_edit,
@@ -148,7 +149,7 @@ export interface AbilityDeps {
   probe?(file: string): Promise<VideoShape | undefined>;
   /** Accounts of `social` when it runs, for setting up spaces. */
   socialAccounts?(): { id: string; network: string; displayName: string; permittedAgents: readonly string[] }[] | undefined;
-  /** The person the agent answers in a post's chat on the board (`call.conversation`). */
+  /** The person the agent answers in a post's chat or a board chat (`call.conversation`). */
   speakerOf?(conversation: string): Person | undefined;
 }
 
@@ -442,14 +443,20 @@ async function run(deps: AbilityDeps, name: string, input: any, actor: Actor, ca
     }
     case "content_post_write": {
       if (input.post !== undefined) {
+        // Removals go first, each checked against the version the agent saw; then nothing may name a removed network.
+        let basedOn = input.basedOn;
+        const removed = new Set((input.remove ?? []) as string[]);
+        const named = [input.texts, input.on, input.textOnly, input.firstComments, input.titles].flatMap((record) => Object.keys(record ?? {}));
+        if (named.some((account) => removed.has(account))) throw new ContentError("CONTENT_BAD_INPUT", "a removed network is named");
+        for (const account of removed) basedOn = (await board.removeTarget(actor, input.post, account, basedOn)).version;
         // The script is not a version (spec 018 FR-003), saved once the version is; a new title alone is a rename.
         const versioned = ["texts", "on", "media", "textOnly", "firstComments", "titles", "why"].some((key) => input[key] !== undefined);
         if (versioned) {
           await board.writeVersion(actor, input.post, { texts: input.texts, on: input.on, media: input.media, textOnly: input.textOnly,
             firstComments: input.firstComments, titles: input.titles, title: input.title, why: input.why,
-            expectedVersion: input.basedOn, note: input.note });
+            expectedVersion: basedOn, note: input.note });
         } else if (input.title !== undefined) await board.renamePost(actor, input.post, input.title as string);
-        else if (input.script === undefined) throw new ContentError("CONTENT_BAD_INPUT", "nothing to write");
+        else if (input.script === undefined && input.remove === undefined) throw new ContentError("CONTENT_BAD_INPUT", "nothing to write");
         if (input.script !== undefined) await board.setScript(actor, input.post, input.script);
         return { ok: true, ...(await postSummary(deps, input.post, actor)) };
       }

@@ -1,4 +1,4 @@
-import type { MediaRef, Person, Post, PostVersion, Screen, Space } from "../model/types.js";
+import type { BoardScreen, MediaRef, Person, Post, PostVersion, Screen, Space } from "../model/types.js";
 import { VERTICAL } from "../model/video.js";
 import type { Board } from "./board.js";
 
@@ -98,6 +98,27 @@ export async function describeScreen(board: Board, space: Space, post: Post, aut
       return `${other.id} "${other.title}" (${other.column}${by})`;
     }));
     lines.push(`Other posts of this idea: ${states.join("; ")}.`);
+  }
+  return lines.join("\n");
+}
+
+/**
+ * The block the agent gets after a person's message in the board chat (spec 019 FR-004): the space and what its board
+ * showed. The page's view and filter are kept only when they are known ones of the space, never trusted.
+ */
+export async function describeBoard(board: Board, space: Space, author: Person, screen: BoardScreen | undefined): Promise<string> {
+  const lines = [`On ${author.name}'s screen when they wrote this: the board of content space "${space.name}" (${space.kind}), ` +
+    `no post or idea open; "the board", "here" and the like mean this space. Find items with content_list and read them with content_get.`];
+  if (screen?.view === "calendar") lines.push("Shown: the calendar of scheduled and published posts.");
+  else if (screen?.view === "mine" && space.kind === "team") lines.push(`Shown: only posts waiting on ${author.name}.`);
+  const filter = screen?.filter;
+  if (filter !== undefined) {
+    const zoo = await board.zoo(space.id);
+    const direction = filter.startsWith("dir:") ? zoo.directions.find((item) => item.id === filter.slice(4)) : undefined;
+    const elephant = zoo.elephants.find((item) => item.id === filter);
+    if (filter === "none") lines.push("Filter: only items without an elephant.");
+    else if (direction !== undefined) lines.push(`Filter: only items of direction "${direction.name}".`);
+    else if (elephant !== undefined) lines.push(`Filter: only items of elephant "${elephant.name}" (${elephant.id}).`);
   }
   return lines.join("\n");
 }

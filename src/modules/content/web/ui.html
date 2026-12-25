@@ -167,6 +167,8 @@
   .ntab:hover{border-color:var(--line2)}
   .ntab.on{background:var(--graphite);color:#fff;border-color:var(--graphite)}
   .ntab .wd{width:7px;height:7px;border-radius:50%;background:#C0392B}
+  .ntab .nrm{margin:0 -6px 0 2px;width:18px;height:18px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:14px;line-height:1;opacity:.45}
+  .ntab .nrm:hover{opacity:1;background:rgba(192,57,43,.15);color:#C0392B}
   .stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:safe center;padding-bottom:28px}
   .stage.tg{border-radius:18px;padding:18px;background:#9FBDA2 linear-gradient(160deg,#B6CFAE,#8FB49E);box-shadow:inset 0 0 0 1px rgba(0,0,0,.04)}
   .pv{width:100%;max-width:470px;background:#fff;border-radius:16px;font-size:14px;color:#1d2226;cursor:text;box-shadow:0 18px 40px -18px rgba(38,50,56,.4),0 1px 2px rgba(0,0,0,.06);overflow:hidden;transition:box-shadow .15s}
@@ -326,6 +328,16 @@
   .send{width:36px;height:36px;border-radius:12px;border:0;background:var(--agent);color:#fff;font-size:17px;font-weight:700}
   .send:hover{background:#B8661F}
   .send.stop{background:var(--graphite)}.send.stop:hover{background:#1F292E}
+  /* чат дошки (spec 019): панель праворуч, дошка лишається робочою */
+  body.bc-on{padding-right:380px}
+  .bchat{position:fixed;top:0;right:0;bottom:0;width:380px;z-index:9;display:flex;flex-direction:column;background:#FBF9F5;border-left:1px solid var(--line);box-shadow:var(--sh2);padding:14px 16px 16px}
+  .bchat .chat-h small{font:400 12px var(--font)}
+  .bchat .msgs{flex:1;max-height:none;min-height:0}
+  .bchat .msg{white-space:pre-wrap;overflow-wrap:anywhere}
+  .bchat .x2{border:0;background:none;font-size:22px;line-height:1;color:var(--muted);padding:0 4px}.bchat .x2:hover{color:var(--ink)}
+  .bc-hint{margin:auto 0;color:var(--muted);font-size:12.5px;text-align:center;padding:0 12px}
+  .gear.on{background:#3A474E;color:#fff}
+  @media (max-width:640px){body.bc-on{padding-right:0}.bchat{width:100vw}}
   .msg.sys{align-self:stretch;max-width:none;background:var(--stone);color:var(--graphite);border:1px dashed var(--line2);white-space:pre-wrap;font-size:12.5px}
 
   .b{border:1px solid var(--line);background:#fff;color:var(--graphite);border-radius:11px;padding:8px 14px;font-weight:600;font-size:13.5px;white-space:nowrap;transition:all .15s}
@@ -657,11 +669,13 @@
   <div class="space" id="space" data-act="settings" title="Налаштування простору"></div>
   <div class="grow"></div>
   <div class="avs" id="members" data-act="settings" style="cursor:pointer" title="Аватарки"></div>
+  <button class="gear" id="bcBtn" data-act="bcToggle" title="Чат з агентом про дошку">💬</button>
   <button class="gear" data-act="settings" title="Налаштування простору">⚙</button>
 </header>
 <nav class="bar"><div class="seg" id="seg"></div><div class="esw" id="ebar"></div>
   <button class="cta hide" id="reviewBtn" data-act="review">▶ Переглянути чернетки <span class="n" id="reviewN"></span></button><div class="grow"></div><button class="calb" id="calBtn" data-act="calToggle" title="Календар">📅</button></nav>
 <main class="board" id="board"></main>
+<aside class="bchat hide" id="bchat"></aside>
 <div class="ov hide" id="ov"><div class="modal" id="modal">
   <button class="x" id="close" title="Закрити (Esc)">×</button>
   <div class="mh" id="mh"></div>
@@ -789,6 +803,7 @@ async function refresh(force){
     await loadBoard(true);
     if(S.sel) await loadPost(S.sel, true);
     if(S.idea) await loadIdea(S.idea, true);
+    if(bcShown()) await bcLoad(true);
   }catch(_){ /* the next poll tries again */ }
 }
 // поки агент пише, перечитуємо частіше
@@ -845,6 +860,80 @@ async function loadIdea(id, quiet){
   if(S.idea !== id) return;
   if(quiet && JSON.stringify(v) === JSON.stringify(S.ideaView)) return;
   S.ideaView = v; render();
+}
+// чат дошки (spec 019): розмова з агентом простору про всю дошку, як чат у Telegram, триває до /new
+const BC = {open:false, v:null, space:null, loading:false, sending:false, draft:{}, notice:null, t:null};
+try{ BC.open = sessionStorage.getItem('content.bc') === '1'; }catch(_){ BC.open = false; }
+const bcShown = () => BC.open && !!space() && !S.sel && !S.idea && !S.elView;
+const bcQ = () => '?space=' + encodeURIComponent(S.spaceId);
+const bcKey = () => 'bc:' + S.spaceId;
+async function bcLoad(quiet){
+  const id = S.spaceId, r = await api('/api/board-chat' + bcQ());
+  if(id !== S.spaceId) return;
+  const was = BC.v?.thinking;
+  if(quiet && BC.space === id && JSON.stringify(r) === JSON.stringify(BC.v)) return bcWatch();
+  BC.v = r; BC.space = id; drawBc();
+  // агент відповів: його зміни на дошці видно одразу (FR-010)
+  if(was && !r.thinking) await loadBoard(true);
+  bcWatch();
+}
+async function bcOpen(){
+  // простір запам'ятовуємо одразу, щоб невдале читання не повторювалось на кожному перемальовуванні
+  BC.loading = true; BC.notice = null; BC.space = S.spaceId;
+  try{ await bcLoad(); void bcModel(); }catch(e){ fail(e); } finally{ BC.loading = false; }
+}
+async function bcModel(){
+  const k = bcKey();
+  try{ S.model[k] = await api('/api/board-chat/model' + bcQ()); if(bcKey() === k) drawBc(); }catch(_){ /* без моделі чат працює */ }
+}
+async function bcSetModel(model){
+  const k = bcKey(), was = S.model[k]; S.model[k] = {...was, busy:true}; drawBc();
+  try{ S.model[k] = await api('/api/board-chat/model' + bcQ(), {model}); toast('Модель змінено: ' + modelName(S.model[k])); }
+  catch(e){ S.model[k] = was; fail(e); }
+  drawBc();
+}
+// що показує дошка (FR-004): дошка, «Чекає на мене» чи календар, і фільтр слонів
+const bcScreen = () => ({view: S.cal ? 'calendar' : mineView() ? 'mine' : 'board', ...(S.elFilter ? {filter:S.elFilter} : {})});
+// по одному запиту: повідомлення одразу після /new не потрапляє в стару розмову, подвійний Enter не шле двічі
+async function bcSend(t, typed){
+  if(!t || BC.sending) return;
+  const id = S.spaceId; BC.sending = true;
+  try{
+    const r = await api('/api/board-chat' + bcQ(), {text:t, ...(t.startsWith('/') ? {} : {screen:bcScreen()})});
+    if(typed) delete BC.draft[id];
+    if(id !== S.spaceId) return;
+    BC.notice = r.notice || null; delete r.notice; BC.v = r; BC.space = id;
+    drawBc(); if(/^\/(model\s+\S|new)/i.test(t)) void bcModel(); bcWatch();
+  }catch(e){ fail(e); }finally{ BC.sending = false; }
+}
+// поки агент пише, перечитуємо чат частіше (FR-009)
+function bcWatch(){
+  clearTimeout(BC.t);
+  if(BC.v?.thinking && bcShown()) BC.t = setTimeout(() => bcLoad(true).catch(() => bcWatch()), 2000);
+}
+function bcToggle(){
+  BC.open = !BC.open; try{ sessionStorage.setItem('content.bc', BC.open ? '1' : '0'); }catch(_){ /* storage blocked */ }
+  drawBc(); if(BC.open) setTimeout(() => $('bcIn')?.focus(), 0);
+}
+function drawBc(){
+  const P = $('bchat'), on = bcShown();
+  $('bcBtn').classList.toggle('hide', !space() || !!(S.sel || S.idea || S.elView)); $('bcBtn').classList.toggle('on', BC.open);
+  document.body.classList.toggle('bc-on', on); P.classList.toggle('hide', !on);
+  if(!on){ clearTimeout(BC.t); return; }
+  if(BC.space !== S.spaceId){ BC.v = null; BC.notice = null; if(!BC.loading) void bcOpen(); }
+  const v = BC.v, name = agentName(), m = $('bcMsgs');
+  const keep = m && {top: m.scrollTop, bottom: m.scrollHeight - m.scrollTop - m.clientHeight < 40, n: m.children.length};
+  const a = document.activeElement, focus = a?.id === 'bcIn' ? {from: a.selectionStart, to: a.selectionEnd} : null;
+  const msg = x => { const ag = isAgentId(x.author), me = x.author === 'person:' + S.me?.email;
+    return `<div class="msg ${x.author === 'content' ? 'sys' : ag ? 'ag' : me ? 'me' : 'ot'}">${esc(x.text)}</div>`; };
+  const list = v ? v.messages.map(msg).join('') : '';
+  P.innerHTML = `<div class="chat-h">${ava(name,'sm',true)}${esc(name)} <small>про дошку</small>${modelHTML(bcKey())}<button class="x2" data-act="bcToggle" title="Закрити">×</button></div>
+    <div class="msgs" id="bcMsgs">${list || (v && !v.thinking ? `<div class="bc-hint">Пиши агентові про всю дошку простору «${esc(space().name)}»: що застрягло, які ідеї додати, що перенести.<br>/new — нова розмова, /stop — зупинити, /model — модель.</div>` : '')}${v?.thinking ? `<div class="msg ag">${esc(name)} пише ${dots}</div>` : ''}${BC.notice ? `<div class="msg sys">${esc(BC.notice)}</div>` : ''}</div>
+    <div class="cin"><input id="bcIn" title="Команди: /new — нова розмова, /stop — зупинити агента, /model — показати чи змінити модель" placeholder="Напиши ${esc(name)}… (/new, /stop, /model)" value="${esc(BC.draft[S.spaceId] ?? '')}">
+    ${v?.thinking ? `<button class="send stop" data-act="bcStop" title="Зупинити агента (/stop)">■</button>` : ''}
+    <button class="send" data-act="bcSend" title="Надіслати">↑</button></div>`;
+  const m2 = $('bcMsgs'); m2.scrollTop = !keep || keep.bottom || m2.children.length > keep.n ? m2.scrollHeight : keep.top;
+  if(focus){ const el = $('bcIn'); el.focus({preventScroll: true}); try{ el.setSelectionRange(focus.from, focus.to); }catch(_){} }
 }
 async function openPost(id){ S.sel = id; S.emo = false; S.notice = null; S.idea = null; S.ideaView = null; S.view = null; S.elView = null; S.elPick = false; try{ await loadPost(id); void loadModel(id); }catch(e){ S.sel = null; fail(e); } }
 // модель, якою агент відповідає в чаті цього поста (FR-029); список моделей може вантажитись кілька секунд
@@ -1242,7 +1331,7 @@ function render(){
   if(focus){ const el = $(focus.id); if(el && el !== document.activeElement){ el.focus({preventScroll: true}); try{ el.setSelectionRange(focus.from, focus.to); }catch(_){} el.scrollTop = focus.top; } }
 }
 function draw(){
-  renderTop();
+  renderTop(); drawBc();
   const B = $('board');
   if(!space()){
     B.className = 'board asidev';
@@ -1311,6 +1400,9 @@ function ideaModal(v){
 
 // редагувати текст і медіа можна лише в роботі
 const isLocked = v => !v.allowed.edit;
+// мережу можна прибрати з поста зовсім, поки він у чернетках чи в роботі, якщо лишається інша увімкнена
+const netRm = (v, n) => (v.post.column === 'drafts' || v.post.column === 'work') && v.nets.some(x => x.account !== n.account && x.on)
+  ? `<span class="nrm" data-act="netRm" data-n="${esc(n.account)}" title="Прибрати ${esc(netTitle(n))} з поста">×</span>` : '';
 const curNet = v => v.nets.find(n => n.account===S.tab[v.post.id]) || v.nets.find(n => n.on) || v.nets[0];
 const textKey = (v, n) => `t${v.post.id}|${n.account}`;
 const curText = (v, n) => S.draft[textKey(v, n)] ?? n.text ?? '';
@@ -1381,7 +1473,7 @@ function postModal(v){
   $('modal').classList.add('wide');
   $('mh').innerHTML = topBar(v) + (S.elPick && c.ideaId ? `<div class="pkw">${pickerHTML(winEls()?.list || [])}</div>` : '');
   const tabs = `<div class="ntabs">${v.nets.map(n => { const t = curText(v, n), over = (n.network==='threads' ? t.split(/\n---\n/) : [t]).some(p => p.length > limitOf(n, mediaCountOf(v, n)));
-    return `<button class="ntab ${n===net?'on':''}" data-act="tab" data-n="${esc(n.account)}" style="${n.on?'':'opacity:.55'}">${nb(n, !n.on)}${esc(netTitle(n))}${over?'<span class="wd" title="Задовгий текст"></span>':''}</button>`; }).join('')}</div>`;
+    return `<button class="ntab ${n===net?'on':''}" data-act="tab" data-n="${esc(n.account)}" style="${n.on?'':'opacity:.55'}">${nb(n, !n.on)}${esc(netTitle(n))}${over?'<span class="wd" title="Задовгий текст"></span>':''}${netRm(v, n)}</button>`; }).join('')}</div>`;
   const L = tabs + `<div class="stage ${net.network==='telegram'?'tg':''}"><div id="pv" style="display:contents">${preview(v, net, txt)}</div><div id="pvc" style="display:contents">${fcPreview(net, curFc(v, net))}</div></div>`;
   let R = '';
   if(!locked){
@@ -1695,7 +1787,7 @@ function vvPills(v){
 }
 // «+» додає ще одну відеомережу простору (FR-011): з порожнім текстом, її вкладка відкривається
 const vvMore = v => !v.allowed.edit ? [] : (v.space?.accounts || []).filter(a => VV_NETS.includes(a.network) && !v.nets.some(n => n.account === a.account));
-const vvTabs = (v, net) => v.nets.map(n => `<button class="ntab ${n.account===net.account?'on':''} ${n.on?'':'off'}" data-act="tab" data-n="${esc(n.account)}">${nb(n)}<span class="lbl">${esc(vvName(n))}</span>${n.on && vvBad(v, n) ? '<span class="wd" title="Проблема з текстом"></span>' : ''}</button>`).join('')
+const vvTabs = (v, net) => v.nets.map(n => `<button class="ntab ${n.account===net.account?'on':''} ${n.on?'':'off'}" data-act="tab" data-n="${esc(n.account)}">${nb(n)}<span class="lbl">${esc(vvName(n))}</span>${n.on && vvBad(v, n) ? '<span class="wd" title="Проблема з текстом"></span>' : ''}${netRm(v, n)}</button>`).join('')
   + (vvMore(v).length ? `<details class="menu vv-add"><summary title="Додати мережу">+</summary><div class="dd">${vvMore(v).map(a =>
     `<button data-act="vvAddNet" data-n="${esc(a.account)}">${nb(a)} ${esc(a.label)}</button>`).join('')}</div></details>` : '');
 function vvLeft(v, net){
@@ -2099,6 +2191,8 @@ async function act(a, el){
   switch(a){
     case 'view': S.mine = el.dataset.v==='mine'; S.cal = el.dataset.v==='cal'; return render();
     case 'calToggle': S.cal = !S.cal; S.mine = false; return render();
+    case 'bcToggle': return bcToggle();
+    case 'bcSend': case 'bcStop': return bcSend(a === 'bcStop' ? '/stop' : $('bcIn').value.trim(), a === 'bcSend');
     case 'calView': S.calView = el.dataset.v; return render();
     case 'calPrev': case 'calNext': S.calMonth = new Date(S.calMonth.getFullYear(), S.calMonth.getMonth() + (a==='calNext' ? 1 : -1), 1); return render();
     case 'calToday': S.calMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1); return render();
@@ -2182,6 +2276,14 @@ async function act(a, el){
       return postAct({action:'published', account:n, ...(url ? {url} : {})}, '✓ Позначено опублікованим').then(render); }
     case 'ideaDraft': try{ await api(`/api/ideas/${encodeURIComponent(S.idea)}/ask`, {}); await loadIdea(S.idea); await loadBoard(); watch(); }catch(e){ fail(e); } return;
     case 'tab': S.tab[c.id]=el.dataset.n; return render();
+    case 'netRm': { const n = v.nets.find(x => x.account === el.dataset.n); if(!n) return; S.netRm = n.account;
+      return ask({title:`Прибрати ${esc(netTitle(n))} з поста?`, body:`Мережа зникне з поста разом зі своїм текстом${n.firstComment ? ' і першим коментарем' : ''}.${c.column === 'work' ? ' Щоб лише не публікувати, зніми галочку «публікувати».' : ''}`, ok:'Прибрати', act:'netRmYes', danger:true}); }
+    case 'netRmYes': { dlgClose(); const account = S.netRm; S.netRm = null; const n = v?.nets.find(x => x.account === account); if(!n) return;
+      // надруковане у вертикальному відео спершу зберігається: версія береться вже після цього
+      if(vvIs(v)){ vvFlush(); await VV.run; }
+      if(await postAct({action:'remove_network', account, version:S.view.post.version}, `${netTitle(n)} прибрано з поста`)){
+        delete S.draft[textKey(v, n)]; if(S.tab[c.id] === account) delete S.tab[c.id]; }
+      return render(); }
     case 'more': S.more[c.id]=true; return render();
     case 'igPrev': S.ig[c.id]=(S.ig[c.id]||0)-1; return render();
     case 'igNext': S.ig[c.id]=(S.ig[c.id]||0)+1; return render();
@@ -2304,7 +2406,8 @@ document.addEventListener('change', e => {
   if(['tick','neton','netmedia','approverToggle','vvOn'].includes(e.target.dataset.act)) act(e.target.dataset.act, e.target);
   if(e.target.dataset.act==='togEl') elAct('togEl', e.target);
   if(e.target.dataset.chg) elChg(e.target.dataset.chg, e.target);
-  if(e.target.dataset.act==='model' && S.sel) setModel(S.sel, e.target.value);
+  if(e.target.dataset.act==='model' && e.target.closest('#bchat')) bcSetModel(e.target.value);
+  else if(e.target.dataset.act==='model' && S.sel) setModel(S.sel, e.target.value);
   if(e.target.id==='fileIn'){ const files = [...e.target.files]; e.target.value=''; attach(files, upItem); upItem = null; }
   if(e.target.id==='vvIn'){ const f = e.target.files[0]; e.target.value=''; vvSlotUpload(f); }
 });
@@ -2330,6 +2433,7 @@ document.addEventListener('input', e => {
     vvQueue();
   }
   if(t.id==='edIn') S.draft['e'+S.sel]=t.value;
+  if(t.id==='bcIn') BC.draft[S.spaceId]=t.value;
   if(t.id==='titleIn' && S.renaming) S.draft['n'+S.renaming]=t.value;
   if(t.id==='ideaIn') S.draft.idea=t.value;
   if(t.id==='eq'){ S.elQ = t.value; $('elist').innerHTML = elist(); }
@@ -2372,6 +2476,7 @@ document.addEventListener('keydown', e => {
   if(e.key==='Escape'){ if(!$('dlg').classList.contains('hide')) return dlgClose(); return closeAll(); }
   if((e.key==='ArrowRight' || e.key==='ArrowLeft') && S.review && !/INPUT|TEXTAREA/.test(e.target.tagName)){ e.preventDefault(); step(e.key==='ArrowRight' ? 1 : -1); }
   if(e.key==='Enter' && e.target.id==='edIn') act('addEdit');
+  if(e.key==='Enter' && e.target.id==='bcIn') act('bcSend');
   if(e.key==='Enter' && e.target.id==='cmdIn') act('cmdAdd');
   if(e.key==='Enter' && e.target.id==='spaceIn') act('setDone');
   if(e.key==='Enter' && e.target.id==='nsName') act('nsGo');

@@ -5,8 +5,8 @@ own agents and people (spec 012, first slice). Built only on the module SDK (`..
 personal data, account ids or credentials live in the code.
 
 Status: first slice for a board on the owner's own computer — local sign-in by a keyed link, simple and
-team spaces, fixed columns, versions, approvals, materials and checklists, a chat with the agent in each post (its own
-conversation through the core's module conversations, not Telegram), scheduling through `social` or by hand, daily backup and export. Data lives in Postgres: embedded
+team spaces, fixed columns, versions, approvals, materials and checklists, a chat with the agent in each post and one about the
+whole board per person (their own conversations through the core's module conversations, not Telegram), scheduling through `social` or by hand, daily backup and export. Data lives in Postgres: embedded
 (PGlite) by default, or a Postgres server. Not yet: Google sign-in and members signing in on a server
 board, deployment on the team's server (with Gilfoyle), agents of other instances.
 
