@@ -565,6 +565,89 @@
   .zsel select{font:inherit;font-size:13px;border:1px solid var(--line);border-radius:9px;padding:5px 8px;background:#fff;color:var(--graphite)}
   @media (max-width:900px){.epop{position:fixed;top:112px;left:16px}}
   @media (max-width:640px){.funnel{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+  /* ── вертикальне відео (spec 018, mockup.html): телефон 9:16 з накладкою мережі, текст мережі, чекліст, матеріали, сценарій, варіанти в чаті */
+  @media (min-width:901px){.modal.vv .L{flex:1.5 1 0}}
+  .ntab.off{opacity:.55}.ntab.off .lbl{text-decoration:line-through}
+  .vv-fmt{margin-left:auto;font-size:13px}
+  .vv-add summary{width:34px;height:34px;border-radius:20px;background:#fff;box-shadow:var(--sh1);font-size:18px}
+  .vv-add .dd{left:0;right:auto}.vv-add .dd button{display:flex;align-items:center;gap:8px}
+  .cover.vv-cover{background:#0E1214;overflow:hidden}.cover.vv-cover video{width:100%;height:100%;object-fit:cover;display:block}
+  .vv-npf{display:inline-flex;flex-wrap:wrap;margin:0 0 14px;background:var(--stone)}
+  .vv-stage{display:flex;flex-wrap:wrap;gap:22px;align-items:flex-start;justify-content:center;width:100%}
+  .vv-pcol{display:flex;flex-direction:column;align-items:center;flex:0 1 270px;min-width:0}
+  .vv-phone{position:relative;width:min(270px,100%);aspect-ratio:9/16;border-radius:26px;overflow:hidden;background:#0E1214;color:#fff;flex:0 0 auto;
+    box-shadow:0 0 0 7px #1B2226,0 24px 50px -18px rgba(20,28,32,.6);transition:box-shadow .15s}
+  .vv-phone.offn{filter:grayscale(1);opacity:.5}
+  .vv-phone.over{box-shadow:0 0 0 7px var(--terra),0 24px 50px -18px rgba(20,28,32,.6)}
+  .vv-vid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  .vv-letter{position:absolute;inset:0;background:#000;display:flex;align-items:center}
+  .vv-letter .vv-vid{position:static;height:auto;object-fit:contain}
+  .vv-slotv{position:absolute;inset:14px;border:2px dashed rgba(255,255,255,.35);border-radius:18px;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;
+    text-align:center;padding:16px;color:rgba(255,255,255,.85);background:none;font:inherit;transition:all .15s}
+  .vv-slotv .pl{width:54px;height:54px;border-radius:50%;border:2px solid currentColor;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:300}
+  .vv-slotv b{font:700 15px var(--disp)}
+  .vv-slotv.can:hover,.vv-phone.over .vv-slotv{border-color:var(--terra);border-style:solid;color:#fff;background:rgba(184,97,61,.18)}
+  .vv-slotv:focus-visible,.vv-take:focus-visible{outline:2px solid var(--human);outline-offset:2px}
+  .vv-slotv .vv-prog{width:70%}
+  .vv-ov{position:absolute;inset:auto 0 0 0;padding:40px 58px 14px 12px;background:linear-gradient(transparent,rgba(0,0,0,.65));font-size:12.5px;line-height:1.35;pointer-events:none}
+  .vv-who{display:flex;align-items:center;gap:7px;font-weight:700;margin-bottom:6px;min-width:0}
+  .vv-who i{width:24px;height:24px;border-radius:50%;background:var(--paper);color:var(--ink);font:800 11px/24px var(--disp);text-align:center;font-style:normal;flex:0 0 auto}
+  .vv-who .sub{border:1px solid rgba(255,255,255,.7);border-radius:6px;padding:1px 7px;font-size:11px;font-weight:600;white-space:nowrap}
+  .vv-who .sub.red{background:#fff;color:#111;border-color:#fff}
+  .vv-ov .cap{white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .vv-ov .ttl{font-weight:600;font-size:13.5px}
+  .vv-ov .snd{margin-top:6px;font-size:11.5px;opacity:.85}
+  .vv-rail{position:absolute;right:8px;bottom:70px;display:flex;flex-direction:column;gap:14px;align-items:center;pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,.5)}
+  .vv-rail span{display:flex;flex-direction:column;align-items:center;font-size:10.5px;font-weight:600;gap:1px}
+  .vv-rail span::before{content:attr(data-i);font-size:21px}
+  .vv-top{position:absolute;top:12px;left:0;right:0;text-align:center;font-weight:700;font-size:13px;text-shadow:0 1px 3px rgba(0,0,0,.5);pointer-events:none}
+  .vv-top .ac{border-bottom:2px solid #fff;padding-bottom:2px}.vv-top .dim{opacity:.6;margin-right:14px}
+  .vv-bar{display:flex;align-items:center;gap:8px;margin-top:14px;width:100%;font-size:12.5px}
+  .vv-bar .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink);font-weight:600}
+  .vv-ws{width:100%;margin-top:8px}
+  .vv-warn{display:flex;gap:8px;padding:8px 11px;border-radius:10px;background:var(--warn-l);color:#7A5714;font-size:12.5px;margin-bottom:6px}.vv-warn::before{content:'⚠'}
+  .vv-ptxt{flex:1 1 260px;min-width:0;max-width:380px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px 16px 6px;box-shadow:var(--sh1)}
+  .vv-ptxt .sec{margin-bottom:8px}
+  .vv-on{margin-left:auto;font:500 12px var(--font);color:var(--muted);text-transform:none;letter-spacing:0;display:flex;gap:6px;align-items:center;cursor:pointer}
+  .vv-on input{width:16px;height:16px;accent-color:var(--terra);margin:0}
+  .vv-fl{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:10px 0 5px}
+  .vv-inp{width:100%;font:inherit;padding:9px 12px;border:1px solid var(--line);border-radius:12px;background:#FDFBF7;color:var(--ink)}
+  .vv-inp:focus{outline:0;border-color:var(--terra);box-shadow:0 0 0 4px var(--terra-l);background:#fff}
+  .modal.vv textarea[readonly],.vv-inp[readonly]{background:var(--stone);color:var(--graphite);cursor:default}
+  .modal.vv textarea[readonly]:focus,.vv-inp[readonly]:focus{box-shadow:none;border-color:var(--line)}
+  .vv-script{min-height:220px;line-height:1.6}
+  .vv-cn{justify-content:flex-end;margin-top:6px}.vv-cn .cnt{font-variant-numeric:tabular-nums}
+  .vv-tx{flex:1;min-width:0;font-size:13.5px;border-radius:6px;padding:1px 4px;margin:-1px -4px;outline:0;overflow-wrap:anywhere}
+  .vv-tx[contenteditable]:hover{background:var(--stone)}.vv-tx[contenteditable]:focus{background:#fff;box-shadow:0 0 0 2px var(--terra-l)}
+  .ck.done .vv-tx{color:var(--muted);text-decoration:line-through}
+  .vv-ckadd{padding:7px 11px;border-radius:10px}
+  .vv-mats{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px}
+  .vv-mat{position:relative;aspect-ratio:1;border-radius:12px;background:var(--stone);box-shadow:var(--sh1);overflow:hidden;display:flex;align-items:flex-end}
+  .vv-mat video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  .vv-mat .ic{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:24px;color:var(--muted)}
+  .vv-mat .nm{position:relative;width:100%;padding:14px 6px 4px;font-size:10.5px;font-weight:600;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.6));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .vv-mat .rmx{position:absolute;top:4px;right:4px;width:22px;height:22px;border-radius:50%;border:0;padding:0;background:var(--graphite);color:#fff;font-size:12px;line-height:1;opacity:0;transition:opacity .15s}
+  .vv-mat:hover .rmx,.vv-mat:focus-within .rmx{opacity:1}
+  @media (hover:none){.vv-mat .rmx{opacity:1}}
+  .vv-mats .madd{width:auto;height:auto;aspect-ratio:1}
+  .vv-msec.over .madd{border-color:var(--terra);color:var(--terra);background:var(--terra-l)}
+  .vv-pubc{border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:8px}
+  .vv-pubc.done{background:var(--ok-l);border-color:#BFDCC4}
+  .vv-pubc .h{display:flex;align-items:center;gap:8px;font-weight:700;color:var(--ink);margin-bottom:8px}
+  .vv-pubc .h .pill{margin-left:auto}
+  .vv-pubc .row{display:flex;flex-wrap:wrap;gap:6px}.vv-pubc .row a{text-decoration:none}
+  .vv-pubc .lk{display:flex;gap:6px;margin-top:8px}.vv-pubc .lk .vv-inp{padding:6px 10px;border-radius:10px;min-width:0}
+  .vv-pubc>a{color:var(--human);word-break:break-all;font-size:12.5px}
+  .vv-prog{height:4px;border-radius:2px;background:var(--line);overflow:hidden;margin-top:6px;width:180px;max-width:100%}.vv-prog i{display:block;height:100%;background:var(--agent);transition:width .3s}
+  .vv-var{align-self:flex-start;width:170px;max-width:88%;border-radius:14px;overflow:hidden;background:#fff;border:1px solid var(--line);border-bottom-left-radius:4px;flex:0 0 auto}
+  .vv-var.chosen{border-color:var(--ok);box-shadow:0 0 0 2px var(--ok-l)}
+  .vv-vp{position:relative;aspect-ratio:9/16;background:#0E1214}
+  .vv-vp video{width:100%;height:100%;object-fit:cover;display:block}
+  .vv-vf{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:7px 8px 7px 10px;font-size:12px;font-weight:600;color:var(--ink)}
+  .vv-take{margin-left:auto;border-radius:20px;border:1.5px solid var(--ok);background:#fff;color:var(--ok);font-size:12px;font-weight:700;padding:4px 10px;white-space:nowrap}
+  .vv-take:hover{background:var(--ok-l)}
+  .vv-var.chosen .vv-take{background:var(--ok);border-color:var(--ok);color:#fff;cursor:default}
 </style>
 </head>
 <body>
@@ -586,6 +669,7 @@
   <div class="acts" id="acts"></div>
 </div></div>
 <input type="file" id="fileIn" multiple class="hide">
+<input type="file" id="vvIn" accept="video/*" class="hide">
 <input type="file" id="avIn" accept="image/*" class="hide">
 <div class="dlg hide" id="dlg"><div class="dlg-b" id="dlgB"></div></div>
 <div class="toast" id="toast"></div>
@@ -697,7 +781,7 @@ async function loadBoard(quiet){
   render();
 }
 // не перемальовуємо, поки людина щось пише
-const typing = () => { const a = document.activeElement; return !!a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && !!a.value; };
+const typing = () => { const a = document.activeElement; return !!a && ((/INPUT|TEXTAREA|SELECT/.test(a.tagName) && !!a.value) || a.isContentEditable); };
 async function refresh(force){
   if(S.denied || S.busy || S.drag) return;
   if(!force && (typing() || !$('dlg').classList.contains('hide'))) return;
@@ -711,7 +795,9 @@ async function refresh(force){
 let fastT = null;
 function watch(){
   clearTimeout(fastT);
-  const busy = posts().some(p => p.thinking) || (S.board?.ideas || []).some(i => i.thinking) || S.view?.agentThinking || S.ideaView?.idea.thinking;
+  // вертикальне відео: перечитуємо, поки монтується варіант (spec 018)
+  const busy = posts().some(p => p.thinking) || (S.board?.ideas || []).some(i => i.thinking) || S.view?.agentThinking || S.ideaView?.idea.thinking
+    || S.view?.variants?.some(x => x.state === 'rendering');
   if(busy) fastT = setTimeout(() => refresh(false).finally(watch), 3000);
 }
 async function loadPost(id, quiet){
@@ -722,6 +808,7 @@ async function loadPost(id, quiet){
   S.view = v;
   if(!quiet) S.plan = null;
   render();
+  if(vvIs(v)) watch();
 }
 // що бачить агент (FR-034): відкрита мережа, незбережені тексти і місце чернетки в перегляді
 function screenOf(v){
@@ -730,7 +817,16 @@ function screenOf(v){
     if(t !== undefined && t !== (n.text ?? '')){ unsaved[n.account] = t; S.sent[k] = t; } }
   const left = draftsLeft(), pos = left.indexOf(v.post.id);
   return {network:curNet(v).account, ...(Object.keys(unsaved).length ? {unsaved} : {}),
-    ...(S.review && pos >= 0 ? {review:{position:pos + 1, total:left.length}} : {})};
+    ...(S.review && pos >= 0 ? {review:{position:pos + 1, total:left.length}} : {}), ...(vvIs(v) ? vvScreen(v) : {})};
+}
+// вертикальне відео: незбережені назви YouTube і сценарій теж ідуть агентові (spec 018 FR-020)
+function vvScreen(v){
+  const titles = {};
+  for(const n of v.nets){ const k = titleKey(v, n), t = S.draft[k];
+    if(t !== undefined && t !== (n.title ?? '')){ titles[n.account] = t; S.sent[k] = t; } }
+  const k = scriptKey(v), s = S.draft[k], out = Object.keys(titles).length ? {titles} : {};
+  if(s !== undefined && s !== (v.script ?? '')){ out.script = s; S.sent[k] = s; }
+  return out;
 }
 // агент записав версію з надісланого незбереженого тексту (FR-038): якщо після надсилання нічого не дописано, показуємо його версію
 function dropAnswered(was, v){
@@ -739,6 +835,10 @@ function dropAnswered(was, v){
     if(was.nets.find(x => x.account === n.account)?.text === n.text) continue;
     if(S.draft[k] === S.sent[k]) delete S.draft[k];
     delete S.sent[k]; }
+  if(!vvIs(v)) return;
+  const drop = (k, before, now) => { if(S.sent[k] === undefined || before === now) return; if(S.draft[k] === S.sent[k]) delete S.draft[k]; delete S.sent[k]; };
+  for(const n of v.nets) drop(titleKey(v, n), was.nets.find(x => x.account === n.account)?.title, n.title);
+  drop(scriptKey(v), was.script, v.script);
 }
 async function loadIdea(id, quiet){
   const v = await api('/api/ideas/' + encodeURIComponent(id));
@@ -768,6 +868,8 @@ function modelHTML(id){
 async function openIdea(id){ S.ideaEdit = null; S.idea = id; S.sel = null; S.view = null; S.elView = null; S.elPick = false; try{ await loadIdea(id); }catch(e){ S.idea = null; fail(e); } }
 // дія з постом: оновлює вікно і дошку
 async function postAct(body, msg){
+  // вертикальне відео: спершу зберігаємо надруковане, щоб дія бачила свіжі тексти
+  if(vvIs(S.view)){ vvFlush(); await VV.run; }
   S.busy = true;
   try{
     const r = await api(`/api/posts/${encodeURIComponent(S.sel)}/action`, body);
@@ -1104,13 +1206,16 @@ function cardHTML(c){
   const st = stateOf(c);
   const tag = !mine ? '' : c.waits.reason==='material' && my.length && SLOT[my[0].expects] ? `чекає твоє ${SLOT[my[0].expects][1]}${my.length>1 ? ` +${my.length-1}` : ''}`
     : {approval:'чекає твій апрув', publish_by_hand:'опублікуй вручну', first_comment:'додай перший коментар'}[c.waits.reason] || 'чекає на тебе';
-  const out = c.column==='published' || c.column==='comment';
+  const out = c.column==='published' || c.column==='comment', vv = c.format === 'vertical';
+  // вертикальне відео (spec 018): обкладинка — саме відео, значок 🎬 і «немає відео»
   return `<div class="card ${mine?'mine':''}" data-id="${esc(c.id)}">
-    ${c.cover ? `<div class="cover" style="background-image:url('${esc(c.cover.url)}')">${c.mediaCount>1?`<span class="mc">🖼 ${c.mediaCount}</span>`:''}</div>` : ''}
+    ${c.cover ? vv && c.cover.kind === 'video' ? `<div class="cover vv-cover"><video src="${esc(c.cover.url)}#t=0.1" muted playsinline preload="metadata"></video></div>`
+      : `<div class="cover" style="background-image:url('${esc(c.cover.url)}')">${c.mediaCount>1?`<span class="mc">🖼 ${c.mediaCount}</span>`:''}</div>` : ''}
     <div class="c-b">${mine ? `<div class="mine-tag">${tag}</div>` : ''}
-    <div class="nets">${c.nets.map(n => nb(n, !n.on)).join('')}</div>
+    <div class="nets">${c.nets.map(n => nb(n, !n.on)).join('')}${vv ? '<span class="vv-fmt" title="Вертикальне відео">🎬</span>' : ''}</div>
     <div class="t">${esc(c.title)}</div>
     <div class="c-f">${etags(c)}${c.thinking ? `<span class="pill ag">${esc(agentName())} пише ${dots}</span>` : ''}
+      ${vv && c.noVideo ? '<span class="pill miss">немає відео</span>' : ''}
       ${miss ? `<span class="pill miss">📎 бракує ${miss}</span>` : ''}
       ${st ? `<span class="pill ${st}">${CAL_ST[st]}</span>` : c.at && !out ? `<span class="pill when">📅 ${fmtAt(c.at)}</span>` : ''}${out ? `<span class="pill">🔗 вийшов</span>` : appr}
       ${c.commentsOwed ? `<span class="pill miss" title="Перших коментарів ще не додано">💬 ${c.commentsOwed} коментар${c.commentsOwed>1?'і':''}</span>` : ''}</div></div></div>`;
@@ -1124,13 +1229,17 @@ function render(){
   const same = shown === modalKey(), qs = same ? [...KEEP, ...KEEP_MODAL] : KEEP;
   const keep = qs.map(q => [...document.querySelectorAll(q)].map(el => [el.scrollTop, el.scrollLeft]));
   const m = $('msgs'), chat = m && {key: S.sel, top: m.scrollTop, bottom: m.scrollHeight - m.scrollTop - m.clientHeight < 40, n: m.children.length};
-  const a = document.activeElement, focus = a && a.id && /INPUT|TEXTAREA/.test(a.tagName) ? {id: a.id, from: a.selectionStart, to: a.selectionEnd} : null;
+  const a = document.activeElement, focus = a && a.id && /INPUT|TEXTAREA/.test(a.tagName) ? {id: a.id, from: a.selectionStart, to: a.selectionEnd, top: a.scrollTop} : null;
+  // відео, що грають (телефон і варіанти вертикального відео), переносимо в нову розмітку, щоб не починались спочатку
+  const vids = new Map([...document.querySelectorAll('video[data-vk]')].map(x => [x.dataset.vk + '|' + x.getAttribute('src'), x]));
   draw(); shown = modalKey();
+  document.querySelectorAll('video[data-vk]').forEach(n => { const k = n.dataset.vk + '|' + n.getAttribute('src'), o = vids.get(k);
+    if(!o || o === n || o.isConnected) return; vids.delete(k); o.className = n.className; n.replaceWith(o); if(o.paused) o.play().catch(() => {}); });
   qs.forEach((q, i) => document.querySelectorAll(q).forEach((el, j) => { const p = keep[i][j]; if(p){ el.scrollTop = p[0]; el.scrollLeft = p[1]; } }));
   const m2 = $('msgs');
   // чат стоїть унизу, якщо людина була внизу або прийшло нове повідомлення; інакше лишається, де був
   if(m2) m2.scrollTop = !chat || chat.key !== S.sel || chat.bottom || m2.children.length > chat.n ? m2.scrollHeight : chat.top;
-  if(focus){ const el = $(focus.id); if(el && el !== document.activeElement){ el.focus({preventScroll: true}); try{ el.setSelectionRange(focus.from, focus.to); }catch(_){} } }
+  if(focus){ const el = $(focus.id); if(el && el !== document.activeElement){ el.focus({preventScroll: true}); try{ el.setSelectionRange(focus.from, focus.to); }catch(_){} el.scrollTop = focus.top; } }
 }
 function draw(){
   renderTop();
@@ -1170,6 +1279,7 @@ function renderModal(){
   if(S.elView && (!space() || (S.elView.kind === 'el' && !elById(S.elView.id)))) S.elView = null;
   const open = (S.sel && S.view) || (S.idea && S.ideaView) || S.elView;
   $('ov').classList.toggle('hide', !open);
+  $('modal').classList.remove('vv');
   if(S.elView) return S.elView.kind === 'mgr' ? mgrModal() : elModal(elById(S.elView.id));
   $('modal').classList.remove('el-m','mgr-m');
   if(S.idea && S.ideaView) return ideaModal(S.ideaView);
@@ -1259,12 +1369,13 @@ function topBar(v){
       <button class="qk" data-act="publishNow" title="Пост вийде за 2 хвилини: до того його ще можна зняти з плану">⚡ Зараз</button>
       ${[['Завтра 10:00',1,'10:00']].map(([t,dd,tm]) => `<button class="qk" data-act="planQuick" data-v="${day(dd)}T${tm}">${t}</button>`).join('')}
       <input type="datetime-local" id="planAt" value="${planVal(c)}"><div class="grow"></div>${B('planNo','Скасувати','gh')}${B('planGo','Запланувати','p')}${planDays(c)}</div>` : '';
-  return `<div class="tb"><div class="tb-t"><div class="tb-k"><span class="st s-${c.column}">${COLNAME[c.column]}</span>${rvHTML(c)}${c.ideaId ? elHead(winEls()?.list || []) : ''}</div>
+  return `<div class="tb"><div class="tb-t"><div class="tb-k"><span class="st s-${c.column}">${COLNAME[c.column]}</span>${c.format === 'vertical' ? vvPills(v) : ''}${rvHTML(c)}${c.ideaId ? elHead(winEls()?.list || []) : ''}</div>
       ${titleHTML(c, A)}${c.why ? `<div style="color:var(--muted);font-size:13px;margin-top:3px">${esc(c.why)}</div>` : ''}</div>
     <div class="grow"></div><div class="tb-a">${b}</div></div>
     <div class="steps s-${c.column}">${cols.map((id,ix) => `<div class="step ${ix<cur?'done':ix===cur?'on':''}"><i></i><span>${COLNAME[id]}</span></div>`).join('')}</div>${plan}`;
 }
 function postModal(v){
+  if(vvIs(v)) return vvModal(v);
   const c = v.post, net = curNet(v), txt = curText(v, net);
   const locked = isLocked(v), pub = c.column==='published';
   $('modal').classList.add('wide');
@@ -1290,14 +1401,7 @@ function postModal(v){
       ? `<a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(netTitle(n))}</a>` : `${esc(netTitle(n))} · вручну`).join(' · ')}</small></div></div>`;
     else if(c.column==='scheduled') R += scheduledCard(v) + commentRows(v);
     else if(c.column==='comment') R += commentCard(v);
-    // у простому просторі апруву немає: блок лише показує, хто поставив пост у чергу
-    if(c.column!=='drafts' && (v.space.kind==='team' || v.approvals.length)){
-      const a = v.approvals[v.approvals.length-1];
-      R += `<div class="sec"><h4>${v.space.kind==='team' ? 'Апрув' : 'У черзі планування'}</h4>${v.approvals.length
-        ? v.approvals.map(a => `<div class="appr">${ava(a.byName,'sm')}<span><b>${esc(a.byName)}</b> · ${fmtAt(a.at)}${a.via ? ` · через ${esc(a.via.replace('agent:',''))}` : ''}</span><span class="ok">✓</span></div>`).join('')
-        : `<div class="appr wait">${ava(S.me?.name||'?','sm')}<span>${c.column==='ready' ? (A_waitName(v)) : 'Ще не апрувнуто'}</span><span class="ok" style="color:var(--muted)">…</span></div>`}</div>`;
-      void a;
-    }
+    R += apprHTML(v);
     if(v.checklist.length) R += `<div class="sec"><h4>Потрібно від людей</h4>${v.checklist.map(i =>
       `<div class="ck ${i.done?'done':''}"><span>${i.done?'✅':'○'}</span><label>${esc(i.description)}</label>${i.assignee ? `<span class="who">${ava(i.assigneeName,'xs')} ${esc(i.assigneeName)}</span>` : ''}</div>`).join('')}</div>`;
     R += `<div class="sec"><h4>Тексти</h4>${v.nets.map(n => `<div class="appr wait" style="cursor:pointer${n.on?'':';opacity:.55'}" data-act="tab" data-n="${esc(n.account)}">${nb(n, !n.on)}<span style="color:var(--graphite)">${esc(short((n.text||'').replace(/\n/g,' '),70))}${n.firstComment ? ` <span style="color:var(--muted)">· 💬 ${esc(short(n.firstComment, 40))}</span>` : ''}</span>${n.textOnly && v.media.length ? '<span style="color:var(--muted);margin-left:auto;white-space:nowrap">без медіа</span>' : ''}</div>`).join('')}</div>`;
@@ -1307,6 +1411,14 @@ function postModal(v){
   $('acts').innerHTML = '';
   if(!locked){ drawCnt(v, net, txt); drawFc(v, net, curFc(v, net)); }
   if(S.slide){ const dx = S.slide*48; [$('mh'), $('mb')].forEach(el => el.animate([{transform:`translateX(${dx}px)`, opacity:0}, {transform:'none', opacity:1}], {duration:240, easing:'cubic-bezier(.2,.8,.2,1)'})); S.slide = 0; }
+}
+// у простому просторі апруву немає: блок лише показує, хто поставив пост у чергу
+function apprHTML(v){
+  const c = v.post;
+  if(c.column==='drafts' || !(v.space.kind==='team' || v.approvals.length)) return '';
+  return `<div class="sec"><h4>${v.space.kind==='team' ? 'Апрув' : 'У черзі планування'}</h4>${v.approvals.length
+    ? v.approvals.map(a => `<div class="appr">${ava(a.byName,'sm')}<span><b>${esc(a.byName)}</b> · ${fmtAt(a.at)}${a.via ? ` · через ${esc(a.via.replace('agent:',''))}` : ''}</span><span class="ok">✓</span></div>`).join('')
+    : `<div class="appr wait">${ava(S.me?.name||'?','sm')}<span>${c.column==='ready' ? (A_waitName(v)) : 'Ще не апрувнуто'}</span><span class="ok" style="color:var(--muted)">…</span></div>`}</div>`;
 }
 const A_waitName = v => { const who = v.space.members.filter(m => m.approver).map(m => m.name);
   return `Чекає на апрув: ${esc(who.length ? who.join(', ') : 'власник')}`; };
@@ -1420,8 +1532,11 @@ async function setCmds(v, network, commands){
 }
 function chatHTML(v, locked){
   if(locked) return '';
-  const msgs = v.comments.map(cm => { const ag = isAgentId(cm.author), me = cm.author === 'person:' + S.me?.email;
-    return `<div class="msg ${ag ? 'ag' : me ? 'me' : 'ot'}">${ag || me ? '' : `<span class="s">${esc(cm.authorName)}</span>`}${esc(cm.text)}</div>`; }).join('');
+  const msg = cm => { const ag = isAgentId(cm.author), me = cm.author === 'person:' + S.me?.email;
+    return `<div class="msg ${ag ? 'ag' : me ? 'me' : 'ot'}">${ag || me ? '' : `<span class="s">${esc(cm.authorName)}</span>`}${esc(cm.text)}</div>`; };
+  // варіанти вертикального відео стоять у чаті там, де з'явились (spec 018)
+  const msgs = v.variants?.length ? [...v.comments.map(cm => [cm.createdAt, msg(cm)]), ...v.variants.map(x => [x.createdAt, vvVariant(v, x)])]
+    .sort((a, b) => a[0] - b[0]).map(x => x[1]).join('') : v.comments.map(msg).join('');
   const c = v.post;
   return `<div class="chat"><div class="chat-h">${ava(agentName(),'sm',true)}${esc(agentName())}${modelHTML(c.id)}</div>
     <div class="msgs" id="msgs">${msgs}${v.agentThinking ? `<div class="msg ag">${esc(agentName())} пише ${dots}</div>` : ''}${S.notice?.post === c.id ? `<div class="msg sys">${esc(S.notice.text)}</div>` : ''}</div>
@@ -1500,6 +1615,234 @@ function preview(v, n, text){
 function moreTx(v, text, n){
   if(S.more[v.post.id] || text.length<=n) return esc(text);
   return `${esc(text.slice(0,n).trimEnd())}<span class="more" data-act="more">…ще</span>`;
+}
+
+/* ── вертикальне відео (spec 018, mockup.html): телефон 9:16 з накладкою мережі, слот відео, текст мережі, чекліст, матеріали, сценарій, варіанти в чаті */
+const VV_NETS = ['youtube', 'instagram', 'tiktok'];
+const vvIs = v => v?.post?.format === 'vertical';
+const vvOpen = () => !!S.sel && !S.idea && vvIs(S.view);
+const len = s => [...String(s ?? '')].length;
+const fmtDur = s => { const w = Math.round(s); return `${Math.floor(w / 60)}:${pad(w % 60)}`; };
+// ліміти мережі приходять з дошки (nets[].video); мережа не для відео — лише підпис з лімітом тексту
+const vvLim = n => n.video || {name:netTitle(n), title:null, text:netInfo(n)[3] || 2200, textName:'caption', maxSeconds:0};
+const vvName = n => vvLim(n).name || netTitle(n);
+const titleKey = (v, n) => `T${v.post.id}|${n.account}`;
+const scriptKey = v => `s${v.post.id}`;
+const curTitle = (v, n) => S.draft[titleKey(v, n)] ?? n.title ?? '';
+const curScript = v => S.draft[scriptKey(v)] ?? v.script ?? '';
+const vvBad = (v, n) => { const lim = vvLim(n), t = curTitle(v, n);
+  return lim.title != null && (!t.trim() || len(t) > lim.title) || len(curText(v, n)) > lim.text; };
+const vvDue = v => v.nets.some(n => n.on && ['due','missed','failed'].includes(n.state));
+
+// збереження: через 1,2 с після друку або коли поле втрачає фокус; запити одного вікна йдуть по черзі
+const VV = {t:null, view:null, run:Promise.resolve(), got:{}};
+function vvQueue(){ VV.view = S.view; clearTimeout(VV.t); VV.t = setTimeout(vvFlush, 1200); }
+function vvFlush(){
+  clearTimeout(VV.t); VV.t = null;
+  const snap = VV.view && S.view?.post.id === VV.view.post.id ? S.view : VV.view; if(!snap) return VV.run;
+  const id = snap.post.id;
+  VV.run = VV.run.then(() => vvSave(id, snap)).catch(() => {});
+  return VV.run;
+}
+function vvDo(fn){ vvFlush(); VV.run = VV.run.then(fn).catch(() => {}); return VV.run; }
+const vvKeep = (id, r) => { VV.got[id] = r; if(S.sel === id) S.view = r; };
+async function vvSave(id, snap){
+  const cur = () => S.view?.post.id === id ? S.view : VV.got[id] && VV.got[id].current.n > snap.current.n ? VV.got[id] : snap;
+  let v = cur(), changed = false;
+  const sk = scriptKey(v), s = S.draft[sk];
+  if(s !== undefined){
+    if(s === (v.script ?? '')) delete S.draft[sk];
+    else if(v.allowed.script){
+      try{ vvKeep(id, await api(`/api/posts/${encodeURIComponent(id)}/script`, {script:s})); if(S.draft[sk] === s) delete S.draft[sk]; changed = true; }
+      catch(e){ fail(e); }
+    }
+  }
+  v = cur();
+  const texts = {}, titles = {}, sent = [];
+  for(const n of v.nets){
+    const tk = textKey(v, n), t = S.draft[tk];
+    if(t !== undefined){ if(t === (n.text ?? '')) delete S.draft[tk]; else { texts[n.account] = t; sent.push([tk, t]); } }
+    const hk = titleKey(v, n), h = S.draft[hk], lim = vvLim(n);
+    // задовгу назву дошка не прийме: вона лишається чернеткою з червоним лічильником
+    if(h !== undefined){ if(h === (n.title ?? '')) delete S.draft[hk]; else if(lim.title != null && len(h) <= lim.title){ titles[n.account] = h; sent.push([hk, h]); } }
+  }
+  if(sent.length && v.allowed.edit){
+    S.busy = true;
+    try{
+      vvKeep(id, await api(`/api/posts/${encodeURIComponent(id)}/version`, {...(Object.keys(texts).length ? {texts} : {}), ...(Object.keys(titles).length ? {titles} : {}), expectedVersion:v.current.n}));
+      for(const [k, val] of sent) if(S.draft[k] === val) delete S.draft[k];
+    }catch(e){
+      if(e.code === 'CONTENT_CONFLICT'){ toast('Пост уже змінили — показую нову версію', true); S.busy = false; if(S.sel === id) await loadPost(id, true).catch(() => {}); }
+      else fail(e);
+    }finally{ S.busy = false; }
+    changed = true; loadBoard(true).catch(() => {});
+  }
+  if(changed && S.sel === id) render();
+}
+
+function vvModal(v){
+  const c = v.post, net = curNet(v);
+  $('modal').classList.add('wide', 'vv'); $('modal').classList.remove('lk'); $('modal').classList.toggle('pub', c.column==='published');
+  $('mh').innerHTML = topBar(v) + (S.elPick && c.ideaId ? `<div class="pkw">${pickerHTML(winEls()?.list || [])}</div>` : '');
+  $('mb').innerHTML = `<div class="L">${vvLeft(v, net)}</div><div class="R"><div class="R-top">${vvRight(v)}</div></div>${chatHTML(v, c.column==='published')}`;
+  $('acts').innerHTML = '';
+  if(S.slide){ const dx = S.slide*48; [$('mh'), $('mb')].forEach(el => el.animate([{transform:`translateX(${dx}px)`, opacity:0}, {transform:'none', opacity:1}], {duration:240, easing:'cubic-bezier(.2,.8,.2,1)'})); S.slide = 0; }
+}
+function vvPills(v){
+  const c = v.post;
+  return '<span class="pill">🎬 Вертикальне відео</span>' + (c.column !== 'scheduled' ? ''
+    : vvDue(v) ? '<span class="pill due">час публікувати</span>' : c.at ? `<span class="pill when">📅 ${fmtAt(c.at)}</span>` : '');
+}
+// «+» додає ще одну відеомережу простору (FR-011): з порожнім текстом, її вкладка відкривається
+const vvMore = v => !v.allowed.edit ? [] : (v.space?.accounts || []).filter(a => VV_NETS.includes(a.network) && !v.nets.some(n => n.account === a.account));
+const vvTabs = (v, net) => v.nets.map(n => `<button class="ntab ${n.account===net.account?'on':''} ${n.on?'':'off'}" data-act="tab" data-n="${esc(n.account)}">${nb(n)}<span class="lbl">${esc(vvName(n))}</span>${n.on && vvBad(v, n) ? '<span class="wd" title="Проблема з текстом"></span>' : ''}</button>`).join('')
+  + (vvMore(v).length ? `<details class="menu vv-add"><summary title="Додати мережу">+</summary><div class="dd">${vvMore(v).map(a =>
+    `<button data-act="vvAddNet" data-n="${esc(a.account)}">${nb(a)} ${esc(a.label)}</button>`).join('')}</div></details>` : '');
+function vvLeft(v, net){
+  const A = v.allowed, vid = v.video;
+  return `<div class="ntabs" id="vvTabs">${vvTabs(v, net)}</div><div class="vv-stage"><div class="vv-pcol">
+    <div class="vv-phone ${net.on?'':'offn'}" id="vvPhone" ${A.edit ? 'data-vz="slot"' : ''}>${vvSlotHTML(v)}<div id="vvOv" style="display:contents">${vvOverlay(v, net)}</div></div>
+    ${vid ? `<div class="vv-bar"><span class="nm" title="${esc(vid.name)}">${esc(vid.name)}${vid.duration != null ? ' · ' + fmtDur(vid.duration) : ''}</span>
+      ${A.edit ? `<button class="b sm" data-act="vvSlot">Замінити</button><button class="b gh sm" data-act="vvRm" title="Прибрати">×</button>` : ''}</div>
+      <div class="vv-ws">${(vid.warnings || []).map(w => `<div class="vv-warn">${esc(w)}</div>`).join('')}</div>` : ''}</div>
+    <div class="vv-ptxt">${vvNetText(v, net)}</div></div>`;
+}
+// слот: завантаження, порожнє місце (приймає відео, коли пост у роботі) або саме відео; горизонтальне — зі смугами
+function vvSlotHTML(v){
+  const up = S.vvUp?.post === v.post.id ? S.vvUp : null, vid = v.video;
+  if(up) return `<div class="vv-slotv"><b>Завантажую…</b><div class="vv-prog"><i id="vvUpBar" style="width:${up.pct}%"></i></div></div>`;
+  if(!vid) return v.allowed.edit ? `<button type="button" class="vv-slotv can" data-act="vvSlot"><span class="pl">+</span><b>змонтоване відео</b></button>`
+    : `<div class="vv-slotv"><span class="pl">+</span><b>змонтоване відео</b></div>`;
+  const tag = `<video class="vv-vid" src="${esc(vid.url)}" muted loop autoplay playsinline data-vk="phone"></video>`;
+  return vid.width && vid.height && vid.width >= vid.height ? `<div class="vv-letter">${tag}</div>` : tag;
+}
+// накладка мережі поверх відео: як пост виглядає в Shorts, Reels і TikTok
+function vvOverlay(v, n){
+  if(!v.video) return '';
+  const lbl = n.label || n.account, ini = esc(([...lbl][0] || '?').toUpperCase()), text = esc(curText(v, n));
+  if(n.network === 'youtube') return `<div class="vv-top"><span class="ac">Shorts</span></div>
+    <div class="vv-rail"><span data-i="👍"></span><span data-i="💬"></span><span data-i="↪">Поділ.</span></div>
+    <div class="vv-ov"><div class="vv-who"><i>${ini}</i>@${esc(lbl)}<span class="sub red">Підписатися</span></div><div class="ttl cap">${esc(curTitle(v, n))}</div></div>`;
+  if(n.network === 'instagram') return `<div class="vv-top">Reels</div>
+    <div class="vv-rail"><span data-i="♡"></span><span data-i="💬"></span><span data-i="➤"></span></div>
+    <div class="vv-ov"><div class="vv-who"><i>${ini}</i>${esc(lbl)}<span class="sub">Стежити</span></div><div class="cap">${text}</div><div class="snd">♫ Оригінальне аудіо</div></div>`;
+  if(n.network === 'tiktok') return `<div class="vv-top"><span class="dim">Підписки</span><span class="ac">Для вас</span></div>
+    <div class="vv-rail"><span data-i="♥"></span><span data-i="💬"></span><span data-i="↗">Поділ.</span></div>
+    <div class="vv-ov"><div class="vv-who">@${esc(lbl)}</div><div class="cap">${text}</div><div class="snd">♫ оригінальний звук · ${esc(lbl)}</div></div>`;
+  return `<div class="vv-ov"><div class="vv-who"><i>${ini}</i>${esc(lbl)}</div><div class="cap">${text}</div></div>`;
+}
+const vvCounter = (n, max) => { const over = n > max;
+  return `<div class="inrow vv-cn"><span class="cnt ${over?'over':''}">${n} / ${max}</span><span class="cbar ${over?'over':''}"><i style="width:${Math.min(100, n / max * 100)}%"></i></span></div>`; };
+// картка мережі біля телефону: «публікувати», назва й опис для YouTube або підпис
+function vvNetText(v, n){
+  const A = v.allowed, ro = A.edit ? '' : 'readonly', lim = vvLim(n), x = curText(v, n);
+  let h = `<div class="sec"><h4>${nb(n)} ${esc(vvName(n))}<label class="vv-on"><input type="checkbox" data-act="vvOn" ${n.on?'checked':''} ${A.edit?'':'disabled'}>публікувати</label></h4>`;
+  if(lim.title != null){ const t = curTitle(v, n);
+    h += `<label class="vv-fl" for="vvTitle">Назва</label><input class="vv-inp" id="vvTitle" data-key="${esc(titleKey(v, n))}" value="${esc(t)}" autocomplete="off" ${ro}><div id="vvCntT">${vvCounter(len(t), lim.title)}</div>
+      <label class="vv-fl" for="vvText">Опис</label><textarea id="vvText" data-key="${esc(textKey(v, n))}" rows="5" ${ro}>${esc(x)}</textarea><div id="vvCntX">${vvCounter(len(x), lim.text)}</div>`;
+  } else h += `<label class="vv-fl" for="vvText">Підпис</label><textarea id="vvText" data-key="${esc(textKey(v, n))}" rows="6" ${ro}>${esc(x)}</textarea><div id="vvCntX">${vvCounter(len(x), lim.text)}</div>`;
+  return h + '</div>';
+}
+// права панель: публікація вручну, коли настав час, або «Потрібно», «Матеріали», «Сценарій»
+function vvRight(v){
+  const c = v.post, A = v.allowed;
+  if(c.column === 'published' || c.column === 'comment') return vvPub(v);
+  let R = '';
+  if(c.column === 'scheduled'){ R += vvPub(v); if(vvDue(v)) return R; }
+  if(!A.edit) R += apprHTML(v);
+  const ed = A.checklist, done = v.checklist.filter(i => i.done).length;
+  if(ed || v.checklist.length) R += `<div class="sec"><h4>Потрібно<span class="cn">${v.checklist.length ? `${done} / ${v.checklist.length}` : ''}</span></h4>${v.checklist.map(i => `<div class="ck ${i.done?'done':''}">
+    <input type="checkbox" data-act="tick" data-id="${esc(i.id)}" ${i.done?'checked':''} ${ed?'':'disabled'} aria-label="Готово">
+    <span class="vv-tx" data-ck="${esc(i.id)}" ${ed ? 'contenteditable="true" spellcheck="false"' : ''}>${esc(i.description)}</span>
+    ${i.assignee ? `<span class="who">${ava(i.assigneeName,'xs')} ${esc(i.assigneeName)}</span>` : ''}${ed ? `<button class="ckx" data-act="ckDel" data-id="${esc(i.id)}" title="Прибрати">×</button>` : ''}</div>`).join('')}
+    ${ed ? `<input class="vv-inp vv-ckadd" id="vvCkNew" placeholder="+ пункт" maxlength="500" autocomplete="off">` : ''}</div>`;
+  // готове відео стоїть у слоті, тож серед матеріалів його не показуємо
+  const mats = v.materials.filter(m => m.id !== v.video?.id), up = S.vvMatUp?.post === c.id ? S.vvMatUp.n : 0;
+  if(ed || mats.length) R += `<div class="sec vv-msec" ${ed ? 'data-vz="mats"' : ''}><h4>Матеріали<span class="cn">${mats.length || ''}</span></h4><div class="vv-mats">
+    ${mats.map(m => `<div class="vv-mat" title="${esc(m.name)}" ${isImg(m) || isVid(m) ? `data-g="${esc(m.url)}"` : ''}>${isVid(m) ? `<video src="${esc(m.url)}#t=0.1" muted playsinline preload="metadata"></video>`
+      : isImg(m) ? `<div class="ic" style="background:url('${esc(m.url)}') center/cover"></div>` : `<div class="ic">${m.kind==='audio' ? '🎙' : '📄'}</div>`}
+      <span class="nm">${esc(m.name)}</span>${ed ? `<button class="rmx" data-act="vvMatDel" data-id="${esc(m.id)}" title="Прибрати">×</button>` : ''}</div>`).join('')}
+    ${`<div class="vv-mat"><div class="ic">${dots}</div></div>`.repeat(up)}${ed ? `<button class="madd" data-act="vvMatAdd" title="Додати файли">+</button>` : ''}</div></div>`;
+  R += `<div class="sec"><h4>Сценарій</h4><textarea class="vv-script" id="vvScript" data-key="${esc(scriptKey(v))}" ${A.script ? '' : 'readonly'}>${esc(curScript(v))}</textarea></div>`;
+  return R;
+}
+// публікація вручну (FR-016, FR-017): відео, тексти мережі окремо, посилання і «Опубліковано»
+function vvPub(v){
+  const on = v.nets.filter(n => n.on), vid = v.video, out = v.post.column === 'published' || v.post.column === 'comment';
+  const head = (n, pill) => `<div class="h">${nb(n)}${esc(vvName(n))}${pill || ''}</div>`;
+  const cards = on.map(n => {
+    if(n.state === 'published' || out) return `<div class="vv-pubc done">${head(n, '<span class="pill ok">✓</span>')}${n.url ? `<a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.url)}</a>` : ''}</div>`;
+    const can = v.allowed.published && ['due','missed','failed'].includes(n.state);
+    const st = n.state === 'handed' ? 'передано в social' : CAL_ST[n.state] || 'чекає часу';
+    if(!can) return `<div class="vv-pubc">${head(n, `<span class="pill ${['due','missed','failed'].includes(n.state) ? n.state : 'when'}">${esc(st)}</span>`)}${n.cause ? `<small>${esc(n.cause)}</small>` : ''}</div>`;
+    const copy = (f, t) => `<button class="b sm" data-act="vvCopy" data-n="${esc(n.account)}" data-f="${f}">${t}</button>`;
+    return `<div class="vv-pubc">${head(n, n.state !== 'due' ? `<span class="pill ${n.state}">${esc(st)}</span>` : '')}${n.cause ? `<small>${esc(n.cause)}</small>` : ''}
+      <div class="row">${vid ? `<a class="b sm" href="/files/${encodeURIComponent(vid.id)}?download=1" download>⬇ Відео</a>` : ''}${vvLim(n).title != null ? copy('title', 'Копіювати назву') + copy('text', 'Копіювати опис') : copy('text', 'Копіювати підпис')}</div>
+      <div class="lk"><input class="vv-inp" id="vvLk-${esc(n.account)}" placeholder="Посилання" aria-label="Посилання ${esc(vvName(n))}" autocomplete="off"><button class="b p sm" data-act="vvPub" data-n="${esc(n.account)}">Опубліковано</button></div></div>`;
+  }).join('');
+  const title = out ? 'Опубліковано' : vvDue(v) ? 'Публікація вручну' : 'Мережі';
+  return `<div class="sec"><h4>${title}${out ? '' : `<span class="cn">${on.filter(n => n.state === 'published').length} / ${on.length}</span>`}</h4>${cards}</div>`;
+}
+// варіант агента в чаті: плеєр 9:16 з ✓, смужка, поки монтується, або коротка причина збою
+function vvVariant(v, x){
+  if(x.state === 'rendering') return `<div class="msg ag">Монтую…<div class="vv-prog"><i style="width:${Math.max(0, Math.min(100, x.percent ?? 0))}%"></i></div></div>`;
+  if(x.state === 'failed') return `<div class="msg ag">Варіант ${x.n} — не вдалося${x.cause ? ': ' + esc(x.cause) : ''}</div>`;
+  if(!x.material) return `<div class="msg ag">Варіант ${x.n}</div>`;
+  const d = x.material.duration;
+  return `<div class="vv-var ${x.chosen?'chosen':''}"><div class="vv-vp"><video src="${esc(x.material.url)}" muted loop autoplay playsinline data-vk="var-${esc(x.id)}"></video></div>
+    <div class="vv-vf">Варіант ${x.n}${d != null ? ' · ' + fmtDur(d) : ''}${x.chosen ? `<button class="vv-take" disabled>✓ У прев'ю</button>`
+      : v.allowed.choose ? `<button class="vv-take" data-act="vvChoose" data-id="${esc(x.id)}">✓ Використати</button>` : ''}</div></div>`;
+}
+// завантаження з поступом (для великих відео): як api(), лише через XMLHttpRequest
+function upXHR(path, file, onPct){
+  return new Promise((ok, no) => {
+    const x = new XMLHttpRequest(); x.open('POST', path);
+    x.setRequestHeader('content-type', file.type || 'application/octet-stream');
+    x.upload.onprogress = e => { if(e.lengthComputable) onPct(e.loaded / e.total * 100); };
+    x.onload = () => { let d = null; try{ d = JSON.parse(x.responseText); }catch(_){ d = null; }
+      if(x.status === 401){ S.denied = true; if(d?.login) location.href = d.login + (location.hash ? '?back=' + encodeURIComponent(location.hash) : ''); else denied();
+        return no(Object.assign(new Error('Потрібен вхід'), {code:'DENIED'})); }
+      if(!d || d.ok === false) return no(Object.assign(new Error(d?.message || `Помилка ${x.status}`), {code:d?.code, status:x.status}));
+      ok(d); };
+    x.onerror = () => no(new Error('Не вдалося завантажити файл'));
+    x.send(file);
+  });
+}
+const isVideoFile = f => /^video\//.test(f.type || '') || /\.(mp4|mov|m4v|webm|mkv|avi)$/i.test(f.name || '');
+async function vvSlotUpload(file){
+  const v = S.view; if(!vvIs(v) || !v.allowed.edit || !file) return;
+  if(!isVideoFile(file)) return toast('Тільки відео.', true);
+  const id = v.post.id; S.vvUp = {post:id, pct:0}; render();
+  try{
+    const r = await upXHR(`/api/upload?idea=${encodeURIComponent(v.post.ideaId)}&name=${encodeURIComponent(file.name)}`, file, p => {
+      if(S.vvUp?.post !== id) return; S.vvUp.pct = p; const b = $('vvUpBar'); if(b) b.style.width = p + '%'; });
+    S.vvUp = null;
+    await vvDo(() => S.view?.post.id === id && saveVersion({media:[{materialId:r.material.id}]}, 'Відео в слоті.'));
+  }catch(e){ if(e.code !== 'DENIED') fail(e); }
+  finally{ if(S.vvUp?.post === id) S.vvUp = null; if(S.sel === id) render(); }
+}
+// матеріали: будь-які файли; у прев'ю вони не потрапляють
+async function vvMats(files){
+  const v = S.view; files = [...files]; if(!vvIs(v) || !v.allowed.checklist || !files.length) return;
+  const id = v.post.id; S.vvMatUp = {post:id, n:files.length}; render();
+  const got = await uploadFiles(v.post.ideaId, files);
+  S.vvMatUp = null;
+  if(got.length) toast(got.length > 1 ? `Додано файлів: ${got.length}` : 'Файл додано');
+  if(S.sel === id) await loadPost(id, true).catch(() => {});
+  render();
+}
+async function vvCkRename(el){
+  const v = S.view, id = el.dataset.ck, it = v?.checklist.find(i => i.id === id); if(!it) return;
+  const t = el.textContent.replace(/\s+/g, ' ').trim().slice(0, 500);
+  if(!t || t === it.description){ el.textContent = it.description; return; }
+  try{ await api(`/api/checklist/${encodeURIComponent(id)}`, {description:t}); await loadPost(v.post.id, true); await loadBoard(true); }
+  catch(e){ el.textContent = it.description; fail(e); }
+}
+async function vvCkAdd(){
+  const inp = $('vvCkNew'), t = inp?.value.trim(), v = S.view; if(!t || !vvIs(v)) return;
+  try{ await api(`/api/ideas/${encodeURIComponent(v.post.ideaId)}/checklist`, {description:t.slice(0, 500), postId:v.post.id});
+    inp.value = ''; await loadPost(v.post.id, true); await loadBoard(true); }
+  catch(e){ fail(e); }
 }
 
 function ask(o){
@@ -1658,12 +2001,18 @@ function settings(){
   $('dlgB').classList.add('wide'); $('dlg').classList.remove('hide');
 }
 // пост, який людина пише сама, без чернетки агента: з ідеї або лише з назви
-function newPostDlg(col, idea){
-  const accs = space().accounts, pick = new Set((idea?.proposed || []).map(p => p.account).filter(a => accs.some(x => x.account===a)));
+// формат «Вертикальне відео» (spec 018) — лише коли в просторі є YouTube, Instagram чи TikTok; тоді й мережі лише ці
+function newPostDlg(col, idea, fmt, title){
+  const vids = space().accounts.filter(a => VV_NETS.includes(a.network));
+  fmt = !vids.length ? 'post' : fmt || ((idea?.proposed || []).some(p => p.format === 'vertical') ? 'vertical' : 'post');
+  S.npFmt = fmt; S.npCol = col; S.npIdeaObj = idea || null;
+  const accs = fmt === 'vertical' ? vids : space().accounts, pick = new Set((idea?.proposed || []).map(p => p.account).filter(a => accs.some(x => x.account===a)));
   const on = a => pick.size ? pick.has(a.account) : true;
   const B = (c, t) => `<button class="b ${c===col?'p':'gh'}" data-act="npGo" data-col="${c}">${t}</button>`;
   $('dlgB').innerHTML = `<h3>${idea ? 'Написати самому' : 'Новий пост'}</h3>${idea ? `<div class="dlg-t">Ідея: ${esc(idea.title)}</div>` : ''}
-    <label class="fl">Назва<input id="npTitle" maxlength="200" placeholder="${idea ? esc(idea.title) : 'Необов’язково — з перших слів тексту'}"></label>
+    <label class="fl">Назва<input id="npTitle" maxlength="200" placeholder="${idea ? esc(idea.title) : 'Необов’язково — з перших слів тексту'}" value="${esc(title || '')}"></label>
+    ${vids.length ? `<div class="seg vv-npf">${[['post','📝 Пост'],['vertical','🎬 Вертикальне відео']].map(([f, t]) =>
+      `<button type="button" class="${f===fmt?'on':''}" data-act="npFmt" data-f="${f}">${t}</button>`).join('')}</div>` : ''}
     <div class="fl" style="margin-top:4px">Мережі</div>
     ${accs.map(a => `<label class="avr" style="cursor:pointer"><input type="checkbox" name="npAcc" value="${esc(a.account)}" ${on(a)?'checked':''}>${nb(a)}<div class="nm">${esc(a.label)}<small>${esc(netTitle(a) || a.network)}</small></div></label>`).join('')}
     <div class="dlg-a"><button class="b gh" data-act="dlgNo">Скасувати</button>${B('drafts','У чернетки')}${B('work','✍ Почати писати')}</div>`;
@@ -1674,7 +2023,7 @@ async function newPostGo(col){
   const title = $('npTitle').value.trim(), accounts = [...document.querySelectorAll('input[name="npAcc"]:checked')].map(x => x.value), idea = S.npIdea;
   if(!accounts.length) return toast('Вибери хоч одну мережу', true);
   try{
-    const r = await api('/api/posts', {...(idea ? {idea} : {space:S.spaceId}), ...(title ? {title} : {}), accounts, column:col});
+    const r = await api('/api/posts', {...(idea ? {idea} : {space:S.spaceId}), ...(title ? {title} : {}), accounts, column:col, ...(S.npFmt === 'vertical' ? {format:'vertical'} : {})});
     dlgClose(); await loadBoard();
     if(col === 'work'){ S.review = false; S.idea = null; S.ideaView = null; S.sel = r.post.id; S.view = r; S.plan = null; render(); void loadModel(r.post.id); return act('editTxt'); }
     toast('Чернетку додано'); if(idea && S.idea === idea) await loadIdea(idea);
@@ -1718,7 +2067,8 @@ async function attach(files, itemId){
     if(got.length) toast(got.length>1 ? `Додано файлів: ${got.length}` : 'Файл додано');
     return loadIdea(S.idea);
   }
-  const v = S.view; if(!v || isLocked(v)) return;
+  const v = S.view; if(vvIs(v)) return vvMats(files);
+  if(!v || isLocked(v)) return;
   const item = itemId ? v.checklist.find(i => i.id===itemId) : null;
   const got = await uploadFiles(v.post.ideaId, files, itemId);
   if(!got.length) return;
@@ -1810,6 +2160,26 @@ async function act(a, el){
       return; }
     case 'ideaWrite': return newPostDlg('work', S.ideaView?.idea);
     case 'npGo': return newPostGo(el.dataset.col);
+    case 'npFmt': return newPostDlg(S.npCol, S.npIdeaObj, el.dataset.f, $('npTitle')?.value);
+    // вертикальне відео (spec 018)
+    case 'vvSlot': if(!v?.allowed.edit) return; $('vvIn').value = ''; return $('vvIn').click();
+    case 'vvRm': { const id = c.id; return vvDo(() => S.view?.post.id === id && saveVersion({media:[]})).then(render); }
+    case 'vvOn': { const id = c.id, n = curNet(v), on = el.checked;
+      return vvDo(() => S.view?.post.id === id && saveVersion({on:{[n.account]:on}}, `${vvName(n)}: ${on ? 'публікуємо' : 'не публікуємо'}`)).then(render); }
+    case 'vvAddNet': { const id = c.id, acc = el.dataset.n, a = v.space.accounts.find(x => x.account === acc); el.closest('details')?.removeAttribute('open');
+      return vvDo(async () => { if(S.view?.post.id === id && await saveVersion({on:{[acc]:true}}, `${a ? a.label : acc}: додано`)) S.tab[id] = acc; }).then(render); }
+    case 'vvMatAdd': if(!v?.allowed.checklist) return; upItem = null; $('fileIn').accept = ''; $('fileIn').multiple = true; return $('fileIn').click();
+    case 'vvMatDel': try{ await api(`/api/materials/${encodeURIComponent(el.dataset.id)}/delete`, {}); await loadPost(c.id, true); }catch(e){ fail(e); } return render();
+    case 'vvChoose': { const x = v.variants?.find(y => y.id === el.dataset.id), id = c.id; if(!x) return;
+      return vvDo(async () => {
+        try{ const r = await api(`/api/posts/${encodeURIComponent(id)}/variants/${encodeURIComponent(x.id)}/choose`, {});
+          if(S.sel === id) S.view = r; toast(`Варіант ${x.n} тепер відео поста.`); await loadBoard(); }
+        catch(e){ fail(e); }
+      }).then(render); }
+    case 'vvCopy': { const n = v.nets.find(x => x.account===el.dataset.n), t = el.dataset.f === 'title' ? n?.title : n?.text;
+      try{ await navigator.clipboard.writeText(t || ''); toast('Скопійовано.'); }catch(_){ toast('Не вдалося скопіювати.', true); } return; }
+    case 'vvPub': { const n = el.dataset.n, url = ($('vvLk-' + n)?.value || '').trim();
+      return postAct({action:'published', account:n, ...(url ? {url} : {})}, '✓ Позначено опублікованим').then(render); }
     case 'ideaDraft': try{ await api(`/api/ideas/${encodeURIComponent(S.idea)}/ask`, {}); await loadIdea(S.idea); await loadBoard(); watch(); }catch(e){ fail(e); } return;
     case 'tab': S.tab[c.id]=el.dataset.n; return render();
     case 'more': S.more[c.id]=true; return render();
@@ -1875,6 +2245,8 @@ async function act(a, el){
       if(S.review) return nextDraft(j);
       return closeAll(); }
     case 'toready': {
+      // без відео вертикальне відео не йде далі, навіть з force: одразу показуємо відмову дошки
+      if(vvIs(v) && !v.video) return postAct({action:'ready'}, readyLabel()).then(render);
       const miss = v.checklist.filter(i => !i.done).map(i => i.description);
       const [q, ok] = readyAsk();
       if(miss.length) return ask({title:'Ще бракує матеріалів', body:`<ul>${miss.map(m => `<li>${esc(m)}</li>`).join('')}</ul>${q}`, ok, act:'toreadyGo'});
@@ -1910,7 +2282,7 @@ document.addEventListener('click', e => {
   const cd = e.target.closest('.card[data-id]'); if(cd){ S.review = false; return openPost(cd.dataset.id); }
   document.querySelectorAll('details.menu[open]').forEach(x => { if(!x.contains(e.target)) x.open = false; });
   if(S.emo && !e.target.closest('.emo-w') && e.target.id !== 'txt'){ S.emo = false; $('emo')?.remove(); }
-  const a = e.target.closest('[data-act]'); if(a && !['tick','neton','netmedia','approverToggle'].includes(a.dataset.act)) act(a.dataset.act, a);
+  const a = e.target.closest('[data-act]'); if(a && !['tick','neton','netmedia','approverToggle','vvOn'].includes(a.dataset.act)) act(a.dataset.act, a);
 });
 // кнопки панелі смайликів не забирають фокус у тексту, тож курсор лишається на місці
 // свайп у галереї на телефоні
@@ -1919,16 +2291,22 @@ document.addEventListener('touchstart', e => { lbX = $('lb') ? e.touches[0].clie
 document.addEventListener('touchend', e => { if(lbX === null || !$('lb')) return; const dx = e.changedTouches[0].clientX - lbX; lbX = null; if(Math.abs(dx) > 50) stepGallery(dx < 0 ? 1 : -1); });
 // назва зберігається, коли поле втрачає фокус; перемальовування вікна повертає фокус у нове поле, тож тоді нічого не робимо
 document.addEventListener('focusout', e => { if(e.target.id==='titleIn') setTimeout(() => { if(S.renaming && document.activeElement?.id !== 'titleIn') renameGo(); }, 0); });
+// вертикальне відео: текст зберігається, коли поле втрачає фокус; пункт чекліста перейменовується так само
+document.addEventListener('focusout', e => {
+  if(['vvTitle','vvText','vvScript'].includes(e.target.id)) vvFlush();
+  if(e.target.dataset?.ck) vvCkRename(e.target);
+});
 document.addEventListener('mousedown', e => { if(e.target.closest('.emo, .emo-b')) e.preventDefault(); });
 document.addEventListener('change', e => {
   if(e.target.id==='avIn'){ const f = e.target.files[0];
     if(f && S.avFor){ const r = new FileReader(); r.onload = () => { AV[S.avFor] = r.result; saveAv(); toast('Аватарку змінено'); render(); settings(); }; r.readAsDataURL(f); }
     e.target.value=''; return; }
-  if(['tick','neton','netmedia','approverToggle'].includes(e.target.dataset.act)) act(e.target.dataset.act, e.target);
+  if(['tick','neton','netmedia','approverToggle','vvOn'].includes(e.target.dataset.act)) act(e.target.dataset.act, e.target);
   if(e.target.dataset.act==='togEl') elAct('togEl', e.target);
   if(e.target.dataset.chg) elChg(e.target.dataset.chg, e.target);
   if(e.target.dataset.act==='model' && S.sel) setModel(S.sel, e.target.value);
   if(e.target.id==='fileIn'){ const files = [...e.target.files]; e.target.value=''; attach(files, upItem); upItem = null; }
+  if(e.target.id==='vvIn'){ const f = e.target.files[0]; e.target.value=''; vvSlotUpload(f); }
 });
 document.addEventListener('input', e => {
   const t = e.target;
@@ -1941,6 +2319,15 @@ document.addEventListener('input', e => {
     const v = S.view, n = curNet(v); S.draft[t.dataset.key]=t.value; $('txtBtns').classList.toggle('hide', !dirty(v, n));
     $('pvc').innerHTML = fcPreview(n, t.value);
     drawFc(v, n, t.value);
+  }
+  // вертикальне відео: назва, опис чи підпис і сценарій зберігаються самі; прев'ю на телефоні міняється одразу
+  if((t.id==='vvTitle' || t.id==='vvText' || t.id==='vvScript') && vvIs(S.view) && !t.readOnly){
+    const v = S.view; S.draft[t.dataset.key] = t.value;
+    if(t.id !== 'vvScript'){ const n = curNet(v), lim = vvLim(n);
+      if(t.id==='vvTitle') $('vvCntT').innerHTML = vvCounter(len(t.value), lim.title);
+      else $('vvCntX').innerHTML = vvCounter(len(t.value), lim.text);
+      $('vvOv').innerHTML = vvOverlay(v, n); $('vvTabs').innerHTML = vvTabs(v, n); }
+    vvQueue();
   }
   if(t.id==='edIn') S.draft['e'+S.sel]=t.value;
   if(t.id==='titleIn' && S.renaming) S.draft['n'+S.renaming]=t.value;
@@ -1975,6 +2362,13 @@ document.addEventListener('keydown', e => {
     if(e.key==='Enter'){ e.preventDefault(); return renameGo(); }
     if(e.key==='Escape'){ e.preventDefault(); delete S.draft['n'+S.renaming]; S.renaming = null; return render(); }
   }
+  // вертикальне відео: Enter зберігає назву пункту, Esc повертає стару; Enter у полі «+ пункт» додає пункт, у полі посилання — позначає опублікованим
+  if(e.target.dataset?.ck){
+    if(e.key==='Enter'){ e.preventDefault(); return e.target.blur(); }
+    if(e.key==='Escape'){ e.preventDefault(); const it = S.view?.checklist.find(i => i.id===e.target.dataset.ck); if(it) e.target.textContent = it.description; return e.target.blur(); }
+  }
+  if(e.key==='Enter' && e.target.id==='vvCkNew'){ e.preventDefault(); return vvCkAdd(); }
+  if(e.key==='Enter' && e.target.id?.startsWith('vvLk-')){ e.preventDefault(); return act('vvPub', {dataset:{n:e.target.id.slice(5)}}); }
   if(e.key==='Escape'){ if(!$('dlg').classList.contains('hide')) return dlgClose(); return closeAll(); }
   if((e.key==='ArrowRight' || e.key==='ArrowLeft') && S.review && !/INPUT|TEXTAREA/.test(e.target.tagName)){ e.preventDefault(); step(e.key==='ArrowRight' ? 1 : -1); }
   if(e.key==='Enter' && e.target.id==='edIn') act('addEdit');
@@ -1998,6 +2392,9 @@ modal.addEventListener('dragend', () => { dragM = null; dragMeme = null; documen
     const o = e.target.closest('.mt[data-mix]'); document.querySelectorAll('.mt.before').forEach(x => x!==o && x.classList.remove('before')); if(o) o.classList.add('before'); return; }
   if(dragM!=null){ e.preventDefault(); const o = e.target.closest('.mt[data-mix]');
     document.querySelectorAll('.mt.before').forEach(x => x!==o && x.classList.remove('before')); if(o && +o.dataset.mix!==dragM) o.classList.add('before'); return; }
+  // вертикальне відео: файли кидають на телефон (відео в слот) або в «Матеріали»
+  if(vvOpen()){ e.preventDefault(); const z = e.target.closest?.('[data-vz]');
+    document.querySelectorAll('[data-vz].over').forEach(x => x !== z && x.classList.remove('over')); if(z) z.classList.add('over'); return; }
   e.preventDefault(); if(S.sel && !S.idea && S.view && isLocked(S.view)) return; modal.classList.add('drag');
   document.querySelectorAll('[data-slot]').forEach(r => r.classList.toggle('over', r.contains(e.target)));
 }));
@@ -2019,6 +2416,9 @@ modal.addEventListener('drop', async e => {
     const media = v.media.map(m => ({materialId:m.id})); const [f] = media.splice(from, 1); if(to > from) to--; media.splice(to, 0, f);
     S.ig[v.post.id]=0; if(await saveVersion({media}, 'Порядок медіа змінено')) render(); return;
   }
+  if(vvOpen()){ const z = e.target.closest?.('[data-vz]'); document.querySelectorAll('.over').forEach(r => r.classList.remove('over'));
+    if(!z || !e.dataTransfer.files.length) return;
+    return z.dataset.vz === 'slot' ? vvSlotUpload(e.dataTransfer.files[0]) : vvMats(e.dataTransfer.files); }
   if(S.sel && !S.idea && S.view && isLocked(S.view)) return;
   document.querySelectorAll('.over').forEach(r=>r.classList.remove('over'));
   const row = e.target.closest('[data-slot]');

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { lstat, readdir } from "node:fs/promises";
 import { extname, isAbsolute, join, relative, resolve } from "node:path";
 import { checkedPath, isWithin, MediaError, ModuleError, type ProcessControl, type ProcessRunner } from "../core-api.js";
+import type { VideoProbe } from "./api.js";
 import type { ReelsSettings } from "./settings.js";
 
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
@@ -114,18 +115,38 @@ export async function youtubeDownload(id: string, directory: string, settings: R
   return join(directory, names[0]!);
 }
 
-/** Container duration in seconds (ffprobe); `REELS_SOURCE_INVALID` when it has none or no video stream. */
-export async function probeVideo(path: string, settings: ReelsSettings, options: FetchOptions): Promise<number> {
+interface ProbedStream {
+  codec_type?: string; width?: number; height?: number;
+  tags?: { rotate?: string }; side_data_list?: { rotation?: number }[];
+}
+
+/**
+ * Frame size, container duration and whether there is sound (ffprobe); `REELS_SOURCE_INVALID` without a video stream
+ * or a duration. Width and height are as displayed: a 90°/270° rotation (phone footage) swaps them, as FFmpeg's
+ * decoder rotates the frames too.
+ */
+export async function probeMedia(path: string, settings: Pick<ReelsSettings, "ffprobePath">, options: FetchOptions): Promise<VideoProbe> {
   try {
-    const { stdout } = await options.runner(settings.ffprobePath, ["-v", "error", "-protocol_whitelist", "file", "-select_streams", "v:0",
-      "-show_entries", "stream=codec_type:format=duration", "-of", "json", "-i", path],
-    { signal: options.signal, timeoutMs: 30_000, maxOutputBytes: 64_000 });
-    const info = JSON.parse(stdout) as { streams?: { codec_type?: string }[]; format?: { duration?: string } };
+    const { stdout } = await options.runner(settings.ffprobePath, ["-v", "error", "-protocol_whitelist", "file",
+      "-show_entries", "stream=codec_type,width,height:stream_tags=rotate:stream_side_data=rotation:format=duration", "-of", "json", "-i", path],
+    { signal: options.signal, timeoutMs: 30_000, maxOutputBytes: 256_000 });
+    const info = JSON.parse(stdout) as { streams?: ProbedStream[]; format?: { duration?: string } };
     const duration = Number(info.format?.duration);
-    if (!info.streams?.some((stream) => stream.codec_type === "video") || !Number.isFinite(duration) || duration <= 0) throw new Error("no video");
-    return duration;
+    const video = info.streams?.find((stream) => stream.codec_type === "video");
+    const width = Number(video?.width);
+    const height = Number(video?.height);
+    if (!video || !Number.isFinite(duration) || duration <= 0 || !(width > 0) || !(height > 0)) throw new Error("no video");
+    const rotation = Number(video.side_data_list?.find((data) => data.rotation !== undefined)?.rotation ?? video.tags?.rotate ?? 0);
+    const turned = Math.abs(Math.round(rotation / 90)) % 2 === 1;
+    return { width: turned ? height : width, height: turned ? width : height, durationSeconds: duration,
+      audio: info.streams?.some((stream) => stream.codec_type === "audio") ?? false };
   } catch (error) {
     if (error instanceof MediaError && error.code === "MEDIA_ABORTED") throw new ModuleError("REELS_ABORTED");
     throw new ModuleError("REELS_SOURCE_INVALID");
   }
+}
+
+/** Container duration in seconds (ffprobe); `REELS_SOURCE_INVALID` when it has none or no video stream. */
+export async function probeVideo(path: string, settings: ReelsSettings, options: FetchOptions): Promise<number> {
+  return (await probeMedia(path, settings, options)).durationSeconds;
 }

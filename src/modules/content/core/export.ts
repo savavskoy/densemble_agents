@@ -2,11 +2,11 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Db } from "../db/db.js";
 
-/** A space's ideas, posts, versions, approvals, comments, material list, directions and elephants (FR-027, spec 015). */
+/** A space's ideas, posts, versions, approvals, comments, material list, directions, elephants and video variants (FR-027, specs 015, 018). */
 export async function exportSpace(db: Db, spaceId: string): Promise<Record<string, unknown>> {
   const q = (sql: string) => db.query(sql, [spaceId]);
   return {
-    format: "densemble-content-export/4",
+    format: "densemble-content-export/5",
     exportedAt: new Date().toISOString(),
     space: (await q("select * from spaces where id = $1"))[0],
     members: await q("select email, name, approver, added_at, removed_at from members where space_id = $1"),
@@ -14,7 +14,7 @@ export async function exportSpace(db: Db, spaceId: string): Promise<Record<strin
     accounts: await q("select account, label, network from space_accounts where space_id = $1"),
     ideas: await q("select * from ideas where space_id = $1 order by created_at"),
     checklist: await q("select c.* from checklist c join ideas i on i.id = c.idea_id where i.space_id = $1 order by c.idea_id, c.position"),
-    materials: await q("select id, idea_id, name, mime, kind, bytes, sha256, added_by, created_at from materials where space_id = $1"),
+    materials: await q("select id, idea_id, name, mime, kind, bytes, sha256, added_by, created_at, width, height, duration from materials where space_id = $1"),
     posts: await q("select * from posts where space_id = $1 order by created_at"),
     targets: await q("select t.* from post_targets t join posts p on p.id = t.post_id where p.space_id = $1 order by t.post_id, t.position"),
     versions: await q("select v.* from post_versions v join posts p on p.id = v.post_id where p.space_id = $1 order by v.post_id, v.n"),
@@ -23,6 +23,7 @@ export async function exportSpace(db: Db, spaceId: string): Promise<Record<strin
     directions: await q("select * from directions where space_id = $1 order by position"),
     elephants: await q("select * from elephants where space_id = $1 order by lower(name)"),
     ideaElephants: await q("select x.* from idea_elephants x join ideas i on i.id = x.idea_id where i.space_id = $1 order by x.idea_id, x.position"),
+    variants: await q("select v.* from variants v join posts p on p.id = v.post_id where p.space_id = $1 order by v.post_id, v.n"),
   };
 }
 

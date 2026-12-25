@@ -10,11 +10,13 @@ import {
 } from "../core-api.js";
 import { readTimedTranscript, timecode, type RecordingsApi } from "../recordings/api.js";
 import { probeVideo, videoId, workspaceVideo, youtubeDownload, youtubeId, youtubeInfo, type FetchOptions, type VideoSource } from "./fetch.js";
+import type { ReelsApi } from "./api.js";
 import { createJobs, type Job } from "./jobs.js";
 import {
   parseTimecode, reelFileName, renderReel, scratchDirectory, snapToWords, validateCuts, wordsFromPhrases,
   type ReelCut,
 } from "./render/index.js";
+import { createReelsApi } from "./service.js";
 import { prepareReels, reelsSchema, reelsSettings, type ReelsConfig, type ReelsSettings } from "./settings.js";
 import {
   appendCuts, ensureDirectory, existingReels, listVideos, readVideo, reelsDirectory, removeDownloadedSource, sourceMedia, TRANSCRIPT_KEY, VIDEO_ID,
@@ -26,8 +28,11 @@ const MAX_TRANSCRIPT_CHARS = 40_000;
 
 const settingsFix = "Виправте modules.reels.settings.folder у config.local.json і виконайте make restart.";
 
-/** Reels toolbox (spec 006): prepare a video, read its transcript, cut given reels, see progress. No workflow. */
-export const module: ModuleDefinition<ReelsConfig> = {
+/**
+ * Reels toolbox (spec 006): prepare a video, read its transcript, cut given reels, see progress. No workflow.
+ * Other modules probe and compose videos through `provides` (spec 018, `api.ts`).
+ */
+export const module: ModuleDefinition<ReelsConfig, ReelsApi> = {
   id: "reels",
   version: "1.0.0",
   // Ships with macOS defaults (Homebrew yt-dlp) and is validated only there; Linux comes in a later stage.
@@ -100,7 +105,7 @@ const MESSAGES: Record<string, string> = {
 const refuse = (code: string, message = MESSAGES[code] ?? "The reels module refused the request."): AbilityResult =>
   ({ ok: false, code, message });
 
-async function startReels(ctx: ModuleContext<ReelsConfig>): Promise<ModuleInstance> {
+async function startReels(ctx: ModuleContext<ReelsConfig>): Promise<ModuleInstance<ReelsApi>> {
   const settings = reelsSettings(ctx.settings, ctx.core);
   const { diagnostics, core } = ctx;
   const gate = core.speechGate;
@@ -377,7 +382,10 @@ async function startReels(ctx: ModuleContext<ReelsConfig>): Promise<ModuleInstan
     return { ok: true, jobs: jobs.list(args.video) as unknown as Json[], videos: rows as unknown as Json[] };
   }
 
+  const provides = createReelsApi({ settings, dataPath: ctx.dataPath, workRoot, jobs, runner, signal: ctx.signal, diagnostics, pausable });
+
   return {
+    provides,
     async invoke(name, args, call) {
       const refusal = guard(call);
       if (refusal) return refusal;
@@ -392,7 +400,8 @@ async function startReels(ctx: ModuleContext<ReelsConfig>): Promise<ModuleInstan
     status() {
       const active = jobs.list().filter((job) => !["done", "failed"].includes(job.stage));
       const current = active.find((job) => job.stage !== "queued");
-      const labels: Record<string, string> = { fetching: "завантаження", transcribing: "транскрибування", cutting: "нарізка" };
+      const labels: Record<string, string> = { fetching: "завантаження", transcribing: "транскрибування", cutting: "нарізка",
+        rendering: "монтаж" };
       return current
         ? `${current.videoId}: ${labels[current.stage]} ${current.percent}%${current.etaSeconds === null ? "" : `, ~${Math.ceil(current.etaSeconds / 60)} хв`}` +
           `${active.length > 1 ? `; у черзі: ${active.length - 1}` : ""}`

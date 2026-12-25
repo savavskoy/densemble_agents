@@ -3,7 +3,7 @@ import { createReadStream } from "node:fs";
 import { readFile, rm, stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { z } from "zod";
-import type { Board } from "../core/board.js";
+import type { Board, VideoShape } from "../core/board.js";
 import { exportSpace } from "../core/export.js";
 import type { FileStore } from "../core/files.js";
 import type { Publisher } from "../core/publisher.js";
@@ -24,6 +24,7 @@ const STATUS: Readonly<Record<string, number>> = {
   CONTENT_DENIED: 403, CONTENT_ROLE_REQUIRED: 403, CONTENT_OWNER_WORD_REQUIRED: 403, CONTENT_NOT_FOUND: 404, CONTENT_SPACE_UNKNOWN: 404,
   CONTENT_ELEPHANT_UNKNOWN: 404,
   CONTENT_CONFLICT: 409, CONTENT_EMPTY_POST: 409, CONTENT_MISSING_MATERIALS: 409, CONTENT_WRONG_COLUMN: 409, CONTENT_FILE_TOO_LARGE: 413,
+  CONTENT_VIDEO_MISSING: 409, CONTENT_TITLE_MISSING: 409, CONTENT_TEXT_TOO_LONG: 409, CONTENT_MATERIAL_IN_USE: 409, CONTENT_REELS_UNAVAILABLE: 503,
 };
 
 const time = z.union([z.number(), z.string().trim().min(10).max(40)]).transform((value, ctx) => {
@@ -45,18 +46,20 @@ const schemas = {
   ideaUpdate: z.object({ title: text(300).min(1).optional(), body: text(20_000).optional(), state: z.enum(["open", "set_aside"]).optional() }).strict(),
   item: z.object({ description: text(500).min(1), expects: z.enum(["video", "photo", "audio", "file"]).optional(),
     assignee: z.string().email().optional(), postId: z.string().max(40).optional(), slot: z.number().int().min(0).max(20).optional() }).strict(),
-  itemUpdate: z.object({ done: z.boolean().optional(), remove: z.literal(true).optional() }).strict(),
+  itemUpdate: z.object({ done: z.boolean().optional(), remove: z.literal(true).optional(), description: text(500).min(1).optional() }).strict(),
+  script: z.object({ script: text(20_000) }).strict(),
   version: z.object({
     texts: z.record(z.string().max(32), text(100_000)).optional(), on: z.record(z.string().max(32), z.boolean()).optional(),
     textOnly: z.record(z.string().max(32), z.boolean()).optional(),
     firstComments: z.record(z.string().max(32), text(10_000)).optional(),
+    titles: z.record(z.string().max(32), text(1_000)).optional(),
     media: z.array(z.object({ materialId: z.string().max(40), alt: text(1_000).optional() }).strict()).max(20).optional(),
     title: text(200).min(1).optional(), expectedVersion: z.number().int().min(1),
   }).strict(),
   title: z.object({ title: z.string().trim().min(1).max(200) }).strict(),
   commentAdded: z.object({ account: z.string().max(32), added: z.boolean().optional() }).strict(),
   start: z.object({ idea: z.string().max(40).optional(), space: z.string().max(40).optional(), title: z.string().trim().max(200).optional(),
-    accounts: z.array(z.string().max(32)).min(1).max(20), column: z.enum(["drafts", "work"]) }).strict(),
+    accounts: z.array(z.string().max(32)).min(1).max(20), column: z.enum(["drafts", "work"]), format: z.enum(["post", "vertical"]).optional() }).strict(),
   action: z.object({
     action: z.enum(["work", "drafts", "ready", "approve", "send_back", "back", "schedule", "unschedule", "published", "delete"]),
     version: z.number().int().min(1).optional(), force: z.boolean().optional(), comment: text(5_000).optional(),
@@ -65,6 +68,7 @@ const schemas = {
   comment: z.object({ text: text(5_000).min(1), forAgent: z.boolean(), screen: z.object({
     network: z.string().max(32).optional(), unsaved: z.record(z.string().max(32), text(100_000)).optional(),
     review: z.object({ position: z.number().int().min(1), total: z.number().int().min(1) }).strict().optional(),
+    script: text(20_000).optional(), titles: z.record(z.string().max(32), text(1_000)).optional(),
   }).strict().optional() }).strict(),
   ask: z.object({ text: text(5_000).min(1).optional() }).strict(),
   model: z.object({ model: z.string().trim().min(1).max(200) }).strict(),
@@ -115,6 +119,10 @@ export interface WebOptions {
   setPostModel?(space: Space, post: Post, model: string): Promise<SetModelResult>;
   /** `/stop` in a post's chat: stops the agent's answer; false when it was not answering. */
   stopPost?(postId: string): boolean;
+  /** Spec 018: cancels a post's variants being rendered (`/stop`, a deleted post); returns how many. */
+  cancelEdits?(postId: string): number;
+  /** Spec 018: size and length of a stored video, when `reels` can tell. */
+  probe?(file: string): Promise<VideoShape | undefined>;
 }
 
 /** The board's web page and JSON API (docs/http-api.md): on a local address from a keyed link, or for a team with Google sign-in. */
@@ -282,7 +290,12 @@ export class WebServer {
   private async command(actor: Actor, postId: string, name: string, argument: string): Promise<string> {
     const { board } = this.options;
     const current = (await board.post(actor, postId)).post;
-    if (name === "stop") return this.options.stopPost?.(current.id) ? "Агента зупинено." : "Агент зараз нічого не пише.";
+    if (name === "stop") {
+      const stopped = this.options.stopPost?.(current.id) === true;
+      const edits = this.options.cancelEdits?.(current.id) ?? 0;
+      if (edits > 0) return stopped ? "Агента й монтаж зупинено." : "Монтаж зупинено.";
+      return stopped ? "Агента зупинено." : "Агент зараз нічого не пише.";
+    }
     const space = await board.space(current.spaceId);
     const found = await this.options.postModel?.(space, current);
     if (found === undefined || !found.ok) return "Densemble зараз не може показати моделі агента. Спробуйте трохи згодом.";
@@ -363,7 +376,7 @@ export class WebServer {
     const parts = url.pathname.split("/").filter((part) => part !== "");
     const get = request.method === "GET";
     const post = request.method === "POST";
-    const [root, kind, itemId, sub] = parts;
+    const [root, kind, itemId, sub, subId, subAction] = parts;
 
     if (root === "files" && get && kind !== undefined) return this.file(request, response, actor, kind, url.searchParams.has("download"));
     if (root !== "api") throw new HttpError(404, "CONTENT_NOT_FOUND");
@@ -429,7 +442,9 @@ export class WebServer {
         return send(response, 200, { ok: true, idea: await views.idea(found.idea, await board.space(found.idea.spaceId)) });
       }
       if (post && sub === "delete") {
+        const posts = (await board.idea(actor, itemId)).posts;
         const files = await board.deleteIdea(actor, itemId);
+        for (const item of posts) this.options.cancelEdits?.(item.id);
         for (const file of files) await this.options.files.remove(file).catch(() => undefined);
         return send(response, 200, { ok: true, deleted: true });
       }
@@ -446,6 +461,10 @@ export class WebServer {
         return send(response, 200, { ok: true, item: await board.addChecklistItem(actor, itemId, input) });
       }
     }
+    if (kind === "materials" && post && itemId !== undefined && sub === "delete") {
+      await board.removeMaterial(actor, itemId);
+      return send(response, 200, { ok: true, removed: true });
+    }
     if (kind === "checklist" && post && itemId !== undefined) {
       await board.updateChecklistItem(actor, itemId, await this.body(request, schemas.itemUpdate));
       return send(response, 200, { ok: true });
@@ -454,7 +473,8 @@ export class WebServer {
 
     if (kind === "posts" && post && itemId === undefined) {
       const input = await this.body(request, schemas.start);
-      const started = await board.startPost(actor, { ideaId: input.idea, spaceId: input.space, title: input.title, accounts: input.accounts, column: input.column });
+      const started = await board.startPost(actor, { ideaId: input.idea, spaceId: input.space, title: input.title, accounts: input.accounts, column: input.column,
+        format: input.format });
       return send(response, 200, { ok: true, ...(await this.postView(started.id, actor)) });
     }
     if (kind === "posts" && itemId !== undefined) {
@@ -462,8 +482,16 @@ export class WebServer {
       if (post && sub === "version") {
         const input = await this.body(request, schemas.version);
         await board.writeVersion(actor, itemId, { texts: input.texts, on: input.on, textOnly: input.textOnly, firstComments: input.firstComments, title: input.title,
-          expectedVersion: input.expectedVersion,
+          titles: input.titles, expectedVersion: input.expectedVersion,
           media: input.media?.map((ref) => ({ materialId: ref.materialId, ...(ref.alt === undefined ? {} : { alt: ref.alt }) })) });
+        return send(response, 200, { ok: true, ...(await this.postView(itemId, actor)) });
+      }
+      if (post && sub === "script") {
+        await board.setScript(actor, itemId, (await this.body(request, schemas.script)).script);
+        return send(response, 200, { ok: true, ...(await this.postView(itemId, actor)) });
+      }
+      if (post && sub === "variants" && subId !== undefined && subAction === "choose") {
+        await board.chooseVariant(actor, itemId, subId);
         return send(response, 200, { ok: true, ...(await this.postView(itemId, actor)) });
       }
       if (post && sub === "comment-added") {
@@ -506,6 +534,7 @@ export class WebServer {
           case "published": await board.markPublished(actor, itemId, input.account, input.url); break;
           case "delete":
             await board.deletePost(actor, itemId);
+            this.options.cancelEdits?.(itemId);
             return send(response, 200, { ok: true, deleted: true });
         }
         return send(response, 200, { ok: true, ...(await this.postView(itemId, actor)) });
@@ -585,7 +614,8 @@ export class WebServer {
     const stored = await files.write(found.idea.spaceId, name, request);
     let material;
     try {
-      material = await board.addMaterial(actor, { ideaId, itemId: itemId === "" ? undefined : itemId, ...stored });
+      const shape = stored.kind === "video" ? await this.options.probe?.(stored.file) : undefined;
+      material = await board.addMaterial(actor, { ideaId, itemId: itemId === "" ? undefined : itemId, ...stored, ...(shape === undefined ? {} : { shape }) });
     } catch (caught) {
       await rm(files.path(stored.file), { force: true });
       throw caught;

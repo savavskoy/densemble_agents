@@ -1,7 +1,11 @@
 import type { Comment, Idea, Person, Post, Screen, Space } from "../model/types.js";
+import { VERTICAL } from "../model/video.js";
 import type { ConversationModels, ConverseResult, ModuleAgents, SetModelResult } from "../../core-api.js";
 import type { Board } from "./board.js";
 import { describeScreen } from "./screen.js";
+
+/** The model a vertical video's chat starts with, when the agent's engine offers it (spec 018 FR-030). */
+export const VIDEO_MODEL = "claude-opus-5-5";
 
 /** Where the agent is told it talks (core spec 005 FR-028). */
 export const POST_CHAT_PLACE = "the chat of a post on the content board";
@@ -26,6 +30,8 @@ export class PostChat {
   private readonly speakers = new Map<string, Person>();
   private readonly chains = new Map<string, Promise<void>>();
   private readonly waiting = new Map<string, number>();
+  /** Posts whose model a person picked; a vertical video's first message never overrides it (FR-030). */
+  private readonly picked = new Set<string>();
   /** Per conversation: aborting it stops the running turn and drops the queued ones (`/stop`). */
   private readonly stops = new Map<string, AbortController>();
 
@@ -120,6 +126,7 @@ export class PostChat {
   async model(space: Space, post: Post): Promise<ConversationModels & { agentId?: string }> {
     const agentId = await this.agentFor(space, post);
     if (agentId === undefined) return { ok: false, code: "CONTENT_NO_AGENT" };
+    if (post.format === VERTICAL && await this.board.messagesToAgent(post.id) === 0) await this.startVideoModel(agentId, post);
     return { ...(await this.agents.models(agentId, PostChat.key(post.id))), agentId };
   }
 
@@ -129,7 +136,21 @@ export class PostChat {
     if (agentId === undefined) return { ok: false, code: "CONTENT_NO_AGENT" };
     const result = await this.agents.setModel(agentId, PostChat.key(post.id), model);
     if (!result.ok) this.record("CONTENT_MODEL_FAILED");
+    else this.picked.add(post.id);
     return result;
+  }
+
+  /**
+   * A vertical video's chat starts with Opus 5.5 when the engine offers it (FR-030): set when the chat is first shown or
+   * gets its first message, unless the owner picked a model already; the owner changes it with the picker or `/model`.
+   */
+  private async startVideoModel(agentId: string, post: Post): Promise<void> {
+    if (this.picked.has(post.id)) return;
+    const key = PostChat.key(post.id);
+    const found = await this.agents.models(agentId, key);
+    if (!found.ok || found.current === VIDEO_MODEL || !found.models.some((model) => model.id === VIDEO_MODEL)) return;
+    const result = await this.agents.setModel(agentId, key, VIDEO_MODEL);
+    if (!result.ok) this.record("CONTENT_MODEL_FAILED");
   }
 
   /** The agent of the post: the last agent that wrote a version of it, while still permitted, else the space's first. */
@@ -148,6 +169,7 @@ export class PostChat {
     }
     const current = await this.board.postById(post.id);
     if (current === undefined) return;
+    if (current.format === VERTICAL && await this.board.messagesToAgent(post.id) <= 1) await this.startVideoModel(agentId, current);
     const nets = current.targets.filter((target) => target.on).map((target) => target.account).join(", ");
     const text = `${comment.text}\n\n[Post ${post.id} "${current.title}" for ${nets} in content space "${space.name}", ` +
       `column ${current.column}, version ${current.version}. Read it with content_get.\n` +

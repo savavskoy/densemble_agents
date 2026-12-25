@@ -1,6 +1,7 @@
 import { describe, reasons } from "../model/reasons.js";
 import { columnsOf, commentLimit, type Actor, type Direction, type Elephant, type Idea, type Material, type Post, type PostVersion, type Space } from "../model/types.js";
-import { firstCommentOf, textOf, type Board, type PostDetail, type Role } from "./board.js";
+import { VERTICAL, videoNetwork, videoWarnings } from "../model/video.js";
+import { firstCommentOf, textOf, titleOf, type Board, type PostDetail, type Role } from "./board.js";
 
 /** What an untitled post or idea is called until its first text names it. */
 const UNTITLED = "Без назви";
@@ -12,15 +13,20 @@ export class Views {
   private readonly ownerName: string;
   private readonly thinking: (postId: string) => boolean;
   private readonly addsComment: (account: string) => boolean;
+  private readonly rendering: (variantId: string) => number | undefined;
 
-  /** `addsComment`: `social` adds the account's first comment itself (spec 017). */
+  /**
+   * `addsComment`: `social` adds the account's first comment itself (spec 017); `rendering`: the percent of a variant
+   * being rendered (spec 018).
+   */
   constructor(board: Board, ownerEmail: string, ownerName: string, thinking: (postId: string) => boolean = () => false,
-    addsComment: (account: string) => boolean = () => false) {
+    addsComment: (account: string) => boolean = () => false, rendering: (variantId: string) => number | undefined = () => undefined) {
     this.board = board;
     this.ownerEmail = ownerEmail;
     this.ownerName = ownerName;
     this.thinking = thinking;
     this.addsComment = addsComment;
+    this.rendering = rendering;
   }
 
   nameOf(author: string, space?: Space): string {
@@ -76,7 +82,9 @@ export class Views {
         comment: target.comment,
         ...(version === undefined ? {} : { text: textOf(version, target.account), textOnly: version.textOnly.includes(target.account),
           firstComment: firstCommentOf(version, target.account), commentLimit: commentLimit(network),
-          commentAuto: network !== "manual" && this.addsComment(target.account) }),
+          commentAuto: network !== "manual" && this.addsComment(target.account),
+          // Spec 018: a vertical video network's title (YouTube Shorts) and limits.
+          title: titleOf(version, target.account), video: videoNetwork(network) ?? null }),
       };
     });
   }
@@ -96,6 +104,7 @@ export class Views {
       cover: coverMaterial === undefined || (coverMaterial.kind !== "photo" && coverMaterial.kind !== "video") ? null
         : { materialId: coverMaterial.id, kind: coverMaterial.kind, url: `/files/${coverMaterial.id}` },
       mediaCount: version.media.length,
+      noVideo: post.format === VERTICAL && version.media.length === 0,
       missing: missing.map((item) => ({ id: item.id, description: item.description, assignee: item.assignee, expects: item.expects })),
       at: post.at, publishState: post.publishState, code, cause: code === null ? null : reasons[code]?.cause ?? code,
       url: post.targets.find((target) => target.url !== null)?.url ?? null,
@@ -115,6 +124,7 @@ export class Views {
     return {
       id: material.id, name: material.name, mime: material.mime, kind: material.kind, bytes: material.bytes,
       addedBy: material.addedBy, addedByName: this.nameOf(material.addedBy, space), createdAt: material.createdAt, url: `/files/${material.id}`,
+      width: material.width, height: material.height, duration: material.duration,
     };
   }
 
@@ -151,6 +161,10 @@ export class Views {
       comment_added: (post.column === "scheduled" || post.column === "comment") && post.targets.some((target) => target.on && target.comment !== null),
       delete: post.column === "drafts" || post.column === "work",
       rename: post.column !== "published",
+      // Spec 018: people edit the script In work, and a vertical video's checklist and materials once it is out of Drafts.
+      script: post.format === VERTICAL && post.column === "work",
+      checklist: post.format !== VERTICAL || post.column !== "drafts",
+      choose: post.format === VERTICAL && post.column === "work",
     };
   }
 
@@ -158,9 +172,15 @@ export class Views {
     const detail = await this.board.post(actor, postId);
     const role = (await this.board.role(detail.space.id, actor)) as Role;
     const space = detail.space;
-    const version = (v: PostDetail["current"]) => ({ n: v.n, texts: v.texts, media: v.media, textOnly: v.textOnly, firstComments: v.firstComments, author: v.author, authorName: this.nameOf(v.author, space),
+    const version = (v: PostDetail["current"]) => ({ n: v.n, texts: v.texts, media: v.media, textOnly: v.textOnly, firstComments: v.firstComments, titles: v.titles, author: v.author, authorName: this.nameOf(v.author, space),
       note: v.note, createdAt: v.createdAt });
     const byId = new Map(detail.materials.map((material) => [material.id, material]));
+    const vertical = detail.post.format === VERTICAL;
+    const [video] = vertical ? detail.current.media.flatMap((ref) => byId.get(ref.materialId) ?? []) : [];
+    // Variants and every video that was once in the slot are the post's videos, not materials people edit from.
+    const variantFiles = new Set([...detail.variants.flatMap((variant) => variant.materialId === null ? [] : [variant.materialId]),
+      ...(vertical ? detail.versions.flatMap((item) => item.media.map((ref) => ref.materialId)) : [])]);
+    const network = (account: string) => space.accounts.find((item) => item.account === account)?.network ?? "manual";
     return {
       post: await this.card(detail.post, space, actor, role, detail.idea.title),
       idea: await this.idea(detail.idea, space),
@@ -179,7 +199,21 @@ export class Views {
       current: version(detail.current),
       versions: detail.versions.map(version),
       checklist: detail.checklist.map((item) => ({ ...item, assigneeName: item.assignee === null ? null : this.nameOf(item.assignee, space) })),
-      materials: detail.materials.map((material) => this.material(material, space)),
+      materials: detail.materials.filter((material) => !vertical || !variantFiles.has(material.id)).map((material) => this.material(material, space)),
+      ...(vertical ? {
+        script: detail.post.script,
+        video: video === undefined ? null : { ...this.material(video, space),
+          warnings: videoWarnings(video, detail.post.targets.filter((target) => target.on).map((target) => network(target.account))) },
+        variants: detail.variants.map((variant) => {
+          const material = variant.materialId === null ? undefined : byId.get(variant.materialId);
+          const request = variant.request as { segments?: unknown } | null;
+          return { id: variant.id, n: variant.n, state: variant.state, percent: variant.state === "rendering" ? this.rendering(variant.id) ?? 0 : null,
+            material: material === undefined ? null : this.material(material, space), chosen: video !== undefined && video.id === variant.materialId,
+            code: variant.code, cause: variant.code === null ? null : reasons[variant.code]?.cause ?? variant.code, note: variant.note,
+            segments: request?.segments ?? [], author: variant.author, authorName: this.nameOf(variant.author, space),
+            createdAt: variant.createdAt, doneAt: variant.doneAt };
+        }),
+      } : {}),
       approvals: detail.approvals.filter((item) => item.clearedAt === null)
         .map((item) => ({ step: item.step, by: item.by, byName: this.nameOf(item.by, space), via: item.via, version: item.version, at: item.at })),
       comments: detail.comments.map((comment) => ({ id: comment.id, author: comment.author, authorName: this.nameOf(comment.author, space),

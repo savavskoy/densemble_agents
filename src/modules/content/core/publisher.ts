@@ -1,5 +1,6 @@
 import { ContentError, describe } from "../model/reasons.js";
 import type { Post, PostVersion } from "../model/types.js";
+import { VERTICAL } from "../model/video.js";
 import type { ModuleJob, ModuleSchedule } from "../../core-api.js";
 import { socialCode, type SocialApi, type SocialOutcome, type SocialPostInput } from "../social.js";
 import { firstCommentOf, mediaOf, textOf, type Board } from "./board.js";
@@ -56,11 +57,16 @@ export class Publisher {
     }
   }
 
+  /**
+   * The networks that are on; `network` is "manual" for those published by hand. `social` cannot publish vertical video
+   * yet (spec 018 FR-018: no such connection in this slice), so every network of a vertical video goes by hand.
+   */
   private async networks(post: Post): Promise<{ account: string; label: string; network: string }[]> {
     const space = await this.board.space(post.spaceId);
     return post.targets.filter((target) => target.on).map((target) => {
       const account = space.accounts.find((item) => item.account === target.account);
-      return { account: target.account, label: account?.label ?? target.account, network: account?.network ?? "manual" };
+      return { account: target.account, label: account?.label ?? target.account,
+        network: post.format === VERTICAL ? "manual" : account?.network ?? "manual" };
     });
   }
 

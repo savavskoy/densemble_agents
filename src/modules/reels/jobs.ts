@@ -3,13 +3,14 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { DiagnosticSink, Scope } from "../core-api.js";
 
-export type JobKind = "prepare" | "cut";
-export type JobStage = "queued" | "fetching" | "transcribing" | "cutting" | "done" | "failed";
+export type JobKind = "prepare" | "cut" | "compose";
+export type JobStage = "queued" | "fetching" | "transcribing" | "cutting" | "rendering" | "done" | "failed";
 
 /** What `reels_status` and `/status` show; no paths and no transcript text. */
 export interface JobView {
   id: string;
   kind: JobKind;
+  /** The prepared video; `compose` for a compose job (spec 018), which edits files of another module. */
   videoId: string;
   stage: JobStage;
   /** Of the current stage. */
@@ -27,7 +28,7 @@ export interface JobView {
 export interface Job extends JobView { scope: Scope }
 
 const KEEP = 20;
-const ACTIVE: ReadonlySet<JobStage> = new Set(["queued", "fetching", "transcribing", "cutting"]);
+const ACTIVE: ReadonlySet<JobStage> = new Set(["queued", "fetching", "transcribing", "cutting", "rendering"]);
 
 /**
  * Jobs run one at a time in request order (fetching, transcription and rendering are heavy). The list survives a

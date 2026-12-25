@@ -3,10 +3,12 @@ import { dirname, join } from "node:path";
 import type { Db } from "../db/db.js";
 import { migrate, TABLES } from "../db/schema.js";
 
-export const BACKUP_FORMAT = "densemble-content-backup/4";
+export const BACKUP_FORMAT = "densemble-content-backup/5";
 const BEFORE_QUEUE = "densemble-content-backup/2";
 /** Before elephants (schema migration 8): the same tables, without directions, elephants and idea_elephants. */
 const BEFORE_ELEPHANTS = "densemble-content-backup/3";
+/** Before vertical videos (spec 018): no variants; the new columns take their defaults. */
+const BEFORE_VIDEO = "densemble-content-backup/4";
 
 export interface BackupFile { format: string; createdAt: number; tables: Record<string, Record<string, unknown>[]> }
 
@@ -65,7 +67,7 @@ function upgradeQueue(dump: BackupFile): void {
 export async function restore(db: Db, filesRoot: string, backupFile: string): Promise<{ tables: number; files: number }> {
   const dump = JSON.parse(await readFile(backupFile, "utf8")) as BackupFile;
   if (dump.format === BEFORE_QUEUE) upgradeQueue(dump);
-  else if (dump.format !== BACKUP_FORMAT && dump.format !== BEFORE_ELEPHANTS) throw new Error("not a content backup");
+  else if (![BACKUP_FORMAT, BEFORE_VIDEO, BEFORE_ELEPHANTS].includes(dump.format)) throw new Error("not a content backup");
   await migrate(db);
   const [existing] = await db.query<{ n: number }>("select count(*) as n from spaces");
   if (Number(existing?.n ?? 0) > 0) throw new Error("the database is not empty");

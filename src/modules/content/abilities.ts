@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { z } from "zod";
-import type { Board } from "./core/board.js";
+import type { Board, VideoShape } from "./core/board.js";
+import type { Editor } from "./core/editor.js";
 import { writeExport } from "./core/export.js";
 import type { FileStore } from "./core/files.js";
 import type { Views } from "./core/views.js";
@@ -20,6 +21,8 @@ const proposed = z.array(z.object({ account: z.string().trim().min(1).max(32), f
 const media = z.array(z.object({ materialId: ref, alt: z.string().max(1_000).optional() }).strict()).max(20);
 
 const accountRef = z.string().trim().min(1).max(32);
+/** Seconds, or `HH:MM:SS`, `MM:SS`, `SS` with an optional fraction (`.` or `,`), as `reels` writes them. */
+const time = z.union([z.number().nonnegative(), z.string().trim().min(1).max(16)]);
 const elephantRefs = z.array(z.string().trim().min(1).max(80)).max(50);
 const schemas = {
   content_spaces: z.object({}).strict(),
@@ -53,7 +56,16 @@ const schemas = {
   content_post_write: z.object({ idea: ref.optional(), post: ref.optional(),
     title: z.string().trim().min(1).max(200).optional(), why: z.string().max(1_000).optional(), format: z.string().trim().min(1).max(32).optional(),
     texts: z.record(accountRef, z.string().max(100_000)).optional(), on: z.record(accountRef, z.boolean()).optional(), media: media.optional(),
-    textOnly: z.record(accountRef, z.boolean()).optional(), firstComments: z.record(accountRef, z.string().max(10_000)).optional(), basedOn: z.number().int().min(1).optional(), note: z.string().max(500).optional() }).strict(),
+    textOnly: z.record(accountRef, z.boolean()).optional(), firstComments: z.record(accountRef, z.string().max(10_000)).optional(),
+    titles: z.record(accountRef, z.string().max(1_000)).optional(), script: z.string().max(20_000).optional(),
+    basedOn: z.number().int().min(1).optional(), note: z.string().max(500).optional() }).strict(),
+  content_checklist: z.object({ post: ref.optional(), idea: ref.optional(), add: z.array(z.string().trim().min(1).max(500)).max(30).optional(),
+    rename: z.record(ref, z.string().trim().min(1).max(500)).optional(), remove: z.array(ref).max(50).optional(),
+    done: z.record(ref, z.boolean()).optional() }).strict(),
+  content_video_edit: z.object({ post: ref, segments: z.array(z.object({ material: ref, from: time, to: time,
+    text: z.string().max(200).optional() }).strict()).min(1).max(40), subtitles: z.boolean().optional(), title: z.string().max(120).optional(),
+  note: z.string().max(500).optional() }).strict(),
+  content_video_choose: z.object({ post: ref, variant: z.union([ref, z.number().int().min(1)]) }).strict(),
   content_post_memes: z.object({ post: ref, memes: z.array(z.object({ materialId: ref,
     template: z.string().trim().url().max(2_000).refine((value) => /^https?:\/\//.test(value)).optional() }).strict()).max(12) }).strict(),
   content_post_move: z.object({ id: ref, to: z.enum(["work", "drafts", "ready"]), force: z.boolean().optional() }).strict(),
@@ -93,7 +105,13 @@ export const abilities: readonly AbilitySpec[] = [
   { name: "content_material_fetch", input: schemas.content_material_fetch,
     description: "Copy a material (m-…) into your workspace under content-materials/ and return its path, to watch, cut or reuse it." },
   { name: "content_post_write", input: schemas.content_post_write,
-    description: "Write a post: with idea + texts (one text per target account, e.g. {\"tg-main\": …, \"threads-main\": …}) one new draft for all those networks; with post a new version (texts of some networks, media, networks on/off, title). Media is shared by all networks; textOnly {account: true} sends that network without any media, false gives it the media back. firstComments {account: text} sets a network's first comment, added under the post after it is out (\"\" clears it); it is part of the version. A new version of a post waiting for approval or in the Planning queue returns it to In work and clears approvals. With post + title only it just renames the card (any column but Published): no new version, column and approvals stay." },
+    description: "Write a post: with idea + texts (one text per target account, e.g. {\"tg-main\": …, \"threads-main\": …}) one new draft for all those networks; with post a new version (texts of some networks, media, networks on/off, title). A vertical video (format \"vertical\", only for the space's youtube, instagram and tiktok accounts): texts are the YouTube description and the Instagram/TikTok captions, titles {account: title} the YouTube Shorts title (required, ≤100), script the plain-text brief for people (never published; changing it alone is no version, keeps approvals and column), media at most one video. Media is shared by all networks; textOnly {account: true} sends that network without any media, false gives it the media back. firstComments {account: text} sets a network's first comment, added under the post after it is out (\"\" clears it); it is part of the version. A new version of a post waiting for approval or in the Planning queue returns it to In work and clears approvals. With post + title only it just renames the card (any column but Published): no new version, column and approvals stay." },
+  { name: "content_checklist", input: schemas.content_checklist,
+    description: "Change the checklist of what people must provide for a post (or an idea): add items (text), rename {id: text}, remove [id], tick done {id: true|false}. Not a version: approvals and the column stay. Only on a person's word or as part of your draft." },
+  { name: "content_video_edit", input: schemas.content_video_edit,
+    description: "Edit a vertical video In work into a variant, on a person's request in the post's chat: segments in order [{material (a video material of the post, m-…), from, to (seconds or HH:MM:SS / MM:SS), text? (on screen for that segment)}], 3–180 s in total, subtitles (default true; from transcripts of materials you prepared with reels_prepare), title (shown first seconds). Only the post's materials: no generated footage, voices or music. Returns at once with the variant number; it renders on the instance in the background and appears in the chat by itself with a ✓ button. Never choose it yourself." },
+  { name: "content_video_choose", input: schemas.content_video_choose,
+    description: "Make a ready variant (id or number) the post's video, only on a person's explicit word in the post's chat (\"бери другий\"): a new version recorded under that person, approvals cleared, as an upload into the slot." },
   { name: "content_post_memes", input: schemas.content_post_memes,
     description: "Whenever you make memes for a post (asked to, or your skills say the post gets one), suggest them here: photo materials of its idea (attach them first), each with an optional link to its template on a meme site. Replaces the post's suggestions ([] clears them). Suggestions are not part of the post: no version, never published; people drag the one they like into Media. Put your best meme into the post's media yourself." },
   { name: "content_post_move", input: schemas.content_post_move,
@@ -124,6 +142,10 @@ const json = <T>(value: T): Json => JSON.parse(JSON.stringify(value)) as Json;
 
 export interface AbilityDeps {
   db: Db; board: Board; views: Views; files: FileStore; link(): string;
+  /** Spec 018: edits vertical videos through `reels`. */
+  editor?: Editor | undefined;
+  /** Spec 018: size and length of a stored video, when `reels` can tell. */
+  probe?(file: string): Promise<VideoShape | undefined>;
   /** Accounts of `social` when it runs, for setting up spaces. */
   socialAccounts?(): { id: string; network: string; displayName: string; permittedAgents: readonly string[] }[] | undefined;
   /** The person the agent answers in a post's chat on the board (`call.conversation`). */
@@ -138,6 +160,15 @@ function actorOf(deps: AbilityDeps, call: AbilityCall): Actor {
   if (call.conversation === undefined) return { kind: "agent", agentId: call.agentId, ownerWord: call.owner };
   const speaker = deps.speakerOf?.(call.conversation);
   return { kind: "agent", agentId: call.agentId, ownerWord: false, ...(speaker === undefined ? {} : { speaker }) };
+}
+
+/** Seconds from a number or a `HH:MM:SS`, `MM:SS` or `SS` timecode with an optional fraction. */
+export function seconds(value: number | string): number {
+  if (typeof value === "number") return value;
+  const match = /^(?:(\d+):)?(?:(\d{1,2}):)?(\d{1,2}(?:[.,]\d+)?|\d+(?:[.,]\d+)?)$/.exec(value.trim());
+  if (match === null) throw new ContentError("CONTENT_BAD_INPUT", `time ${value}`);
+  const [hours, minutes] = match[2] === undefined ? [0, Number(match[1] ?? 0)] : [Number(match[1]), Number(match[2])];
+  return hours * 3600 + minutes * 60 + Number(match[3]!.replace(",", "."));
 }
 
 function parseTime(text: string): number {
@@ -400,7 +431,8 @@ async function run(deps: AbilityDeps, name: string, input: any, actor: Actor, ca
     case "content_material_attach": {
       const found = await board.idea(actor, input.idea);
       const stored = await deps.files.copyFromWorkspace(found.idea.spaceId, call.workspace, input.path);
-      const material = await board.addMaterial(actor, { ideaId: input.idea, itemId: input.item, ...stored });
+      const shape = stored.kind === "video" ? await deps.probe?.(stored.file) : undefined;
+      const material = await board.addMaterial(actor, { ideaId: input.idea, itemId: input.item, ...stored, ...(shape === undefined ? {} : { shape }) });
       return { ok: true, id: material.id, kind: material.kind, bytes: material.bytes };
     }
     case "content_material_fetch": {
@@ -409,22 +441,53 @@ async function run(deps: AbilityDeps, name: string, input: any, actor: Actor, ca
       return { ok: true, path, kind: material.kind, mime: material.mime };
     }
     case "content_post_write": {
-      // only a new title: a rename, not a version
-      const renameOnly = input.title !== undefined && Object.keys(input).every((key) => ["post", "title", "basedOn", "note"].includes(key));
-      if (input.post !== undefined && renameOnly) {
-        const post = await board.renamePost(actor, input.post, input.title as string);
-        return { ok: true, ...(await postSummary(deps, post.id, actor)) };
-      }
       if (input.post !== undefined) {
-        const post = await board.writeVersion(actor, input.post, { texts: input.texts, on: input.on, media: input.media, textOnly: input.textOnly,
-          firstComments: input.firstComments, title: input.title, why: input.why,
-          expectedVersion: input.basedOn, note: input.note });
-        return { ok: true, ...(await postSummary(deps, post.id, actor)) };
+        // The script is not a version (spec 018 FR-003), saved once the version is; a new title alone is a rename.
+        const versioned = ["texts", "on", "media", "textOnly", "firstComments", "titles", "why"].some((key) => input[key] !== undefined);
+        if (versioned) {
+          await board.writeVersion(actor, input.post, { texts: input.texts, on: input.on, media: input.media, textOnly: input.textOnly,
+            firstComments: input.firstComments, titles: input.titles, title: input.title, why: input.why,
+            expectedVersion: input.basedOn, note: input.note });
+        } else if (input.title !== undefined) await board.renamePost(actor, input.post, input.title as string);
+        else if (input.script === undefined) throw new ContentError("CONTENT_BAD_INPUT", "nothing to write");
+        if (input.script !== undefined) await board.setScript(actor, input.post, input.script);
+        return { ok: true, ...(await postSummary(deps, input.post, actor)) };
       }
       if (input.idea === undefined || input.texts === undefined) throw new ContentError("CONTENT_BAD_INPUT", "idea and texts, or post");
       const post = await board.createDraft(actor, { ideaId: input.idea, title: input.title, why: input.why, format: input.format, texts: input.texts,
-        media: input.media, textOnly: input.textOnly, firstComments: input.firstComments, note: input.note });
+        media: input.media, textOnly: input.textOnly, firstComments: input.firstComments, titles: input.titles, script: input.script, note: input.note });
       return { ok: true, ...(await postSummary(deps, post.id, actor)) };
+    }
+    case "content_checklist": {
+      if ((input.post === undefined) === (input.idea === undefined)) throw new ContentError("CONTENT_BAD_INPUT", "post or idea");
+      const ideaId = input.idea ?? (await board.post(actor, input.post)).post.ideaId;
+      const known = new Set((await board.idea(actor, ideaId)).checklist.map((entry) => entry.id));
+      const mine = (itemId: string) => { if (!known.has(itemId)) throw new ContentError("CONTENT_NOT_FOUND", itemId); return itemId; };
+      for (const [itemId, description] of Object.entries(input.rename ?? {}) as [string, string][]) {
+        await board.updateChecklistItem(actor, mine(itemId), { description });
+      }
+      for (const [itemId, done] of Object.entries(input.done ?? {}) as [string, boolean][]) await board.updateChecklistItem(actor, mine(itemId), { done });
+      for (const itemId of input.remove ?? []) await board.updateChecklistItem(actor, mine(itemId), { remove: true });
+      for (const description of input.add ?? []) await board.addChecklistItem(actor, ideaId, { description, postId: input.post });
+      const found = await board.idea(actor, ideaId);
+      return { ok: true, checklist: json(found.checklist.filter((entry) => entry.postId === null || entry.postId === input.post)
+        .map((entry) => ({ id: entry.id, description: entry.description, done: entry.done }))) };
+    }
+    case "content_video_edit": {
+      if (deps.editor === undefined) throw new ContentError("CONTENT_REELS_UNAVAILABLE");
+      const variant = await deps.editor.edit(actor, input.post, { subtitles: input.subtitles, title: input.title, note: input.note,
+        segments: input.segments.map((segment: { material: string; from: number | string; to: number | string; text?: string }) =>
+          ({ material: segment.material, from: seconds(segment.from), to: seconds(segment.to), text: segment.text })) });
+      return { ok: true, variant: variant.id, n: variant.n,
+        message: `Variant ${variant.n} is rendering on the instance; it appears in the post's chat with a ✓ button when ready. Tell the person it is coming.` };
+    }
+    case "content_video_choose": {
+      const variants = (await board.post(actor, input.post)).variants;
+      const variant = typeof input.variant === "number" ? variants.find((item) => item.n === input.variant)
+        : variants.find((item) => item.id === input.variant);
+      if (variant === undefined) throw new ContentError("CONTENT_NOT_FOUND", String(input.variant));
+      await board.chooseVariant(actor, input.post, variant.id);
+      return { ok: true, ...(await postSummary(deps, input.post, actor)) };
     }
     case "content_post_memes": {
       const post = await board.setMemes(actor, input.post, input.memes);

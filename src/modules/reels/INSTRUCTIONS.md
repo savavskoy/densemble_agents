@@ -152,9 +152,10 @@ Shows how far reels jobs are and which videos are prepared.
 `{ ok: true, jobs, videos }`:
 
 - `jobs`: up to 20 newest jobs `{ id, kind, videoId, stage, percent, etaSeconds, createdAt,
-  updatedAt, finishedAt?, code?, reels? }`. `kind` is `prepare` or `cut`; `stage` is
-  `queued`, `fetching`, `transcribing`, `cutting`, `done` or `failed`; `percent` is of the
-  current stage; `etaSeconds` may be `null`; `reels` is `{ done, total }` for cuts.
+  updatedAt, finishedAt?, code?, reels? }`. `kind` is `prepare`, `cut` or `compose` (a video
+  edited for another module, e.g. the content board; its `videoId` is `compose`); `stage` is
+  `queued`, `fetching`, `transcribing`, `cutting`, `rendering`, `done` or `failed`; `percent` is
+  of the current stage; `etaSeconds` may be `null`; `reels` is `{ done, total }` for cuts.
 - `videos`: up to 20 prepared videos, newest first: `{ id, title, durationSeconds, preparedAt,
   speakers, reels }`, where `reels` is the number of reels cut so far and `speakers` is
   `separated`, `unavailable` or `off`.

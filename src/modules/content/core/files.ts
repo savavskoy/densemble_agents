@@ -56,7 +56,8 @@ export class FileStore {
     await rm(this.path(file), { force: true });
   }
 
-  private async target(spaceId: string, name: string): Promise<{ file: string; full: string }> {
+  /** A new, not yet existing place for a file of a space (e.g. a variant `reels` renders into it); `file` is relative to the root. */
+  async target(spaceId: string, name: string): Promise<{ file: string; full: string }> {
     const folder = join(this.root, spaceId);
     await mkdir(folder, { recursive: true, mode: 0o700 });
     const file = join(spaceId, `${randomUUID().slice(0, 8)}-${safeName(name)}`);
@@ -85,6 +86,16 @@ export class FileStore {
       await rm(temp, { force: true });
       throw error instanceof ContentError ? error : new ContentError("CONTENT_STORAGE_FAILED");
     }
+    return { file, name: safeName(name), ...typeOf(name), bytes, sha256: hash.digest("hex") };
+  }
+
+  /** What `write` reports for a file already in the store (e.g. a rendered variant). */
+  async describe(file: string, name: string): Promise<StoredFile> {
+    const hash = createHash("sha256");
+    let bytes = 0;
+    try {
+      for await (const chunk of createReadStream(this.path(file))) { bytes += (chunk as Buffer).length; hash.update(chunk as Buffer); }
+    } catch { throw new ContentError("CONTENT_STORAGE_FAILED"); }
     return { file, name: safeName(name), ...typeOf(name), bytes, sha256: hash.digest("hex") };
   }
 

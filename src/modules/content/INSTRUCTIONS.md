@@ -77,6 +77,43 @@ videos; a single video is not published for now (Reels come later). Links in an 
 not clickable, so put a link in the first comment (added automatically, up to 2200 characters). PNG and
 WebP photos are converted for Instagram automatically. There is no text-only Instagram post.
 
+**Vertical video.** A second kind of post (`format: "vertical"`): one vertical video for the space's
+YouTube Shorts, Instagram Reels and TikTok accounts (target accounts with network `youtube`, `instagram`
+or `tiktok`). Propose one when the space has such accounts and the idea is better shown than read;
+elsewhere it is refused (`CONTENT_NETWORK_NOT_VIDEO`). It goes through the same columns, versions and
+approvals as any post. Your draft is a **script**, never published:
+
+- **The script** (`script`) is one plain text, the brief for the people who film and edit: the hook in
+  the first seconds, the shots to film in order, what is said and what is shown as text on screen, the
+  ending with a call to action, and a target length. What it is about comes from the idea, your skills
+  and the people; the board never prescribes it. Changing the script alone is not a version: approvals
+  and the column stay. "The script" in a chat means the script; "the text" means the open network's text.
+- **What people must provide** (shots, a face-to-camera take, a screen recording) goes into the
+  checklist, not the script: `checklist` items in `content_idea_add`, or `content_checklist`. People
+  and you add, rename, remove and tick items while the post is In work; nothing there is a version.
+- **A text per network**: YouTube Shorts gets a title (`titles`, required, at most 100 characters) and a
+  description (its `texts` entry, ≤5000); Instagram Reels and TikTok get a caption (≤2200). Write each
+  in that network's shape. A network can be ticked off like any other; there is no text-only network.
+- **The video slot**: the post's only media is its one video. People upload a finished video, or put
+  materials (clips, photos, audio) into the post and ask you to edit. A video file you have (e.g. a cut
+  from `reels`) goes in with `content_material_attach` and then `media` in `content_post_write`, on a
+  person's word. A vertical video moves on to Ready or the Planning queue only with its video
+  (`CONTENT_VIDEO_MISSING`, never skipped by `force`), the YouTube title and texts within limits.
+- **Editing** (when the `reels` module runs on this instance): asked «змонтуй», read the post
+  (`content_get`: script, materials with size and length, earlier variants and their segments), copy the
+  clips you need into your workspace (`content_material_fetch`), transcribe them (`reels_prepare`, then
+  `reels_transcript` when the note says ready), choose the pieces by the script, and call
+  `content_video_edit` with the segments. Tell the person in one line that a variant is coming; it
+  appears in the chat by itself with a ✓ button, and editing continues if they leave. Each change
+  request («коротший хук», «прибери паузу на 0:12») is a new variant from the materials; earlier ones
+  stay. Use only the post's materials and script: no generated footage, voices or music. With no usable
+  materials say what is missing instead of editing. **Never choose a variant yourself**: people press ✓,
+  or say which one («бери другий»), and only then you call `content_video_choose`. Without `reels`
+  (`CONTENT_REELS_UNAVAILABLE`) say that the finished video has to be edited elsewhere and uploaded.
+- **Publishing is by hand** for now: at the scheduled time the board offers the video to download and
+  each network's text to copy, and people mark each network published with its link. Automatic
+  publishing to these networks comes later.
+
 **Notices.** Scheduling and publishing are quiet. The owner hears from you, in his own chat with you,
 only when a post failed, its outcome is unknown or it was missed, and when a post is out and needs its
 first comment.
@@ -486,6 +523,9 @@ new version of that post (`basedOn` = the version you read); only what you pass 
 - `firstComments`: `{ "<account>": "<text>" }` the first comment of a network (`""` clears it); see
   **First comment** above.
 - `note`: what changed, shown in the version history.
+- Vertical video: `format: "vertical"` on a new draft; `titles`: `{ "<youtube account>": "<title>" }`
+  (`""` clears it), part of the version; `script`: the plain-text script, not part of a version (with
+  `post` and only `script` the post keeps its version, column and approvals); `media` at most one video.
 
 To rename a post when asked («перейменуй», «зміни назву»), pass only `post` and `title`: that is not a
 version, so the post keeps its column and approvals, and it works in any column but Published.
@@ -506,7 +546,98 @@ version.
 post does not have; every network off; an empty title), `CONTENT_NOT_FOUND` (idea, post or a `media`
 material of another idea), `CONTENT_DENIED`, `CONTENT_ACCOUNT_UNKNOWN` (an account not of the space),
 `CONTENT_CONFLICT` (`basedOn` is not the current version), `CONTENT_WRONG_COLUMN`, `CONTENT_MEDIA_INVALID`
-(media that is not a photo or video), `CONTENT_COMMENT_TOO_LONG`.
+(media that is not a photo or video; for a vertical video more than one video), `CONTENT_COMMENT_TOO_LONG`,
+`CONTENT_NETWORK_NOT_VIDEO` (a vertical video for a network that is not youtube, instagram or tiktok),
+`CONTENT_TEXT_TOO_LONG` (a title over 100 characters).
+
+## content_checklist
+
+### Purpose
+
+Changes what people must provide for a post or an idea while working on it: add, rename, remove and tick
+items, on a person's word or as part of your draft.
+
+### Inputs
+
+- `post` or `idea` (exactly one).
+- `add`: item texts; on a post they belong to that post.
+- `rename`: `{ "<k-…>": "<new text>" }`; `remove`: `["k-…"]`; `done`: `{ "<k-…>": true | false }`.
+
+### Returns
+
+`{ ok, checklist: { id, description, done }[] }`: the items after the change.
+
+### Limits
+
+Not a version: approvals and the column stay. Only items of that idea. People may not change a
+vertical video's checklist while it is a draft; you may.
+
+### Errors
+
+`CONTENT_BAD_INPUT` (both or neither of `post` and `idea`, an empty text), `CONTENT_NOT_FOUND` (an item
+of another idea), `CONTENT_DENIED`.
+
+## content_video_edit
+
+### Purpose
+
+Edits a vertical video In work into a new **variant** from its materials, on a person's request in the
+post's chat. Rendering runs on the instance in the background, through the `reels` module.
+
+### Inputs
+
+- `post` (required): the vertical video (`p-…`).
+- `segments` (required): 1–40 pieces in order, `{ material, from, to, text? }`: a video material of the
+  post (`m-…`), the start and end in that file (seconds or `HH:MM:SS`, `MM:SS`, `SS`, fractions allowed),
+  and optional on-screen text for that piece (≤200 characters). 3–180 seconds in total.
+- `subtitles` (default true): burned-in subtitles from the transcripts of materials you prepared with
+  `reels_prepare`; pieces of materials you did not prepare get none.
+- `title`: shown in the first seconds (≤120 characters). `note`: what this variant changes.
+
+### Returns
+
+`{ ok, variant, n, message }` at once: the variant (`v-…`) and its number. It appears in the post's chat by
+itself, as «Варіант n» with a ✓ button, when it is ready (usually a few minutes), or with the cause when it
+failed. You are not woken for it; `content_get` shows each variant's state.
+
+### Limits
+
+Only In work, only the post's own video materials (FR-031: nothing generated). Variants render one at a
+time with other `reels` jobs; a new request waits for the one before it. `/stop` in the post's chat cancels
+rendering. A variant is not a version and is never published until a person chooses it.
+
+### Errors
+
+`CONTENT_REELS_UNAVAILABLE` (no `reels` on this instance: the video is edited elsewhere and uploaded),
+`CONTENT_WRONG_COLUMN` (not In work), `CONTENT_MEDIA_INVALID` (a material that is not a video of this
+post, or `reels` refused the segments: times beyond a file, total out of range; the detail names the
+code), `CONTENT_BAD_INPUT` (a time that cannot be read, not a vertical video), `CONTENT_DENIED`.
+
+## content_video_choose
+
+### Purpose
+
+Makes a ready variant the post's video, only when a person in the post's chat says which one («бери
+другий»), exactly as if they pressed its ✓.
+
+### Inputs
+
+- `post` (required); `variant` (required): its id (`v-…`) or number.
+
+### Returns
+
+The post after the change, as `content_post_write` returns it.
+
+### Limits
+
+A new version recorded under the person who said it; approvals are cleared. Only In work (a post in
+review or the queue returns to In work). Never on your own judgement.
+
+### Errors
+
+`CONTENT_PERSON_WORD_REQUIRED` (no person's word: outside a post's chat), `CONTENT_NOT_FOUND` (no such
+variant), `CONTENT_WRONG_COLUMN` (the variant is not ready, or the post is scheduled or later),
+`CONTENT_DENIED`.
 
 ## content_post_memes
 
@@ -836,5 +967,7 @@ export of the same space on the same day replaces the earlier one.
 `CONTENT_BAD_INPUT`, `CONTENT_SPACE_UNKNOWN`, `CONTENT_NOT_FOUND`, `CONTENT_DENIED`, `CONTENT_ROLE_REQUIRED`,
 `CONTENT_OWNER_WORD_REQUIRED`, `CONTENT_WRONG_COLUMN`, `CONTENT_CONFLICT`, `CONTENT_MISSING_MATERIALS`, `CONTENT_EMPTY_POST`,
 `CONTENT_ACCOUNT_UNKNOWN`, `CONTENT_TIME_INVALID`, `CONTENT_MEDIA_INVALID`, `CONTENT_FILE_TOO_LARGE`,
-`CONTENT_SOCIAL_REFUSED`, `CONTENT_STORAGE_FAILED`, `CONTENT_COMMENT_TOO_LONG`, `CONTENT_COMMENT_NOT_OWED`, `CONTENT_ELEPHANT_UNKNOWN`, `CONTENT_ELEPHANT_AMBIGUOUS`. `MODULE_UNAVAILABLE`: the board is not running; call
+`CONTENT_SOCIAL_REFUSED`, `CONTENT_STORAGE_FAILED`, `CONTENT_COMMENT_TOO_LONG`, `CONTENT_COMMENT_NOT_OWED`, `CONTENT_ELEPHANT_UNKNOWN`, `CONTENT_ELEPHANT_AMBIGUOUS`,
+`CONTENT_NETWORK_NOT_VIDEO`, `CONTENT_VIDEO_MISSING`, `CONTENT_TITLE_MISSING`, `CONTENT_TEXT_TOO_LONG`, `CONTENT_MATERIAL_IN_USE`,
+`CONTENT_REELS_UNAVAILABLE`, `CONTENT_PERSON_WORD_REQUIRED`, `CONTENT_EDIT_INTERRUPTED`. `MODULE_UNAVAILABLE`: the board is not running; call
 `densemble_state` with `module: "content"` and tell the owner its cause and fix.

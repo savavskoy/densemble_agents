@@ -62,6 +62,9 @@ interface Net {
   text?: string;                                                     // in PostView only
   firstComment?: string; commentLimit?: number;                      // in PostView only; "" when none
   commentAuto?: boolean;                                             // in PostView only; social adds the first comment itself (spec 017)
+  title?: string;                                                    // in PostView only; a vertical video's YouTube Shorts title, "" when none (spec 018)
+  video?: { name: string; title: number | null; text: number; textName: "description" | "caption"; maxSeconds: number } | null;
+                                                                     // in PostView only; limits of a video network (youtube, instagram, tiktok), else null
 }
 
 interface Card {
@@ -69,6 +72,7 @@ interface Card {
   column: Column; version: number; nets: Net[];
   cover: { materialId: string; kind: "photo" | "video"; url: string } | null;    // first media item
   mediaCount: number;
+  noVideo: boolean;                                                  // a vertical video (format "vertical") without its video: «немає відео»
   missing: { id: string; description: string; assignee: string | null; expects: string | null }[];
   at: number | null;                                                 // one time for all its networks
   publishState: PublishState | null;                                 // the most urgent state of its networks
@@ -108,7 +112,8 @@ interface ElephantInfo {
 // direction of the space uses, else palette[count % 7].
 
 interface MaterialInfo { id: string; name: string; mime: string; kind: "video" | "photo" | "audio" | "file"; bytes: number;
-  addedBy: string; addedByName: string; createdAt: number; url: string }   // url = /files/<id>
+  addedBy: string; addedByName: string; createdAt: number; url: string;    // url = /files/<id>
+  width: number | null; height: number | null; duration: number | null }   // a video's size and seconds, probed by `reels` (spec 018); null when unknown
 
 interface Version { n: number; text: string; media: { materialId: string }[]; author: string; authorName: string; note: string; createdAt: number }
 
@@ -130,14 +135,17 @@ interface CommentInfo { id: string; author: string; authorName: string; text: st
 | `POST /api/ideas/<id>` | `{ title?, body?, state?: "open" \| "set_aside" }` | `{ idea: IdeaCard }` |
 | `POST /api/ideas/<id>/delete` | | `{ deleted: true }` — the idea with its posts, checklist, comments and material files; only while none of its posts went past In work (`CONTENT_WRONG_COLUMN`) |
 | `POST /api/ideas/<id>/checklist` | `{ description, expects?, assignee?, postId? }` | `{ item: ChecklistItem }` |
-| `POST /api/checklist/<id>` | `{ done?: boolean, remove?: true }` | `{}` |
+| `POST /api/checklist/<id>` | `{ done?: boolean, remove?: true, description? }` | `{}` — `description` renames the item; not a version, approvals stay. A vertical video's checklist is read-only to people while it is a draft (`CONTENT_WRONG_COLUMN`) |
+| `POST /api/materials/<id>/delete` | | `{ removed: true }` — not while the material is the media of any version or an agent's variant (`CONTENT_MATERIAL_IN_USE`, 409); for a vertical video not while it is a draft; the file stays on disk |
 | `GET /api/posts/<id>` | | `PostView` (below) |
-| `POST /api/posts/<id>/version` | `{ texts?: {account: text}, media?: {materialId}[], on?: {account: boolean}, textOnly?: {account: boolean}, firstComments?: {account: text}, title?, expectedVersion }` | `PostView` — only In work; omitted parts stay; a blank first comment clears it; over the network's comment limit → `CONTENT_COMMENT_TOO_LONG` |
+| `POST /api/posts/<id>/version` | `{ texts?: {account: text}, media?: {materialId}[], on?: {account: boolean}, textOnly?: {account: boolean}, firstComments?: {account: text}, titles?: {account: title}, title?, expectedVersion }` | `PostView` — only In work; omitted parts stay; a blank first comment or title clears it; over the network's comment limit → `CONTENT_COMMENT_TOO_LONG`. A vertical video: `media` is `[]` or one video, `titles` only for YouTube (≤100, `CONTENT_TEXT_TOO_LONG`), networks only youtube/instagram/tiktok (`CONTENT_NETWORK_NOT_VIDEO`), no `textOnly` |
+| `POST /api/posts/<id>/script` | `{ script }` | `PostView` — a vertical video's script: In work only for people; not a version, so approvals and the column stay |
+| `POST /api/posts/<id>/variants/<variantId>/choose` | | `PostView` — ✓ on a ready variant: it becomes the post's only media in a new version recorded under the viewer, approvals cleared; In work only |
 | `POST /api/posts/<id>/comment-added` | `{ account, added?: boolean }` | `PostView` — marks a published network's first comment added (`added: false` undoes it while the post is in `comment`); when none is owed the post is published |
-| `POST /api/posts` | `{ idea?, space?, title?, accounts: string[], column: "drafts" \| "work" }` | `PostView` — a post a person starts by hand, with empty texts for `accounts`: from `idea`, or from `space` with an optional `title` (a new idea of that title holds it; without one the post and idea are untitled — shown as «Без назви» — until the first saved text names them by its first line, at most 6 words); it goes to review only with text or media in every network that is on (`CONTENT_EMPTY_POST`) |
+| `POST /api/posts` | `{ idea?, space?, title?, accounts: string[], column: "drafts" \| "work", format?: "post" \| "vertical" }` | `PostView` — a post a person starts by hand, with empty texts for `accounts`: from `idea`, or from `space` with an optional `title` (a new idea of that title holds it; without one the post and idea are untitled — shown as «Без назви» — until the first saved text names them by its first line, at most 6 words); it goes to review only with text or media in every network that is on (`CONTENT_EMPTY_POST`) |
 | `POST /api/posts/<id>/title` | `{ title }` | `PostView` — renames the card in any column but Published; not a version, so the column, approvals and place on the board stay |
 | `POST /api/posts/<id>/action` | `{ action, version?, force?, comment?, at?, url?, account? }` | `PostView`, or `{deleted:true}` |
-| `POST /api/posts/<id>/comments` | `{ text, forAgent: boolean, screen?: { network?, unsaved?: {account: text}, review?: {position, total} } }` | `PostView`; with `forAgent` the post's agent answers in the chat (its own conversation, not Telegram), and `screen` (what the writer has open: FR-034) goes to it with this message only, never stored; accounts not of the post are ignored. With `forAgent`, `/stop` and `/model [name]` are commands (FR-030): nothing is saved, and the reply adds `notice` (text for the person) |
+| `POST /api/posts/<id>/comments` | `{ text, forAgent: boolean, screen?: { network?, unsaved?: {account: text}, review?: {position, total}, script?, titles?: {account: title} } }` | `PostView`; with `forAgent` the post's agent answers in the chat (its own conversation, not Telegram), and `screen` (what the writer has open: FR-034) goes to it with this message only, never stored; accounts not of the post are ignored. With `forAgent`, `/stop` and `/model [name]` are commands (FR-030): nothing is saved, and the reply adds `notice` (text for the person) |
 | `GET /api/posts/<id>/model` | | `{ available, canChange, agentId?, current?, models?: {id, name}[], reason? }`: the model the post's agent answers with in this chat (FR-029); `available: false` when the core cannot list models |
 | `POST /api/posts/<id>/model` | `{ model }` | same as GET; owner only (`CONTENT_ROLE_REQUIRED`), from the next message, this post only; `CONTENT_MODEL_UNKNOWN` for a model not offered |
 | `POST /api/upload?idea=<id>&item=<itemId?>&name=<file name>` | raw file bytes, `Content-Type` of the file | `{ material: MaterialInfo }` |
@@ -163,7 +171,7 @@ empty (`CONTENT_BAD_INPUT`); an id of another space or unknown is `CONTENT_ELEPH
 `action` values:
 
 - `work` — Drafts → In work. `drafts` — In work → Drafts. `delete` — delete a post in Drafts or In work.
-- `ready` — from In work: to Ready in a team space; straight to the Planning queue in a simple space, owner only, recorded as his approval (`force: true` to move with open checklist items).
+- `ready` — from In work: to Ready in a team space; straight to the Planning queue in a simple space, owner only, recorded as his approval (`force: true` to move with open checklist items). A vertical video moves on only with its video (`CONTENT_VIDEO_MISSING`, never skipped by `force`), a YouTube title (`CONTENT_TITLE_MISSING`) and texts within limits (`CONTENT_TEXT_TOO_LONG`); `schedule` checks the same.
 - `approve` — with `version` (the version the viewer saw). `send_back` — with `comment`, Ready → In work. Both only in a team space, by an approver or the owner.
 - `back` — back to In work without a comment, from review (who may approve) or from the Planning queue / Scheduled before any network went out (who may schedule).
 - `schedule` — with `at`; also reschedules a scheduled post. `unschedule` — back to the Planning queue.
@@ -182,6 +190,23 @@ interface PostView {
   agentThinking: boolean;                         // the agent is answering in this post's chat; re-read until false
   allowed: { edit: boolean; work: boolean; drafts: boolean; ready: boolean; approve: boolean; send_back: boolean;
              schedule: boolean; unschedule: boolean; published: boolean; delete: boolean; rename: boolean;
-             comment_added: boolean };
+             comment_added: boolean;
+             script: boolean; checklist: boolean; choose: boolean };   // spec 018: edit the script, the checklist and materials, press ✓ on a variant
+  // A vertical video (post.format === "vertical", spec 018) adds:
+  script?: string;                                // the brief for people; never published, not part of a version
+  video?: (MaterialInfo & { warnings: string[] }) | null;   // the video in the slot (the only media); warnings: not vertical, too long for a network that is on
+  variants?: VariantInfo[];                       // the agent's edits, oldest first; shown in the chat where they appeared (createdAt)
+  // `materials` then leaves out the variants' files and every video that was ever in the slot (they stay in `versions`).
+}
+
+interface VariantInfo {
+  id: string; n: number;                          // «Варіант n»
+  state: "rendering" | "ready" | "failed";
+  percent: number | null;                         // 0–100 while rendering; re-read the post until it is ready or failed
+  material: MaterialInfo | null;                  // the rendered video, once ready
+  chosen: boolean;                                // it is the post's video now («✓ У прев'ю»)
+  code: string | null; cause: string | null;      // why it failed, e.g. CONTENT_EDIT_INTERRUPTED
+  note: string; segments: { material: string; from: number; to: number; text?: string }[];
+  author: string; authorName: string; createdAt: number; doneAt: number | null;
 }
 ```

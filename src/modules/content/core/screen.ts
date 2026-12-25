@@ -1,4 +1,5 @@
 import type { MediaRef, Person, Post, PostVersion, Screen, Space } from "../model/types.js";
+import { VERTICAL } from "../model/video.js";
 import type { Board } from "./board.js";
 
 /** Longest unsaved text of one network handed to the agent, as a version holds it. */
@@ -8,7 +9,8 @@ const TEXT_LIMIT = 100_000;
  * What the page sent, kept to what fits the post (FR-034, FR-037): a network of the post, unsaved texts only for its
  * networks and only when they differ from the saved text. Anything else is dropped, never trusted.
  */
-export function fitScreen(post: Post, saved: Record<string, string>, screen: Screen | undefined): Screen {
+export function fitScreen(post: Post, saved: Record<string, string>, screen: Screen | undefined,
+  savedTitles: Record<string, string> = {}): Screen {
   const accounts = new Set(post.targets.map((target) => target.account));
   const fitted: Screen = {};
   if (screen?.network !== undefined && accounts.has(screen.network)) fitted.network = screen.network;
@@ -18,6 +20,12 @@ export function fitScreen(post: Post, saved: Record<string, string>, screen: Scr
   if (unsaved.length > 0) fitted.unsaved = Object.fromEntries(unsaved);
   const review = screen?.review;
   if (review !== undefined && review.position >= 1 && review.position <= review.total) fitted.review = review;
+  if (post.format === VERTICAL) {
+    if (screen?.script !== undefined && screen.script !== post.script) fitted.script = screen.script.slice(0, TEXT_LIMIT);
+    const titles = Object.entries(screen?.titles ?? {}).filter(([account, title]) => accounts.has(account) && title !== (savedTitles[account] ?? ""))
+      .map(([account, title]) => [account, title.slice(0, 1_000)] as const);
+    if (titles.length > 0) fitted.titles = Object.fromEntries(titles);
+  }
   return fitted;
 }
 
@@ -39,7 +47,7 @@ function touched(changed: boolean, base: PostVersion | undefined): string {
 export async function describeScreen(board: Board, space: Space, post: Post, author: Person, screen: Screen | undefined): Promise<string> {
   const detail = await board.post(author, post.id);
   const current = detail.current;
-  const fitted = fitScreen(detail.post, current.texts, screen);
+  const fitted = fitScreen(detail.post, current.texts, screen, current.titles);
   const base = lastByAgent(detail.versions);
   const targets = detail.post.targets;
   const open = targets.find((target) => target.account === fitted.network) ?? targets.find((target) => target.on) ?? targets[0];
@@ -58,7 +66,26 @@ export async function describeScreen(board: Board, space: Space, post: Post, aut
     lines.push(`Text of ${account} on the screen, NOT SAVED yet. If you write a new version, start from it so ${author.name}'s ` +
       `edits are kept; do not repeat it to anyone else:\n"""\n${text}\n"""`);
   }
-  lines.push(current.media.length === 0 ? "Media: none." : `Media: ${current.media.length} file(s), ${touched(base !== undefined && !sameMedia(current.media, base.media), base)}.`);
+  for (const [account, title] of Object.entries(fitted.titles ?? {})) {
+    lines.push(`Title of ${account} on the screen, NOT SAVED yet; start from it in a new version:\n"""\n${title}\n"""`);
+  }
+  if (detail.post.format === VERTICAL) {
+    // FR-020: "the script" means the script; it is not published and not part of a version.
+    lines.push(fitted.script !== undefined
+      ? `Script on the screen, NOT SAVED yet. If you change the script, start from it:\n"""\n${fitted.script}\n"""`
+      : `Script: ${detail.post.script.trim() === "" ? "empty" : "as saved (read it with content_get)"}.`);
+    const [video] = current.media;
+    const material = video === undefined ? undefined : detail.materials.find((item) => item.id === video.materialId);
+    lines.push(material === undefined ? "Video: none yet (the slot is empty)."
+      : `Video: ${material.name}${material.width === null ? "" : `, ${material.width}×${material.height}`}` +
+        `${material.duration === null ? "" : `, ${Math.round(material.duration)} s`}, ${touched(base !== undefined && !sameMedia(current.media, base.media), base)}.`);
+    if (detail.variants.length > 0) {
+      lines.push(`Variants in the chat: ${detail.variants.map((variant) => `${variant.n} (${variant.state}` +
+        `${variant.materialId !== null && video?.materialId === variant.materialId ? ", chosen" : ""})`).join(", ")}.`);
+    }
+  } else {
+    lines.push(current.media.length === 0 ? "Media: none." : `Media: ${current.media.length} file(s), ${touched(base !== undefined && !sameMedia(current.media, base.media), base)}.`);
+  }
   const openItems = detail.checklist.filter((item) => !item.done);
   if (openItems.length > 0) lines.push(`Still needed from people: ${openItems.map((item) => `"${item.description}"`).join(", ")}.`);
   if (detail.post.memes.length > 0) lines.push(`Meme suggestions: ${detail.post.memes.length}.`);

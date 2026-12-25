@@ -222,6 +222,29 @@ const MIGRATIONS: readonly string[] = [
   );
   create index idea_elephants_elephant on idea_elephants(elephant_id);
   `,
+  // 2026-12-25: vertical videos (spec 018): a post's script (not part of a version), titles per network in a version,
+  // the size and length of video materials, and the variants the agent edits from the materials.
+  `
+  alter table posts add column script text not null default '';
+  alter table post_versions add column titles jsonb not null default '{}';
+  alter table materials add column width int;
+  alter table materials add column height int;
+  alter table materials add column duration real;
+  create table variants (
+    id text primary key,
+    post_id text not null references posts(id) on delete cascade,
+    n int not null,
+    state text not null check (state in ('rendering', 'ready', 'failed')),
+    material_id text references materials(id) on delete set null,
+    code text,
+    request jsonb not null default '{}',
+    note text not null default '',
+    author text not null,
+    created_at bigint not null,
+    done_at bigint
+  );
+  create index variants_post on variants(post_id, n);
+  `,
 ];
 
 /** Runs the migrations up to `upTo` (all by default; tests stop earlier to check an upgrade). */
@@ -239,4 +262,4 @@ export async function migrate(db: Db, upTo = MIGRATIONS.length): Promise<void> {
 
 /** Tables in dependency order, for export, backup and restore. */
 export const TABLES = ["spaces", "members", "space_agents", "space_accounts", "ideas", "materials", "posts", "checklist",
-  "post_versions", "post_targets", "approvals", "comments", "notices", "directions", "elephants", "idea_elephants"] as const;
+  "post_versions", "post_targets", "approvals", "comments", "notices", "directions", "elephants", "idea_elephants", "variants"] as const;

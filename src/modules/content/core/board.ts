@@ -5,8 +5,9 @@ import type { SocialOutcome } from "../social.js";
 import {
   actorId, columnsOf, commentLimit, DEFAULT_COMMANDS, type Actor, type Approval, type Person, type ChecklistItem, type Column, type Comment, type Expects, type Idea,
   type Material, type MediaRef, type MemeRef, type Post, type PostTarget, type PostVersion, type PublishState, type Screen, type Space, type SpaceCommands, type SpaceKind,
-  type CommentState, type TargetState, type Direction, type Elephant, type ElephantState, PALETTE,
+  type CommentState, type TargetState, type Direction, type Elephant, type ElephantState, type Variant, type VariantState, PALETTE,
 } from "../model/types.js";
+import { textProblem, VERTICAL, videoNetwork } from "../model/video.js";
 
 export type Role = "owner" | "member" | "agent";
 
@@ -65,6 +66,7 @@ const toPost = (row: Row, targets: PostTarget[]): Post => ({
   code: (row.code ?? null) as string | null ?? targets.find((target) => target.on && target.code !== null)?.code ?? null,
   publishedAt: numOrNull(row.published_at), createdAt: num(row.created_at), updatedAt: num(row.updated_at),
   memes: parsed<MemeRef[] | null>(row.memes) ?? [],
+  script: String(row.script ?? ""),
 });
 const toItem = (row: Row): ChecklistItem => ({
   id: String(row.id), ideaId: String(row.idea_id), postId: (row.post_id ?? null) as string | null, description: String(row.description),
@@ -75,11 +77,31 @@ const toMaterial = (row: Row): Material => ({
   id: String(row.id), spaceId: String(row.space_id), ideaId: String(row.idea_id), name: String(row.name), mime: String(row.mime),
   kind: row.kind as Material["kind"], bytes: num(row.bytes), sha256: String(row.sha256), file: String(row.file),
   addedBy: String(row.added_by), createdAt: num(row.created_at),
+  width: numOrNull(row.width), height: numOrNull(row.height), duration: numOrNull(row.duration),
+});
+const toVariant = (row: Row): Variant => ({
+  id: String(row.id), postId: String(row.post_id), n: num(row.n), state: row.state as VariantState,
+  materialId: (row.material_id ?? null) as string | null, code: (row.code ?? null) as string | null, request: parsed(row.request),
+  note: String(row.note ?? ""), author: String(row.author), createdAt: num(row.created_at), doneAt: numOrNull(row.done_at),
 });
 const toVersion = (row: Row): PostVersion => ({
   n: num(row.n), texts: parsed(row.texts) ?? {}, media: parsed(row.media), textOnly: parsed(row.text_only) ?? [],
-  firstComments: parsed(row.first_comments) ?? {}, author: String(row.author), note: String(row.note), createdAt: num(row.created_at),
+  firstComments: parsed(row.first_comments) ?? {}, titles: parsed(row.titles) ?? {}, author: String(row.author), note: String(row.note),
+  createdAt: num(row.created_at),
 });
+
+/** The title of one network in a version, or "" (spec 018). */
+export const titleOf = (version: PostVersion, account: string): string => version.titles[account] ?? "";
+
+/** Titles after a change: a blank title is none; kept sorted, so equal sets compare equal. */
+const withTitles = (current: Readonly<Record<string, string>>, change: Readonly<Record<string, string>> | undefined): Record<string, string> => {
+  const next: Record<string, string> = { ...current };
+  for (const [account, text] of Object.entries(change ?? {})) {
+    if (text.trim() === "") delete next[account];
+    else next[account] = text.trim();
+  }
+  return Object.fromEntries(Object.entries(next).sort(([a], [b]) => a.localeCompare(b)));
+};
 
 /** The text of one network in a version. */
 export const textOf = (version: PostVersion, account: string): string => version.texts[account] ?? "";
@@ -132,8 +154,11 @@ export interface NewChecklistItem { description: string; assignee?: string | und
 
 export interface PostDetail {
   post: Post; idea: Idea; space: Space; current: PostVersion; versions: PostVersion[]; checklist: ChecklistItem[];
-  materials: Material[]; approvals: Approval[]; comments: Comment[];
+  materials: Material[]; approvals: Approval[]; comments: Comment[]; variants: Variant[];
 }
+
+/** Size and length of a video file, as `reels` probed it (spec 018). */
+export interface VideoShape { width: number; height: number; duration: number }
 
 /** Who a post waits on, as a short reason, or null. */
 export type WaitReason = "material" | "approval" | "schedule" | "publish_by_hand" | "first_comment";
@@ -610,29 +635,55 @@ export class Board {
         const post = await this.postRow(item.postId, db);
         if (post.ideaId !== ideaId) throw new ContentError("CONTENT_BAD_INPUT");
       }
+      await this.draftLocked(db, actor, ideaId, item.postId ?? null);
       return this.insertItem(db, ideaId, item);
     });
   }
 
-  async updateChecklistItem(actor: Actor, itemId: string, input: { done?: boolean | undefined; remove?: boolean | undefined }): Promise<void> {
+  /**
+   * Ticks, renames (FR-022) or removes a checklist item. Not a version: approvals and the column stay (FR-025). People
+   * cannot change a vertical video's checklist while it is only a draft, as the rest of a draft.
+   */
+  async updateChecklistItem(actor: Actor, itemId: string, input: {
+    done?: boolean | undefined; remove?: boolean | undefined; description?: string | undefined;
+  }): Promise<void> {
     await this.db.tx(async (db) => {
       const [row] = await db.query("select * from checklist where id = $1", [itemId]);
       if (row === undefined) throw new ContentError("CONTENT_NOT_FOUND");
       const item = toItem(row);
       const idea = await this.ideaRow(item.ideaId, db);
       await this.need(idea.spaceId, actor, db);
-      if (input.remove === true) await db.query("delete from checklist where id = $1", [itemId]);
-      else if (input.done !== undefined) await db.query("update checklist set done = $2 where id = $1", [itemId, input.done]);
+      await this.draftLocked(db, actor, item.ideaId, item.postId);
+      if (input.remove === true) { await db.query("delete from checklist where id = $1", [itemId]); return; }
+      if (input.description !== undefined) {
+        const description = input.description.trim();
+        if (description === "" || description.length > 500) throw new ContentError("CONTENT_BAD_INPUT", "description");
+        await db.query("update checklist set description = $2 where id = $1", [itemId, description]);
+      }
+      if (input.done !== undefined) await db.query("update checklist set done = $2 where id = $1", [itemId, input.done]);
     });
+  }
+
+  /**
+   * A vertical video's checklist and materials are tools for working on it (spec 018 FR-022, FR-023): people change them
+   * once it is In work, not while it is a draft. The idea's (or the item's) posts decide; other posts behave as before.
+   */
+  private async draftLocked(db: Db, actor: Actor, ideaId: string, postId: string | null): Promise<void> {
+    if (actor.kind !== "person") return;
+    const rows = await db.query<{ col: string; format: string }>("select col, format from posts where idea_id = $1 and ($2::text is null or id = $2)",
+      [ideaId, postId]);
+    if (rows.some((row) => row.format === VERTICAL) && rows.every((row) => row.col === "drafts")) throw new ContentError("CONTENT_WRONG_COLUMN", "drafts");
   }
 
   /** Records a stored file; with `itemId` it covers that checklist item, and a slot item puts the file into its post. */
   async addMaterial(actor: Actor, input: {
     ideaId: string; itemId?: string | undefined; name: string; mime: string; kind: Material["kind"]; bytes: number; sha256: string; file: string;
+    shape?: VideoShape | undefined;
   }): Promise<Material> {
     return this.db.tx(async (db) => {
       const idea = await this.ideaRow(input.ideaId, db);
       await this.need(idea.spaceId, actor, db);
+      await this.draftLocked(db, actor, idea.id, null);
       let item: ChecklistItem | undefined;
       if (input.itemId !== undefined) {
         const [row] = await db.query("select * from checklist where id = $1 and idea_id = $2", [input.itemId, input.ideaId]);
@@ -641,9 +692,10 @@ export class Board {
         if (item.expects !== null && item.expects !== "file" && item.expects !== input.kind) throw new ContentError("CONTENT_MEDIA_INVALID", `expects ${item.expects}`);
       }
       const materialId = id("m");
-      await db.query(`insert into materials (id, space_id, idea_id, name, mime, kind, bytes, sha256, file, added_by, created_at)
-        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-      [materialId, idea.spaceId, idea.id, input.name, input.mime, input.kind, input.bytes, input.sha256, input.file, actorId(actor), this.now()]);
+      await db.query(`insert into materials (id, space_id, idea_id, name, mime, kind, bytes, sha256, file, added_by, created_at, width, height, duration)
+        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+      [materialId, idea.spaceId, idea.id, input.name, input.mime, input.kind, input.bytes, input.sha256, input.file, actorId(actor), this.now(),
+        input.shape?.width ?? null, input.shape?.height ?? null, input.shape?.duration ?? null]);
       if (item !== undefined) {
         await db.query("update checklist set done = true, material_id = $2 where id = $1", [item.id, materialId]);
         if (item.postId !== null && (input.kind === "photo" || input.kind === "video")) {
@@ -651,12 +703,40 @@ export class Board {
           const current = await this.versionRow(post.id, post.version, db);
           const media = [...current.media];
           media.splice(Math.min(item.slot ?? media.length, media.length), 0, { materialId });
+          if (post.format === VERTICAL && (input.kind !== "video" || media.length > 1)) throw new ContentError("CONTENT_MEDIA_INVALID", "one video");
           await this.writeVersionIn(db, actor, post, { texts: current.texts, media, textOnly: current.textOnly, firstComments: current.firstComments,
-            note: `material: ${item.description}` });
+            titles: current.titles, note: `material: ${item.description}` });
         }
       }
       const [row] = await db.query("select * from materials where id = $1", [materialId]);
       return toMaterial(row as Row);
+    });
+  }
+
+  /**
+   * Removes a material of an idea (spec 018 FR-023): not while it is the media of any version of a post or an agent's
+   * variant (`CONTENT_MATERIAL_IN_USE`), and for people not while a vertical video is only a draft. A meme suggestion of
+   * it goes too. The file stays on disk, so exports and backups stay complete.
+   */
+  async removeMaterial(actor: Actor, materialId: string): Promise<void> {
+    await this.db.tx(async (db) => {
+      const [row] = await db.query("select * from materials where id = $1", [materialId]);
+      if (row === undefined) throw new ContentError("CONTENT_NOT_FOUND");
+      const material = toMaterial(row);
+      await this.need(material.spaceId, actor, db);
+      await this.draftLocked(db, actor, material.ideaId, null);
+      const [inVersion] = await db.query(`select 1 from post_versions v join posts p on p.id = v.post_id
+        where p.idea_id = $1 and v.media @> $2::jsonb limit 1`, [material.ideaId, json([{ materialId }])]);
+      const [inVariant] = await db.query("select 1 from variants where material_id = $1 limit 1", [materialId]);
+      if (inVersion !== undefined || inVariant !== undefined) throw new ContentError("CONTENT_MATERIAL_IN_USE");
+      for (const post of await db.query<{ id: string; memes: unknown }>("select id, memes from posts where idea_id = $1", [material.ideaId])) {
+        const memes = parsed<MemeRef[] | null>(post.memes) ?? [];
+        if (memes.some((ref) => ref.materialId === materialId)) {
+          await db.query("update posts set memes = $2::jsonb where id = $1", [post.id, json(memes.filter((ref) => ref.materialId !== materialId))]);
+        }
+      }
+      await db.query("update checklist set material_id = null where material_id = $1", [materialId]);
+      await db.query("delete from materials where id = $1", [materialId]);
     });
   }
 
@@ -725,11 +805,58 @@ export class Board {
     }
   }
 
-  /** An agent's draft of an idea (FR-011): one post with a text per network, in Drafts. */
+  /**
+   * A vertical video (spec 018) goes only to the space's video networks (FR-002), with at most one video as its media
+   * and every network with the video (no text-only networks); titles only for networks that have one.
+   */
+  private async checkVertical(db: Db, space: Space, ideaId: string, accounts: readonly string[], media: readonly MediaRef[],
+    textOnly: readonly string[], titles: Readonly<Record<string, string>>): Promise<void> {
+    const network = (account: string) => space.accounts.find((item) => item.account === account)?.network ?? "manual";
+    const other = accounts.find((account) => videoNetwork(network(account)) === undefined);
+    if (other !== undefined) throw new ContentError("CONTENT_NETWORK_NOT_VIDEO", other);
+    if (textOnly.length > 0) throw new ContentError("CONTENT_BAD_INPUT", "textOnly");
+    if (media.length > 1) throw new ContentError("CONTENT_MEDIA_INVALID", "one video");
+    for (const ref of media) {
+      const [row] = await db.query<{ kind: string }>("select kind from materials where id = $1 and idea_id = $2", [ref.materialId, ideaId]);
+      if (row?.kind !== "video") throw new ContentError("CONTENT_MEDIA_INVALID", ref.materialId);
+    }
+    this.checkTitles(space, accounts, titles);
+  }
+
+  /** Titles belong to networks of the post that have one (YouTube Shorts) and fit their limit (FR-012). */
+  private checkTitles(space: Space, accounts: readonly string[], titles: Readonly<Record<string, string>>): void {
+    for (const [account, title] of Object.entries(titles)) {
+      const network = space.accounts.find((item) => item.account === account)?.network ?? "manual";
+      const limit = videoNetwork(network)?.title ?? null;
+      if (!accounts.includes(account) || limit === null) throw new ContentError("CONTENT_BAD_INPUT", "titles");
+      if ([...title].length > limit) throw new ContentError("CONTENT_TEXT_TOO_LONG", `${account}: title ${[...title].length}/${limit}`);
+    }
+  }
+
+  /**
+   * What a vertical video needs before it leaves In work or is scheduled (FR-009, FR-012): its video, never skipped by
+   * `force`, and each network that is on within its limits, with a title where one is required.
+   */
+  private async checkVideoReady(db: Db, post: Post, version: PostVersion): Promise<void> {
+    if (post.format !== VERTICAL) return;
+    const [video] = version.media.length === 1
+      ? await db.query("select 1 from materials where id = $1 and kind = 'video'", [version.media[0]!.materialId]) : [];
+    if (video === undefined) throw new ContentError("CONTENT_VIDEO_MISSING");
+    const space = await this.space(post.spaceId, db);
+    for (const target of post.targets.filter((item) => item.on)) {
+      const network = space.accounts.find((item) => item.account === target.account)?.network;
+      if (network === undefined || videoNetwork(network) === undefined) throw new ContentError("CONTENT_NETWORK_NOT_VIDEO", target.account);
+      const problem = textProblem(network, titleOf(version, target.account), textOf(version, target.account));
+      if (problem !== null) throw new ContentError(problem.code, problem.detail);
+    }
+  }
+
+  /** An agent's draft of an idea (FR-011): one post with a text per network, in Drafts; `vertical` is a vertical video (spec 018). */
   async createDraft(actor: Actor, input: {
     ideaId: string; title?: string | undefined; why?: string | undefined; format?: string | undefined;
     texts: Record<string, string>; media?: MediaRef[] | undefined; textOnly?: Record<string, boolean> | undefined;
-    firstComments?: Record<string, string> | undefined; note?: string | undefined;
+    firstComments?: Record<string, string> | undefined; titles?: Record<string, string> | undefined; script?: string | undefined;
+    note?: string | undefined;
   }): Promise<Post> {
     return this.db.tx(async (db) => this.createDraftIn(db, actor, input));
   }
@@ -746,17 +873,21 @@ export class Board {
     const firstComments = withFirstComments({}, input.firstComments);
     this.checkFirstComments(space, accounts, firstComments);
     await this.checkMedia(db, idea.id, input.media ?? []);
+    const format = input.format ?? "post";
+    const titles = withTitles({}, input.titles);
+    if (format === VERTICAL) await this.checkVertical(db, space, idea.id, accounts, input.media ?? [], textOnly, titles);
+    else if (Object.keys(titles).length > 0 || (input.script ?? "") !== "") throw new ContentError("CONTENT_BAD_INPUT", "titles and script are for vertical videos");
     const postId = id("p");
     const at = this.now();
     const title = input.title?.trim() || idea.title;
-    await db.query(`insert into posts (id, space_id, idea_id, title, why, format, col, version, created_at, updated_at)
-      values ($1, $2, $3, $4, $5, $6, 'drafts', 1, $7, $7)`, [postId, idea.spaceId, idea.id, title, input.why ?? "", input.format ?? "post", at]);
+    await db.query(`insert into posts (id, space_id, idea_id, title, why, format, col, version, script, created_at, updated_at)
+      values ($1, $2, $3, $4, $5, $6, 'drafts', 1, $7, $8, $8)`, [postId, idea.spaceId, idea.id, title, input.why ?? "", format, input.script ?? "", at]);
     for (const [position, account] of accounts.entries()) {
       await db.query(`insert into post_targets (post_id, account, position, "on") values ($1, $2, $3, true)`, [postId, account, position]);
     }
-    await db.query(`insert into post_versions (post_id, n, texts, media, text_only, first_comments, author, note, created_at)
-      values ($1, 1, $2::jsonb, $3::jsonb, $4::jsonb, $5::jsonb, $6, $7, $8)`,
-    [postId, json(input.texts), json(input.media ?? []), json(textOnly), json(firstComments), actorId(actor), input.note ?? "", at]);
+    await db.query(`insert into post_versions (post_id, n, texts, media, text_only, first_comments, titles, author, note, created_at)
+      values ($1, 1, $2::jsonb, $3::jsonb, $4::jsonb, $5::jsonb, $6::jsonb, $7, $8, $9)`,
+    [postId, json(input.texts), json(input.media ?? []), json(textOnly), json(firstComments), json(titles), actorId(actor), input.note ?? "", at]);
     if (idea.state === "set_aside") await db.query("update ideas set state = 'open', updated_at = $2 where id = $1", [idea.id, at]);
     return this.postRow(postId, db);
   }
@@ -768,6 +899,7 @@ export class Board {
    */
   async startPost(actor: Actor, input: {
     ideaId?: string | undefined; spaceId?: string | undefined; title?: string | undefined; accounts: readonly string[]; column: "drafts" | "work";
+    format?: string | undefined;
   }): Promise<Post> {
     return this.db.tx(async (db) => {
       const title = input.title?.trim() || undefined;
@@ -777,7 +909,7 @@ export class Board {
         ideaId = (await this.addIdeaIn(db, actor, { spaceId: input.spaceId, title: title ?? "", source: "board" })).id;
       }
       const texts = Object.fromEntries([...new Set(input.accounts)].map((account) => [account, ""]));
-      const post = await this.createDraftIn(db, actor, { ideaId, title, texts, note: "Почато вручну" });
+      const post = await this.createDraftIn(db, actor, { ideaId, title, texts, format: input.format, note: "Почато вручну" });
       return input.column === "work" ? this.move(db, post, "work") : post;
     });
   }
@@ -790,6 +922,7 @@ export class Board {
   async writeVersion(actor: Actor, postId: string, input: {
     texts?: Record<string, string> | undefined; media?: MediaRef[] | undefined; on?: Record<string, boolean> | undefined;
     textOnly?: Record<string, boolean> | undefined; firstComments?: Record<string, string> | undefined;
+    titles?: Record<string, string> | undefined;
     title?: string | undefined; why?: string | undefined; expectedVersion?: number | undefined; note?: string | undefined;
   }): Promise<Post> {
     return this.db.tx(async (db) => {
@@ -824,22 +957,29 @@ export class Board {
       const textOnlyChanged = json(textOnly) !== json(current.textOnly);
       const firstComments = withFirstComments(current.firstComments, input.firstComments);
       const commentsChanged = json(firstComments) !== json(withFirstComments(current.firstComments, {}));
-      if (!textChanged && !mediaChanged && !textOnlyChanged && !commentsChanged && input.on === undefined) return this.postRow(post.id, db);
-      this.checkFirstComments(await this.space(post.spaceId, db), post.targets.map((target) => target.account), firstComments);
+      const titles = withTitles(current.titles, input.titles);
+      const titlesChanged = json(titles) !== json(withTitles(current.titles, {}));
+      if (!textChanged && !mediaChanged && !textOnlyChanged && !commentsChanged && !titlesChanged && input.on === undefined) return this.postRow(post.id, db);
+      const space = await this.space(post.spaceId, db);
+      const accounts = post.targets.map((target) => target.account);
+      this.checkFirstComments(space, accounts, firstComments);
       await this.checkMedia(db, post.ideaId, input.media ?? current.media);
-      return this.writeVersionIn(db, actor, post, { texts, media: input.media ?? current.media, textOnly, firstComments, note: input.note ?? "" });
+      if (post.format === VERTICAL) await this.checkVertical(db, space, post.ideaId, accounts, input.media ?? current.media, textOnly, titles);
+      else if (Object.keys(titles).length > 0) throw new ContentError("CONTENT_BAD_INPUT", "titles are for vertical videos");
+      return this.writeVersionIn(db, actor, post, { texts, media: input.media ?? current.media, textOnly, firstComments, titles, note: input.note ?? "" });
     });
   }
 
   private async writeVersionIn(db: Db, actor: Actor, post: Post, input: {
-    texts: Record<string, string>; media: MediaRef[]; textOnly: string[]; firstComments: Record<string, string>; note: string;
+    texts: Record<string, string>; media: MediaRef[]; textOnly: string[]; firstComments: Record<string, string>; titles: Record<string, string>;
+    note: string;
   }): Promise<Post> {
     if (post.column === "scheduled" || post.column === "comment" || post.column === "published") throw new ContentError("CONTENT_WRONG_COLUMN", post.column);
     const n = post.version + 1;
     const at = this.now();
-    await db.query(`insert into post_versions (post_id, n, texts, media, text_only, first_comments, author, note, created_at)
-      values ($1, $2, $3::jsonb, $4::jsonb, $5::jsonb, $6::jsonb, $7, $8, $9)`,
-    [post.id, n, json(input.texts), json(input.media), json(input.textOnly), json(input.firstComments), actorId(actor), input.note, at]);
+    await db.query(`insert into post_versions (post_id, n, texts, media, text_only, first_comments, titles, author, note, created_at)
+      values ($1, $2, $3::jsonb, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8, $9, $10)`,
+    [post.id, n, json(input.texts), json(input.media), json(input.textOnly), json(input.firstComments), json(input.titles), actorId(actor), input.note, at]);
     const column: Column = post.column === "drafts" ? "drafts" : "work";
     await db.query("update posts set version = $2, col = $3, code = null, updated_at = $4 where id = $1", [post.id, n, column, at]);
     await db.query("update approvals set cleared_at = $2 where post_id = $1 and cleared_at is null", [post.id, at]);
@@ -882,6 +1022,23 @@ export class Board {
     });
   }
 
+  /**
+   * A vertical video's script (spec 018 FR-003): never published and not a version, so approvals and the column stay
+   * (SC-005). People change it In work (as texts), agents in any column before Scheduled.
+   */
+  async setScript(actor: Actor, postId: string, text: string): Promise<Post> {
+    return this.db.tx(async (db) => {
+      const post = await this.postRow(postId, db);
+      await this.need(post.spaceId, actor, db);
+      if (post.format !== VERTICAL) throw new ContentError("CONTENT_BAD_INPUT", "script is for vertical videos");
+      if (text.length > 20_000) throw new ContentError("CONTENT_BAD_INPUT", "script");
+      const open: readonly Column[] = actor.kind === "person" ? ["work"] : ["drafts", "work", "ready", "approved"];
+      if (!open.includes(post.column)) throw new ContentError("CONTENT_WRONG_COLUMN", post.column);
+      await db.query("update posts set script = $2 where id = $1", [post.id, text]);
+      return this.postRow(post.id, db);
+    });
+  }
+
   async post(actor: Actor, postId: string): Promise<PostDetail> {
     const post = await this.postRow(postId);
     await this.need(post.spaceId, actor);
@@ -894,6 +1051,7 @@ export class Board {
       materials: (await this.db.query("select * from materials where idea_id = $1 order by created_at", [post.ideaId])).map(toMaterial),
       approvals: (await this.db.query("select * from approvals where post_id = $1 order by at", [postId])).map(toApproval),
       comments: (await this.db.query("select * from comments where post_id = $1 order by created_at", [postId])).map(toComment),
+      variants: await this.variantsOf(postId),
     };
   }
 
@@ -954,6 +1112,7 @@ export class Board {
         throw new ContentError(role === "agent" ? "CONTENT_OWNER_WORD_REQUIRED" : "CONTENT_ROLE_REQUIRED");
       }
       const current = await this.versionRow(post.id, post.version, db);
+      await this.checkVideoReady(db, post, current);
       const empty = post.targets.filter((target) => target.on && textOf(current, target.account).trim() === "" && mediaOf(current, target.account).length === 0);
       if (empty.length > 0) throw new ContentError("CONTENT_EMPTY_POST", empty.map((target) => target.account).join(", "));
       const open = await this.openItems(db, post);
@@ -1051,6 +1210,7 @@ export class Board {
     // The check may ask `social` and read the board, so it runs outside the transaction; the version is re-checked inside.
     const checked = await guard(this.db);
     const version = await this.versionRow(checked.id, checked.version);
+    await this.checkVideoReady(this.db, checked, version);
     this.checkFirstComments(await this.space(checked.spaceId), checked.targets.map((target) => target.account),
       Object.fromEntries(Object.entries(version.firstComments).filter(([account]) => checked.targets.some((target) => target.on && target.account === account))));
     await this.hooks.check(checked, version);
@@ -1177,6 +1337,77 @@ export class Board {
     });
   }
 
+  // ---- variants of a vertical video (spec 018 FR-026–FR-028) ------------------------------------------------
+
+  async variantsOf(postId: string, db: Db = this.db): Promise<Variant[]> {
+    return (await db.query("select * from variants where post_id = $1 order by n", [postId])).map(toVariant);
+  }
+
+  async variant(variantId: string, db: Db = this.db): Promise<Variant> {
+    const [row] = await db.query("select * from variants where id = $1", [variantId]);
+    if (row === undefined) throw new ContentError("CONTENT_NOT_FOUND");
+    return toVariant(row);
+  }
+
+  /** A new variant being rendered, numbered after the post's others; the editor has checked the request. */
+  async addVariant(actor: Actor, postId: string, request: unknown, note: string): Promise<Variant> {
+    return this.db.tx(async (db) => {
+      const post = await this.postRow(postId, db);
+      await this.need(post.spaceId, actor, db);
+      const [max] = await db.query<{ m: number | null }>("select max(n) as m from variants where post_id = $1", [post.id]);
+      const variantId = id("v");
+      await db.query(`insert into variants (id, post_id, n, state, request, note, author, created_at) values ($1, $2, $3, 'rendering', $4::jsonb, $5, $6, $7)`,
+        [variantId, post.id, max?.m === null || max?.m === undefined ? 1 : Number(max.m) + 1, json(request), note, actorId(actor), this.now()]);
+      return this.variant(variantId, db);
+    });
+  }
+
+  /** A request `reels` refused before rendering leaves no variant behind, so numbers stay in order. */
+  async dropVariant(variantId: string): Promise<void> {
+    await this.db.query("delete from variants where id = $1 and state = 'rendering'", [variantId]);
+  }
+
+  /** A rendered variant: its file is a video material of the post's idea now. */
+  async variantReady(variantId: string, materialId: string): Promise<void> {
+    await this.db.query("update variants set state = 'ready', material_id = $2, code = null, done_at = $3 where id = $1 and state = 'rendering'",
+      [variantId, materialId, this.now()]);
+  }
+
+  async variantFailed(variantId: string, code: string): Promise<void> {
+    await this.db.query("update variants set state = 'failed', code = $2, done_at = $3 where id = $1 and state = 'rendering'", [variantId, code, this.now()]);
+  }
+
+  /** At start: variants still rendering were cut off by a restart (spec 018 Edge Cases), never silently gone. */
+  async interruptVariants(): Promise<Variant[]> {
+    const rows = await this.db.query(`update variants set state = 'failed', code = 'CONTENT_EDIT_INTERRUPTED', done_at = $1
+      where state = 'rendering' returning *`, [this.now()]);
+    return rows.map(toVariant);
+  }
+
+  /**
+   * Makes a ready variant the post's video, exactly as an upload into the slot (FR-028): a new version with the variant
+   * as its only media, recorded under the person who chose it (pressing ✓, or saying so to the agent), approvals cleared.
+   * Only In work; a post an agent changes in review or the queue returns to In work, as with any change of media.
+   */
+  async chooseVariant(actor: Actor, postId: string, variantId: string): Promise<Post> {
+    return this.db.tx(async (db) => {
+      const post = await this.postRow(postId, db);
+      const { who, role } = await this.word(post.spaceId, actor, db);
+      if (role === "agent" && who.kind === "agent" && !who.ownerWord) throw new ContentError("CONTENT_PERSON_WORD_REQUIRED");
+      const open: readonly Column[] = actor.kind === "person" ? ["work"] : ["work", "ready", "approved"];
+      if (!open.includes(post.column)) throw new ContentError("CONTENT_WRONG_COLUMN", post.column);
+      const variant = await this.variant(variantId, db);
+      if (variant.postId !== post.id) throw new ContentError("CONTENT_NOT_FOUND");
+      if (variant.state !== "ready" || variant.materialId === null) throw new ContentError("CONTENT_WRONG_COLUMN", variant.state);
+      const current = await this.versionRow(post.id, post.version, db);
+      if (current.media.length === 1 && current.media[0]!.materialId === variant.materialId) return post;
+      // Recorded under the person: the one who pressed ✓ or told the agent, or the owner in his own chat with it.
+      const by: Actor = who.kind === "person" ? who : this.ownerWord(actor) ? { kind: "person", email: this.ownerEmail, name: "" } : actor;
+      return this.writeVersionIn(db, by, post, { texts: current.texts, media: [{ materialId: variant.materialId }], textOnly: current.textOnly,
+        firstComments: current.firstComments, titles: current.titles, note: `variant ${variant.n}` });
+    });
+  }
+
   /** Posts are deleted, not set aside (mockup decision), and only before review. */
   async deletePost(actor: Actor, postId: string): Promise<void> {
     await this.db.tx(async (db) => {
@@ -1215,6 +1446,12 @@ export class Board {
 
   async markSeen(commentId: string): Promise<void> {
     await this.db.query("update comments set seen_at = $2 where id = $1 and seen_at is null", [commentId, this.now()]);
+  }
+
+  /** How many messages people wrote to the agent in a post's chat. */
+  async messagesToAgent(postId: string): Promise<number> {
+    const [row] = await this.db.query<{ n: number }>("select count(*) as n from comments where post_id = $1 and for_agent", [postId]);
+    return Number(row?.n ?? 0);
   }
 
   async commentCount(postId: string): Promise<number> {
@@ -1273,7 +1510,10 @@ export class Board {
     switch (post.column) {
       case "work": {
         const mine = (await this.openItems(this.db, post)).find((item) => item.assignee === actor.email);
-        return mine === undefined ? null : { reason: "material", detail: mine.description };
+        if (mine !== undefined) return { reason: "material", detail: mine.description };
+        // A vertical video In work waits on its people for the video itself (spec 018).
+        if (post.format === VERTICAL && (await this.currentVersion(post)).media.length === 0) return { reason: "material", detail: "немає відео" };
+        return null;
       }
       case "ready":
         return this.canApprove(space, post, actor, role) ? { reason: "approval" } : null;

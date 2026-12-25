@@ -66,9 +66,11 @@ export interface Elephant {
 
 export type ElephantState = "favourite" | "active" | "archived";
 
+/** `width`, `height` and `duration` (seconds) of a video, from `reels` when it ran on upload (spec 018); null when unknown. */
 export interface Material {
   id: string; spaceId: string; ideaId: string; name: string; mime: string; kind: MaterialKind; bytes: number;
   sha256: string; file: string; addedBy: string; createdAt: number;
+  width: number | null; height: number | null; duration: number | null;
 }
 
 export interface MediaRef { materialId: string; alt?: string }
@@ -82,6 +84,8 @@ export interface MemeRef { materialId: string; template?: string }
  */
 export interface PostVersion {
   n: number; texts: Record<string, string>; media: MediaRef[]; textOnly: string[]; firstComments: Record<string, string>;
+  /** The title of a network that has one, by account (YouTube Shorts in a vertical video, spec 018). */
+  titles: Record<string, string>;
   author: string; note: string; createdAt: number;
 }
 
@@ -99,6 +103,8 @@ export const commentLimit = (network: string): number => COMMENT_LIMITS[network]
  */
 export interface Screen {
   network?: string | undefined; unsaved?: Record<string, string> | undefined; review?: { position: number; total: number } | undefined;
+  /** A vertical video's script and titles typed but not saved (spec 018 FR-020). */
+  script?: string | undefined; titles?: Record<string, string> | undefined;
 }
 
 export interface Approval { id: string; version: number; step: "team" | "owner"; by: string; via: string | null; at: number; clearedAt: number | null }
@@ -126,4 +132,17 @@ export interface Post {
   code: string | null; publishedAt: number | null; createdAt: number; updatedAt: number;
   /** Memes suggested by an agent; never published, and not part of the post's versions. */
   memes: MemeRef[];
+  /** A vertical video's script (spec 018): a brief for people, never published and not part of the versions. */
+  script: string;
+}
+
+export type VariantState = "rendering" | "ready" | "failed";
+
+/**
+ * A video the agent edited for a vertical video post (spec 018 FR-026–FR-028): shown in the post's chat, never a version
+ * until a person chooses it. `n` is its number within the post; `material` is the rendered file once ready.
+ */
+export interface Variant {
+  id: string; postId: string; n: number; state: VariantState; materialId: string | null; code: string | null;
+  request: unknown; note: string; author: string; createdAt: number; doneAt: number | null;
 }

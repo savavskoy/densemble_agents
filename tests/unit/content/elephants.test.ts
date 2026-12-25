@@ -159,7 +159,7 @@ describe("elephants in storage (spec 015)", () => {
     expect(await fresh.query("select id, fav_position, direction_id from elephants where id = $1", [main.id]))
       .toEqual([{ id: main.id, fav_position: 0, direction_id: direction.id }]);
     const data = await exportSpace(h.db, youtube.id);
-    expect(data.format).toBe("densemble-content-export/4");
+    expect(data.format).toBe("densemble-content-export/5");
     expect((data.directions as unknown[]).length).toBe(1);
     expect((data.elephants as unknown[]).length).toBe(2);
     expect((data.ideaElephants as unknown[]).length).toBe(2);

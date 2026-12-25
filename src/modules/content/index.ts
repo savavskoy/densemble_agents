@@ -6,6 +6,7 @@ import { abilities, invokeAbility } from "./abilities.js";
 import { backup } from "./core/backup.js";
 import { Board } from "./core/board.js";
 import { PostChat } from "./core/chat.js";
+import { Editor } from "./core/editor.js";
 import { FileStore } from "./core/files.js";
 import { Notices } from "./core/notices.js";
 import { Publisher } from "./core/publisher.js";
@@ -16,6 +17,7 @@ import { ContentError, reasons } from "./model/reasons.js";
 import type { Person } from "./model/types.js";
 import type { ModuleContext, ModuleDefinition, ModuleInstance, ModuleJob } from "../core-api.js";
 import { contentSettingsSchema, type ContentSettings } from "./settings.js";
+import type { ReelsApi } from "./reels.js";
 import type { SocialApi } from "./social.js";
 import { GoogleSignIn } from "./web/google.js";
 import { WebServer } from "./web/server.js";
@@ -55,7 +57,8 @@ export const module: ModuleDefinition<ContentSettings, undefined> = {
   settings: contentSettingsSchema,
   abilities,
   instructions: true,
-  optionalRequires: ["social"],
+  // `reels` edits and probes vertical videos (spec 018); without it a finished video is uploaded by hand.
+  optionalRequires: ["social", "reels"],
   reasons,
   async start(context: ModuleContext<ContentSettings>): Promise<ModuleInstance<undefined>> {
     const { settings } = context;
@@ -74,12 +77,16 @@ export const module: ModuleDefinition<ContentSettings, undefined> = {
       noticed: () => { context.run(() => notices.flush()); },
     });
     const chat = new PostChat(board, context.agents, record);
+    const editor = new Editor(board, files, () => context.optional<ReelsApi>("reels"), context.dataPath, record);
+    // A variant rendering when the service stopped is failed, never silently gone (spec 018 Edge Cases).
+    await board.interruptVariants();
     // Spec 014 FR-010: from the space's agent in the owner's own chat with it; the coordinator when that chat is out of reach.
     const notices = new Notices(board, (agent, text, key) =>
       (agent !== null && context.core.notifyOwnerAs?.(agent, text, key) === true) || context.core.notifyOwner(text, key));
     publisher.board = board;
     const views = new Views(board, owner.email, owner.name, (postId) => chat.thinking(postId),
-      (account) => context.optional<SocialApi>("social")?.accounts?.().some((item) => item.id === account && item.firstComment) === true);
+      (account) => context.optional<SocialApi>("social")?.accounts?.().some((item) => item.id === account && item.firstComment) === true,
+      (variantId) => editor.percent(variantId));
     const key = await boardKey(context.dataPath);
     const { auth, web: { publicUrl } } = settings;
     let signIn;
@@ -98,6 +105,8 @@ export const module: ModuleDefinition<ContentSettings, undefined> = {
       postModel: (space, post) => chat.model(space, post),
       setPostModel: (space, post, model) => chat.setModel(space, post, model),
       stopPost: (postId) => chat.stop(postId),
+      cancelEdits: (postId) => editor.cancelPost(postId),
+      probe: (file) => editor.probe(file),
     });
     await web.start();
 
@@ -124,7 +133,7 @@ export const module: ModuleDefinition<ContentSettings, undefined> = {
     notices.start((task) => context.run(task));
 
     return {
-      invoke: (name, args, call) => invokeAbility({ db, board, views, files, link: () => web.link(),
+      invoke: (name, args, call) => invokeAbility({ db, board, views, files, link: () => web.link(), editor, probe: (file) => editor.probe(file),
         socialAccounts: () => context.optional<SocialApi>("social")?.accounts?.(),
         speakerOf: (conversation) => chat.speakerOf(conversation) }, name, args, call),
       status: () => `board at ${web.origin}`,

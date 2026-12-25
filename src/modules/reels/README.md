@@ -6,7 +6,7 @@ agent in Telegram. A toolbox, not a workflow: choosing moments, asking for appro
 the owner's taste belong to the owner's own skills in the workspace (spec 006).
 
 - Id: `reels`, version `1.0.0`; `requires`: `recordings` (transcription with timecodes and
-  speakers, `RecordingsApi.transcribeMedia`); `provides`: none.
+  speakers, `RecordingsApi.transcribeMedia`); `provides`: `ReelsApi` ([`api.ts`](api.ts), spec 018).
 - Optional: absent from `config.local.json` → nothing is loaded, checked or run.
 
 ## Settings
@@ -68,6 +68,24 @@ changes a workspace video or a transcript; existing reels are never replaced. A 
 download is deleted once its reels are cut and fetched again before the next cut (to save
 disk).
 
+## What it gives other modules
+
+`ReelsApi` (`ctx.optional<ReelsApi>("reels")`, e.g. from `content`):
+
+- `probe(path, { root })` → `{ width, height, durationSeconds, audio }` (rotation applied).
+- `compose(request, hooks)` → job id: 1–40 segments `{ source, from, to, text? }`, 3–180 s in
+  total, edited into one 1080×1920 video at `target` — vertical sources centre-cropped,
+  horizontal ones on a blurred fill, silence for a segment without sound, `text` for the whole
+  segment, `title` in the first seconds, subtitles from the transcript of a prepared copy with the
+  same content (size + sha256; none otherwise). Same H.264/AAC limits as a reel; the target is
+  created exclusively (`REELS_TARGET_EXISTS`). The job joins the queue (`kind: "compose"`,
+  `videoId: "compose"`, stage `rendering`); `onDone` or `onFailed(code)` is called once, never
+  after a stop (the job then shows `REELS_INTERRUPTED`). `cancel(jobId)` → `REELS_CANCELLED`.
+- Paths are trusted only inside the caller's own data folder: `root` must be a sibling of this
+  module's data folder and every source and the target must lie in it, with no symlinks
+  (`REELS_PATH_DENIED`). Bad requests: `REELS_COMPOSE_INVALID`; unreadable sources:
+  `REELS_SOURCE_INVALID`.
+
 ## Files
 
 ```text
@@ -82,6 +100,7 @@ disk).
 
 - Data: `runtimeDataPath/modules/reels/` — `jobs.json` (20 newest jobs; a job running at a
   restart is reported `REELS_INTERRUPTED`), `work/` (overlay images, emptied at start).
-- Code: `index.ts` (definition, abilities, jobs), `settings.ts`, `fetch.ts` (yt-dlp, ffprobe,
+- Code: `index.ts` (definition, abilities, jobs), `api.ts` + `service.ts` (`provides`),
+  `match.ts` (prepared transcript by content), `settings.ts`, `fetch.ts` (yt-dlp, ffprobe,
   workspace files), `store.ts` (video folders, `cuts.md`), `jobs.ts`, `render/` (validation,
-  word snapping, subtitle layout, overlays with sharp, FFmpeg).
+  word snapping, subtitle layout, overlays with sharp, FFmpeg; `compose.ts` for edits).

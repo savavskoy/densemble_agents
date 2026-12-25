@@ -31,6 +31,11 @@ In `config.local.json`, then `make restart`:
 `social` is optional: with it, posts for accounts on its networks are checked, previewed and published
 through it; without it every post is published by hand.
 
+`reels` is optional too (spec 018, vertical videos): with it, video materials are probed (size, length) and
+the post's agent edits variants from the materials (`content_video_edit`), rendered by `reels` on this
+instance; without it a finished vertical video is uploaded by hand. Vertical videos are always published by
+hand for now: `social` cannot publish Shorts, Reels or TikTok yet.
+
 ### Settings (`modules.content.settings`)
 
 - `web.host` / `web.port`: where the board is served, default `127.0.0.1:4710`.
@@ -100,10 +105,11 @@ src/modules/content/
 ├── settings.ts       settings schema
 ├── DEPLOY.md         runbook: the board for a team on a server (Google sign-in)
 ├── social.ts         the part of social's public API used (types from ../social/api.ts)
+├── reels.ts          the part of reels' public API used (types from ../reels/api.ts)
 ├── docs/http-api.md  the board's JSON API
 ├── db/               Postgres access (embedded and server) and migrations
-├── core/             board rules, views, files, publisher, export, backup
-├── model/            types and reasons
+├── core/             board rules, views, files, publisher, editor (vertical video variants), export, backup
+├── model/            types, reasons and video network limits
 ├── web/              HTTP server, Google sign-in and the board page
 └── cli/restore.ts    restore from a backup
 ```
