@@ -214,7 +214,15 @@ export function catalogOptions(config: LoadedConfig): Options {
   };
 }
 
-export function createClaudeRuntime(options: ClaudeRuntimeOptions): ControlledRuntime {
+export interface ClaudeRuntime extends ControlledRuntime {
+  /**
+   * Ends every idle Claude Code process and forgets the model catalog, so the next turn starts a process with
+   * the login as it is now. The environment (and so a long-lived token) is fixed when a process starts.
+   */
+  releaseIdleHosts(): Promise<void>;
+}
+
+export function createClaudeRuntime(options: ClaudeRuntimeOptions): ClaudeRuntime {
   const { config, diagnostics } = options;
   const hostFactory = options.hostFactory ?? supervisedClaudeHost(config, diagnostics);
   const slots = new Map<string, Slot>();
@@ -761,6 +769,11 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions): ControlledRu
       // Only this session's own transcript and subagent directory; never other sessions or workspace files.
       for (const path of await claudeHistory(home, providerSessionId)) await rm(path, { recursive: true });
       if ((await claudeHistory(home, providerSessionId)).length) throw new RuntimeError("SESSION_DELETE_INCOMPLETE");
+    },
+    async releaseIdleHosts() {
+      catalog = undefined;
+      await Promise.allSettled([...slots.values()].filter((slot) =>
+        slot.init && !slot.switching && (!slot.turn || slot.turn.terminal)).map((slot) => close(slot)));
     },
     async shutdown() {
       shuttingDown = true;

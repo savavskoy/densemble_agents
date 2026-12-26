@@ -116,6 +116,16 @@ explicitly if launched from elsewhere.
   transcripts: a session remembers its conversation only while its process lives and
   starts over after a restart (no `SESSION_HISTORY_MISSING`). A persona may be bound
   once per engine. `botEngine(config, botId)` resolves the effective engine.
+- Optional `oauthTokenSecret` (in `claudeCode`) is a `secrets.local.json` reference to a
+  long-lived `claude setup-token` token. It must resolve at load; it is read again each time a
+  Claude Code process starts and passed only as `CLAUDE_CODE_OAUTH_TOKEN`, which then replaces the
+  refreshing `<homePath>/.credentials.json`. A token minted from Telegram is kept in
+  `<homePath>/densemble-oauth-token.json` and used only while the configured secret is unchanged.
+- Optional `loginAlertUserIds` and `loginUserIds` (in `claudeCode`, each at most 20 distinct
+  Telegram user IDs) name who, besides the owner, is alerted when the Claude login fails, and who
+  may restore it with the «Увійти в Claude» button. Every listed user needs a private binding with
+  a bot they may use (`CLAUDE_LOGIN_USER_UNREACHABLE`). Behaviour:
+  [Claude login](features/claude-login.md).
 - Optional `chromeAgents: ["<agentId>", …]` (in `claudeCode`) gives those agents Claude in
   Chrome (`--chrome`, tools `mcp__claude-in-chrome__*` plus `ToolSearch`) in **owner** sessions
   only — it drives the owner's real browser with his logins; members of shared workspaces

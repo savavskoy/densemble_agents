@@ -14,6 +14,7 @@ const numericId = z.number().int().min(Number.MIN_SAFE_INTEGER).max(Number.MAX_S
 const hhmm = /^([01]\d|2[0-3]):[0-5]\d$/;
 const secretRef = z.string().regex(/^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$/)
   .refine((ref) => !ref.split(".").some((part) => ["__proto__", "prototype", "constructor"].includes(part)));
+const telegramUserId = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const secretValue = z.object({ secretRef }).strict();
 const mcpCommon = { name, tools: z.array(nonempty).min(1) };
 const language = z.string().regex(/^(auto|[a-z]{2,3})$/);
@@ -68,7 +69,13 @@ export const configSchema = z.object({
     maxActiveItemsPerAgent: z.number().int().min(1).optional(),
   }).strict().optional(),
   claudeCode: z.object({ homePath: nonempty, defaultModel: nonempty, persistSessions: z.boolean().optional(),
-    chromeAgents: z.array(nonempty).optional() }).strict().optional(),
+    chromeAgents: z.array(nonempty).optional(),
+    /** A long-lived `claude setup-token` token in secrets.local.json; replaces the refreshing login file. */
+    oauthTokenSecret: secretRef.optional(),
+    /** Besides the owner, who is told in Telegram when the service's Claude login stops working. */
+    loginAlertUserIds: z.array(telegramUserId).max(20).optional(),
+    /** Who may restore the login from Telegram with the «Увійти в Claude» button. */
+    loginUserIds: z.array(telegramUserId).max(20).optional() }).strict().optional(),
   cursor: z.object({ homePath: nonempty, defaultModel: nonempty, persistSessions: z.boolean().optional() }).strict().optional(),
   bots: z.array(z.object({
     id: name, agentId: name, tokenRef: secretRef,
@@ -269,6 +276,7 @@ export function loadConfig(configPath: string, options: { codeRoot?: string } = 
     bindings.add(key);
   }
   validateUsers(config);
+  if (config.claudeCode) validateClaudeLogin(config, resolveSecret);
   if (config.workspaces?.length) {
     if (config.claudeCode) {
       for (const workspace of config.workspaces) assertDisjoint(config.claudeCode.homePath, checkedPath(fromConfig(workspace.path), "directory"));
@@ -308,6 +316,27 @@ export function loadConfig(configPath: string, options: { codeRoot?: string } = 
       return token;
     },
   };
+}
+
+/**
+ * The Claude login token must resolve now, and every login recipient needs a private chat with some bot,
+ * so an alert or the login button can always reach them.
+ */
+function validateClaudeLogin(config: ServiceConfig, resolveSecret: (reference: string) => string): void {
+  const claude = config.claudeCode!;
+  if (claude.oauthTokenSecret !== undefined) resolveSecret(claude.oauthTokenSecret);
+  for (const list of [claude.loginAlertUserIds ?? [], claude.loginUserIds ?? []]) {
+    if (new Set(list).size !== list.length) throw new ConfigError("CLAUDE_LOGIN_USER_DUPLICATE");
+    for (const userId of list) {
+      if (!config.bindings.some((binding) => binding.kind === "private" && binding.chatId === userId &&
+          canUseBot(config, userId, binding.botId))) throw new ConfigError("CLAUDE_LOGIN_USER_UNREACHABLE");
+    }
+  }
+}
+
+/** One secret read from the secrets file as it is now, so a replaced value is used without a restart. */
+export function currentSecret(config: Pick<ServiceConfig, "secretsPath">, reference: string): string {
+  return secretResolver(readJson(config.secretsPath))(reference);
 }
 
 /**

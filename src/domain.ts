@@ -200,7 +200,7 @@ export interface PreparedInput {
 }
 
 export type DeliveryPayload =
-  | { kind: "text"; text: string }
+  | { kind: "text"; text: string; links?: { text: string; url: string }[] }
   | { kind: "file"; attachmentId: string; caption?: string }
   | { kind: "request"; requestId: string; text: string; buttons: { text: string; data: string }[][] };
 export type DeliveryStatus = "pending" | "sending" | "sent" | "failed" | "uncertain";

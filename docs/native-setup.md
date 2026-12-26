@@ -227,7 +227,9 @@ it takes the instance lock) runs the pinned binary with a clean environment and
 `CLAUDE_CONFIG_DIR` set to the service home. Your interactive Claude Code login,
 settings and history are not touched, and no API key or token is written to
 `secrets.local.json`. Subscription usage limits are shared with your
-interactive use.
+interactive use. With `claudeCode.oauthTokenSecret` it runs `claude setup-token`
+instead and prints a one-year token for `secrets.local.json`; alerts and the
+Telegram login button are described in [Claude login](features/claude-login.md).
 
 Claude Code sessions use the same persona (`AGENT.md`), workspace `AGENTS.md`,
 skills of the session's workspace and the workspaces it links, for everyone

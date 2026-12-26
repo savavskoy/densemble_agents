@@ -100,6 +100,10 @@ a browser on any device. The login is stored in the instance's `state/` and is s
 own Copilot, Claude and Cursor logins; it survives restarts and new images. Cursor needs a `cursor`
 block whose `homePath` is on the state mount, for example `/state/cursor` (create that directory
 before login). Setup and limits: [native setup → Cursor](native-setup.md#cursor).
+For a server with several Claude bots, prefer a long-lived token over this refreshing login, and
+let a trusted person restore a dropped login from Telegram:
+[Claude login](features/claude-login.md). With `claudeCode.oauthTokenSecret` set, `login claude`
+runs `claude setup-token` and prints a token to put into `secrets.local.json`.
 Run `login` while the instance is stopped (`down`), because it takes the instance lock. The image
 sets `DENSEMBLE_CONFIG=/config/config.json`, so container commands need no `--config`.
 

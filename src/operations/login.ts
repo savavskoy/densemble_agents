@@ -31,7 +31,9 @@ export async function loginCommand(config: LoadedConfig, engine: LoginEngine, pl
         XDG_CONFIG_HOME: join(serviceHome, "xdg"), XDG_CACHE_HOME: join(serviceHome, "cache") } };
   }
   const serviceHome = claudeHome(config);
-  return { executable: await pinnedClaudePath(), home: serviceHome, args: ["auth", "login"],
+  // With `claudeCode.oauthTokenSecret` the service signs in with a long-lived token: this mints a new one to put there.
+  const args = config.config.claudeCode?.oauthTokenSecret === undefined ? ["auth", "login"] : ["setup-token"];
+  return { executable: await pinnedClaudePath(), home: serviceHome, args,
     env: { ...base, USER: user, LOGNAME: user, CLAUDE_CONFIG_DIR: serviceHome, DISABLE_AUTOUPDATER: "1", DISABLE_TELEMETRY: "1" } };
 }
 

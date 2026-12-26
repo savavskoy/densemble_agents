@@ -1,4 +1,4 @@
-import type { Message, Opts } from "grammy/types";
+import type { InlineKeyboardMarkup, Message } from "grammy/types";
 import { authorizeScope, type LoadedConfig } from "../config/index.js";
 import type { OutboxItem, RunIdentity, Scope } from "../domain.js";
 import type { DeliveryOutcome, DeliveryTransport, DiagnosticSink, StateStore } from "../ports.js";
@@ -160,13 +160,21 @@ export function createDeliveryTransport(options: DeliveryOptions): ManagedTelegr
           ...(item.scope.topicId === null ? {} : { message_thread_id: item.scope.topicId }),
         };
         let replyId = item.replyToMessageId;
-        let buttons: Opts<"sendMessage">["reply_markup"];
+        let buttons: InlineKeyboardMarkup | undefined;
         if ("buttons" in item.payload) {
           if (item.payload.buttons.length > 100 || item.payload.buttons.some((row) => row.length > 8 || row.some((button) =>
             !button.text.trim() || button.text.length > 128 || !/^[A-Za-z0-9:_-]+$/.test(button.data) || Buffer.byteLength(button.data) > 64))) {
             throw new TelegramError("TG_BUTTON_INVALID");
           }
           buttons = { inline_keyboard: item.payload.buttons.map((row) => row.map((button) => ({ text: button.text, callback_data: button.data }))) };
+        }
+        if (item.payload.kind === "text" && item.payload.links?.length) {
+          if (item.payload.links.length > 8 || item.payload.links.some((link) => !link.text.trim() || link.text.length > 128 ||
+            link.url.length > 2048 || !link.url.startsWith("https://") || !URL.canParse(link.url))) {
+            throw new TelegramError("TG_BUTTON_INVALID");
+          }
+          const links = item.payload.links.map((link) => [{ text: link.text, url: link.url }]);
+          buttons = { inline_keyboard: [...links, ...(buttons?.inline_keyboard ?? [])] };
         }
         if (item.payload.kind === "file") {
           if (!options.resolveAttachment) throw new TelegramError("TG_FILE_RESOLVER_MISSING");
@@ -257,6 +265,18 @@ export function createDeliveryTransport(options: DeliveryOptions): ManagedTelegr
       previewOperations.add(operation);
       try { await operation; }
       finally { previewOperations.delete(operation); }
+    },
+    async deleteMessage(scope, messageId) {
+      try {
+        assertRoute(scope);
+        await limiter.take(scope.botId, scope.chatId, options.signal);
+        await options.apiForBot(scope.botId).deleteMessage({ chat_id: scope.chatId, message_id: messageId },
+          AbortSignal.any([options.signal, AbortSignal.timeout(5000)]));
+        return true;
+      } catch {
+        options.diagnostics.record("TG_MESSAGE_DELETE_FAILED", { botId: scope.botId });
+        return false;
+      }
     },
     async acknowledgeCallback(botId, callbackId, text) {
       try {

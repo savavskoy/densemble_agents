@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { LoadedConfig } from "../config/index.js";
 import { claudePackage, enginePath } from "../platform/engines.js";
+import { claudeOAuthToken } from "./claude-auth.js";
 import { RuntimeError } from "./contracts.js";
 import { enginePlatform } from "./platform.js";
 import type { ServiceSkill } from "./skills.js";
@@ -51,13 +52,17 @@ export function serviceUser(): string {
   try { return userInfo().username; } catch { return process.env.USER || "densemble"; }
 }
 
-/** A complete environment: nothing ambient (API keys, tokens, interactive config dirs) is inherited. */
+/**
+ * A complete environment: nothing ambient (API keys, tokens, interactive config dirs) is inherited. The only
+ * credential it carries is the configured long-lived token (`claudeCode.oauthTokenSecret`), read fresh each time.
+ */
 export function claudeEnvironment(config: LoadedConfig): Record<string, string> {
   const home = process.env.HOME;
   if (!home) throw new RuntimeError("AUTH_HOME_REQUIRED");
   // The macOS Keychain login is looked up by account name; without USER the service login is invisible.
   // On Linux the login is a file in CLAUDE_CONFIG_DIR, and USER is harmless.
   const user = serviceUser();
+  const token = claudeOAuthToken(config);
   return {
     HOME: home, USER: user, LOGNAME: user, CLAUDE_CONFIG_DIR: claudeHome(config),
     TMPDIR: join(config.config.runtimeDataPath, "scratch"),
@@ -66,6 +71,7 @@ export function claudeEnvironment(config: LoadedConfig): Record<string, string> 
     DISABLE_AUTOUPDATER: "1", DISABLE_TELEMETRY: "1",
     CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: "1",
     CLAUDE_AGENT_SDK_CLIENT_APP: "densemble",
+    ...(token ? { CLAUDE_CODE_OAUTH_TOKEN: token.token } : {}),
   };
 }
 

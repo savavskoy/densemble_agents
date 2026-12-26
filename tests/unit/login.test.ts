@@ -35,4 +35,12 @@ describe("engine login", () => {
     expect(command.env).toMatchObject({ CLAUDE_CONFIG_DIR: "/state/claude", USER: "densemble", DISABLE_AUTOUPDATER: "1" });
     expect(Object.keys(command.env)).not.toContain("ANTHROPIC_API_KEY");
   });
+
+  it("mints a long-lived token instead when the service signs in with one", async () => {
+    vi.stubEnv("HOME", "/state/home");
+    const tokenConfig = { config: { ...config.config, claudeCode: { ...config.config.claudeCode!, oauthTokenSecret: "claude.token" } } } as LoadedConfig;
+    const command = await loginCommand(tokenConfig, "claude", linux, "densemble");
+    expect(command.args).toEqual(["setup-token"]);
+    expect(Object.keys(command.env)).not.toContain("CLAUDE_CODE_OAUTH_TOKEN");
+  });
 });

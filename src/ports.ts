@@ -206,6 +206,8 @@ export interface DeliveryTransport {
   preview(identity: RunIdentity, text: string): Promise<void>;
   acknowledgeCallback(botId: string, callbackId: string, text?: string): Promise<void>;
   invalidatePreview?(identity: RunIdentity): Promise<void>;
+  /** Removes one message from a bound chat right away (e.g. a pasted login code); false when Telegram refused. */
+  deleteMessage?(scope: Scope, messageId: number): Promise<boolean>;
 }
 export interface IngressHandler {
   handle(ingress: NormalizedIngress): Promise<void>;

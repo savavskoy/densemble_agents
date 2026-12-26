@@ -17,6 +17,7 @@ import { bounded, RuntimeError } from "../agents/contracts.js";
 import { Controls, currentField, opaqueId, questionAnswer, sanitizeParameters } from "../permissions/index.js";
 import { nextOccurrence } from "../scheduling/rrule.js";
 import type { MenuPayload } from "./menu.js";
+import { createClaudeLoginGuard, type ClaudeLoginDeps, type ClaudeLoginGuard } from "./claude-login.js";
 import { DeletionJournal } from "./deletion.js";
 import type { DeletionIntent } from "./deletion.js";
 import { failureCode, failureMessage, mediaNotice } from "./messages.js";
@@ -52,6 +53,8 @@ export interface ApplicationOptions {
   modules?: { report(): ModuleStateReport[] };
   /** Runs hold their workspace roots here from right before `open()` until their jobs settle (spec 008). */
   gate?: WorkspaceGate;
+  /** Telegram alerts and the «Увійти в Claude» button for the service's Claude login. */
+  claudeLogin?: Omit<ClaudeLoginDeps, "config" | "diagnostics" | "send" | "acknowledge" | "deleteMessage">;
 }
 export interface Application extends IngressHandler {
   start(recovery?: Recovery): Promise<void>;
@@ -209,6 +212,7 @@ export function createApplication(options: ApplicationOptions): Application {
   function reportFailure(session: Session, code: string, runId?: string): void {
     runtimeFaults.set(scopeKey(session.scope), code);
     diagnostics.record(code);
+    if (code === "CLAUDE_LOGIN_REQUIRED") claudeLogin?.failed();
     text(session, failureMessage(code), runId ? `run:${runId}:error` : opaqueId(), runId);
   }
   function sessionFor(identity: RunIdentity): Session | null { return store.sessions.get(identity.scope, identity.sessionId); }
@@ -476,6 +480,7 @@ export function createApplication(options: ApplicationOptions): Application {
             }
           }
           runtimeFaults.delete(scopeKey(event.scope));
+          if (session.engine === "claude-code") claudeLogin?.succeeded();
           finishContext(context);
         }
         break;
@@ -1136,6 +1141,20 @@ export function createApplication(options: ApplicationOptions): Application {
     }
   }
 
+  function loginSend(scope: Scope, value: string, key: string,
+    extra?: { buttons?: { text: string; data: string }[][]; links?: { text: string; url: string }[] }): void {
+    if (stopped || closing) return;
+    if (store.outbox.list(scope).some((item) => item.dedupKey === key)) return;
+    const payload: DeliveryPayload | MenuPayload = { kind: "text", text: value,
+      ...(extra?.links ? { links: extra.links } : {}), ...(extra?.buttons ? { buttons: extra.buttons } : {}) };
+    store.outbox.enqueue({ scope, sessionId: current(scope).id, dedupKey: key, payload });
+  }
+  const claudeLogin: ClaudeLoginGuard | undefined = options.claudeLogin && config.config.claudeCode ? createClaudeLoginGuard({
+    ...options.claudeLogin, config, diagnostics, send: loginSend,
+    acknowledge: (botId, callbackId, value) => launch(delivery.acknowledgeCallback(botId, callbackId, value)),
+    deleteMessage: async (scope, messageId) => await delivery.deleteMessage?.(scope, messageId) ?? false,
+  }) : undefined;
+
   const app: Application = {
     async handle(ingress) {
       if (stopped || closing) throw new RuntimeError("APPLICATION_STOPPED");
@@ -1144,6 +1163,7 @@ export function createApplication(options: ApplicationOptions): Application {
       }
       if (ingress.kind === "callback") {
         if (!store.inbox.recordControl(ingress)) return;
+        if (claudeLogin?.callback(ingress)) return;
         const session = store.sessions.current(ingress.scope);
         if (session) callback(session, ingress);
         else launch(delivery.acknowledgeCallback(ingress.scope.botId, ingress.callbackId, "Кнопка недійсна або застаріла."));
@@ -1153,6 +1173,8 @@ export function createApplication(options: ApplicationOptions): Application {
         if (store.inbox.recordControl(ingress)) command(current(ingress.scope), ingress);
         return;
       }
+      // The code for a running Claude sign-in is taken here and never reaches the agent or the inbox.
+      if (claudeLogin?.message(ingress)) { store.inbox.recordControl(ingress); return; }
       const session = current(ingress.scope);
       if (!workspaceAuthorized(session.scope, session.workspace)) {
         text(session, workspaceRequiredText(config.config, session), `workspace-required:${ingress.updateId}`);
@@ -1194,6 +1216,7 @@ export function createApplication(options: ApplicationOptions): Application {
       ticker = setInterval(() => {
         store.requests.expire();
         flushWakes();
+        claudeLogin?.tick();
       }, 500);
       ticker.unref();
     },
@@ -1235,6 +1258,7 @@ export function createApplication(options: ApplicationOptions): Application {
     shutdown() {
       if (shutdownPromise) return shutdownPromise;
       closing = true;
+      claudeLogin?.stop();
       shutdownPromise = (async () => {
         clearInterval(ticker);
         deferredWakes.clear();

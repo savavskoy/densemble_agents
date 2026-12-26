@@ -559,6 +559,35 @@ describe("per-bot engine selection", () => {
     expect(loaded.config.claudeCode?.homePath).toBe(join(code, "runtime/claude"));
     expect(botEngine(loaded.config, "bot-two")).toBe("claude-code");
   });
+  it("passes a long-lived Claude token from secrets and re-reads it when the secret changes", async () => {
+    mkdirSync(join(code, "runtime/claude"), { recursive: true });
+    write(join(source, "secrets.local.json"), JSON.stringify({
+      telegram: { one: "1001:synthetic-one", two: "1002:synthetic-two" }, claude: { token: "sk-ant-oat01-synthetic-first-token" },
+    }));
+    config.claudeCode = { homePath: "./runtime/claude", defaultModel: "claude-sonnet-5-5", oauthTokenSecret: "claude.missing" };
+    expect(load).toThrow("SECRET_REFERENCE_UNRESOLVED");
+    config.claudeCode.oauthTokenSecret = "claude.token";
+    const loaded = load();
+    vi.stubEnv("HOME", root);
+    const { claudeEnvironment } = await import("../../src/agents/claude-env.js");
+    expect(claudeEnvironment(loaded).CLAUDE_CODE_OAUTH_TOKEN).toBe("sk-ant-oat01-synthetic-first-token");
+    write(join(source, "secrets.local.json"), JSON.stringify({
+      telegram: { one: "1001:synthetic-one", two: "1002:synthetic-two" }, claude: { token: "sk-ant-oat01-synthetic-second-token" },
+    }));
+    expect(claudeEnvironment(loaded).CLAUDE_CODE_OAUTH_TOKEN).toBe("sk-ant-oat01-synthetic-second-token");
+    delete config.claudeCode.oauthTokenSecret;
+    expect(claudeEnvironment(load())).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
+    vi.unstubAllEnvs();
+  });
+  it("requires every Claude login recipient to have a private chat with a bot", () => {
+    mkdirSync(join(code, "runtime/claude"), { recursive: true });
+    config.claudeCode = { homePath: "./runtime/claude", defaultModel: "claude-sonnet-5-5", loginUserIds: [101], loginAlertUserIds: [101] };
+    expect(load().config.claudeCode?.loginUserIds).toEqual([101]);
+    config.claudeCode.loginAlertUserIds = [555];
+    expect(load).toThrow("CLAUDE_LOGIN_USER_UNREACHABLE");
+    config.claudeCode.loginAlertUserIds = [101, 101];
+    expect(load).toThrow("CLAUDE_LOGIN_USER_DUPLICATE");
+  });
   it("rejects a Claude home overlapping Copilot, data, workspace or code paths", () => {
     for (const homePath of ["./runtime/copilot", "./data", source, code]) {
       config.claudeCode = { homePath, defaultModel: "claude-sonnet-5-5" };

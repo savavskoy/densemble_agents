@@ -23,6 +23,7 @@ import { createCoreOffer } from "./modules/offer.js";
 import { startModulesStateWriter } from "./modules/state.js";
 import { startModuleNotices } from "./modules/notices.js";
 import { createWorkspaceGate } from "./application/workspace-gate.js";
+import { claudeAuthStatus, remoteLoginSupported, startLoginSession } from "./operations/claude-login.js";
 
 /** How long processed message bodies and delivered replies stay in the state database. */
 const stateRetentionMs = 7 * 24 * 60 * 60_000;
@@ -127,9 +128,10 @@ export async function startService(config: LoadedConfig, options: { shutdownTime
     await host.resolve();
     moduleState = startModulesStateWriter({ host, runtimeDataPath: config.config.runtimeDataPath, diagnostics });
     const copilot = createCopilotRuntime({ config, diagnostics, modules: host, gitProtection });
+    const claude = config.config.claudeCode ? createClaudeRuntime({ config, diagnostics, modules: host, gitProtection }) : undefined;
     const engines: Partial<Record<EngineId, ControlledRuntime>> = {
       copilot,
-      ...(config.config.claudeCode ? { "claude-code": createClaudeRuntime({ config, diagnostics, modules: host, gitProtection }) } : {}),
+      ...(claude ? { "claude-code": claude } : {}),
       ...(config.config.cursor ? { cursor: createCursorRuntime({ config, diagnostics, modules: host, gitProtection }) } : {}),
     };
     runtime = createEngineRouter({
@@ -170,7 +172,13 @@ export async function startService(config: LoadedConfig, options: { shutdownTime
       } });
     await host.start();
     application = createApplication({ config, store, runtime, media, delivery: telegram.transport, diagnostics,
-      modules: host, gate });
+      modules: host, gate,
+      ...(claude ? { claudeLogin: {
+        releaseIdleHosts: () => claude.releaseIdleHosts(),
+        startLogin: (login) => startLoginSession(config, login),
+        authStatus: () => claudeAuthStatus(config),
+        remoteLoginSupported,
+      } } : {}) });
     await application.start(recovery);
     chatReady = true;
     const app = application;

@@ -95,6 +95,8 @@ Your workspace starts from one of the examples:
 - [User guide](docs/user-guide/README.md)
 - [Platforms and Docker](docs/platforms.md) · [native setup and operation](docs/native-setup.md)
 - [Contracts](docs/contracts.md) — configuration schema and rules
+- [Features](docs/features/README.md) — one page per finished feature, e.g. the
+  [Claude login](docs/features/claude-login.md) token, alerts and login button
 - [SDK gate and acceptance](docs/acceptance.md) — what is verified and what is still open
 
 ## License

@@ -115,9 +115,35 @@ export async function skillChecks(config: LoadedConfig): Promise<{ checks: Docto
   return { checks, details };
 }
 
+/**
+ * Which login the service uses, never its value. A long-lived token is only checked to be present: whether the
+ * server still accepts it shows on the first turn. A login file Claude Code cleared after the server refused
+ * its refresh token reads CLAUDE_LOGIN_REVOKED.
+ */
+async function claudeLoginCheck(config: LoadedConfig): Promise<DoctorReport["checks"][number]> {
+  const { claudeAuthMode, claudeCredentialsState, claudeOAuthToken } = await import("../agents/claude-auth.js");
+  const component = "claude-login-mode";
+  if (claudeAuthMode(config) === "token") {
+    try {
+      const token = claudeOAuthToken(config)!;
+      return { component, ready: true, code: token.source === "minted" ? "CLAUDE_AUTH_TOKEN_MINTED" : "CLAUDE_AUTH_TOKEN" };
+    } catch { return { component, ready: false, code: "CLAUDE_LOGIN_REQUIRED" }; }
+  }
+  const state = claudeCredentialsState(config);
+  return { component, ready: state === "present",
+    code: state === "present" ? "CLAUDE_AUTH_FILE" : state === "cleared" ? "CLAUDE_LOGIN_REVOKED" : "CLAUDE_LOGIN_REQUIRED" };
+}
+
 /** Zero-inference Claude Code readiness: pinned version, service login and the configured models. */
 async function claudeChecks(config: LoadedConfig, factory?: ClaudeHostFactory): Promise<DoctorReport["checks"]> {
   const checks: DoctorReport["checks"] = [];
+  checks.push(await claudeLoginCheck(config));
+  const settings = config.config.claudeCode;
+  const { remoteLoginSupported } = await import("./claude-login.js");
+  checks.push({ component: "claude-login-alerts", ready: true,
+    count: new Set([config.config.ownerId, ...settings?.loginAlertUserIds ?? [], ...settings?.loginUserIds ?? []]).size,
+    code: !settings?.loginUserIds?.length ? "CLAUDE_LOGIN_BUTTON_OFF"
+      : remoteLoginSupported() ? "CLAUDE_LOGIN_BUTTON_READY" : "CLAUDE_LOGIN_BUTTON_LINUX_ONLY" });
   const { CLAUDE_CODE_VERSION } = await import("../agents/claude-env.js");
   const { catalogOptions, claudeModels, supervisedClaudeHost } = await import("../agents/claude.js");
   let host: Awaited<ReturnType<ClaudeHostFactory>> | undefined;
