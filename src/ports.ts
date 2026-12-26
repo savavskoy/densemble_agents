@@ -153,6 +153,11 @@ export interface ModuleConversationStore {
   setModel(sessionId: string, model: string, now?: number): boolean;
   /** Counts one completed turn. */
   turned(sessionId: string, now?: number): void;
+  /**
+   * Moves a conversation to another workspace; its provider session belongs to the old one, so the next turn starts a
+   * fresh one there.
+   */
+  moveWorkspace(sessionId: string, workspace: string, now?: number): boolean;
 }
 export interface Recovery {
   interruptedRuns: Run[];

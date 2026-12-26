@@ -514,7 +514,10 @@ runtimeDataPath/modules/notices.json { version: 1, modules: { <id>: { notified: 
 - Each (module, key, agent) has its own session, recorded in the state table
   `module_conversations`, with the owner, the agent's bot and a synthetic chat id
   (`-(8e15 + seq)`), so it never shares an engine slot, history, inbox or outbox with a Telegram
-  chat. The workspace is the owner's; the engine is fixed when the conversation is created, like a
+  chat. The workspace is the one a new owner's Telegram session of the agent's bot starts in (an
+  agent from its own `agentSource` workspace works there, else the service workspace), so abilities
+  guarded by workspace, such as `reels`, behave as in Telegram; a conversation recorded in another
+  workspace moves there and starts a fresh engine session. The engine is fixed when the conversation is created, like a
   session, and the model is the bot's `model`, else the engine's default, until the module sets
   another.
 - `ctx.agents.models(agentId, conversation)` (spec 005 FR-032) returns `{ ok: true, current,

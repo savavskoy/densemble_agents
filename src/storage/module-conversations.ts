@@ -48,5 +48,10 @@ export function moduleConversationStore(db: Connection): ModuleConversationStore
     turned(sessionId, now = Date.now()) {
       db.exec("UPDATE module_conversations SET turns=turns+1,updated_at=? WHERE session_id=?", now, sessionId);
     },
+    moveWorkspace(sessionId, workspace, now = Date.now()) {
+      if (!isAbsolute(workspace)) throw new StateError("INVALID_MODULE_CONVERSATION");
+      return db.exec("UPDATE module_conversations SET workspace=?,provider_session_id=NULL,updated_at=? WHERE session_id=?",
+        workspace, now, sessionId) > 0;
+    },
   };
 }

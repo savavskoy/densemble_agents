@@ -6,6 +6,7 @@ import type { ConversationModels, ConverseRequest, ConverseResult, ModuleAgentsB
   SetModelResult } from "../modules/contract.js";
 import type { DiagnosticSink, StateStore } from "../ports.js";
 import type { WorkspaceGate } from "./workspace-gate.js";
+import { defaultSessionWorkspace } from "./workspace-commands.js";
 
 /** Spec 005 FR-030: a turn longer than this is stopped. */
 export const CONVERSATION_TURN_TIMEOUT_MS = 15 * 60_000;
@@ -84,8 +85,18 @@ export function createConversations(options: ConversationOptions): Conversations
     return { bot, engine, model, existing };
   }
 
-  function ensure(caller: ModuleChatCaller, agentId: string, conversation: string, engine: EngineId, model: string) {
-    return store.moduleConversations.ensure(caller.id, conversation, { agentId, engine, model, workspace: config.config.workspacePath });
+  /**
+   * The workspace the agent works in for the owner, as a new Telegram session of its bot would start (`defaultSessionWorkspace`):
+   * an agent defined in its own workspace works there, so module abilities guarded by workspace (e.g. `reels`) behave the same
+   * on the board as in Telegram.
+   */
+  function workspaceOf(botId: string): string {
+    return defaultSessionWorkspace({ ...config.config, agents: config.agents },
+      { ownerId: config.config.ownerId, botId, chatId: 0, topicId: null });
+  }
+
+  function ensure(caller: ModuleChatCaller, agentId: string, conversation: string, engine: EngineId, model: string, workspace: string) {
+    return store.moduleConversations.ensure(caller.id, conversation, { agentId, engine, model, workspace });
   }
 
   async function offered(engine: EngineId): Promise<ModelInfo[] | undefined> {
@@ -107,7 +118,12 @@ export function createConversations(options: ConversationOptions): Conversations
     const resolved = settings(caller, request.agentId, request.conversation);
     if ("code" in resolved) return { code: resolved.code };
     const { bot, engine, model, existing } = resolved;
-    const record = existing ?? ensure(caller, request.agentId, request.conversation, engine, model);
+    const workspace = workspaceOf(bot.id);
+    let record = existing ?? ensure(caller, request.agentId, request.conversation, engine, model, workspace);
+    // A conversation started in another workspace (before this rule) moves to the agent's own one.
+    if (record.workspace !== workspace && store.moduleConversations.moveWorkspace(record.sessionId, workspace)) {
+      record = store.moduleConversations.get(caller.id, request.conversation, request.agentId) ?? record;
+    }
     const scope: Scope = { ownerId: config.config.ownerId, botId: bot.id, chatId: record.chatId, topicId: null };
     return { session: {
       id: record.sessionId, conversationId: `module:${caller.id}`, scope, agentId: record.agentId, engine: record.engine,
@@ -220,7 +236,7 @@ export function createConversations(options: ConversationOptions): Conversations
         if (closing) return { ok: false, code: "MODULE_CONVERSATION_UNAVAILABLE" };
         const resolved = settings(caller, agentId, conversation);
         if ("code" in resolved) return { ok: false, code: resolved.code };
-        const record = resolved.existing ?? ensure(caller, agentId, conversation, resolved.engine, model);
+        const record = resolved.existing ?? ensure(caller, agentId, conversation, resolved.engine, model, workspaceOf(resolved.bot.id));
         if (record.model !== model) store.moduleConversations.setModel(record.sessionId, model);
         return { ok: true, model };
       });

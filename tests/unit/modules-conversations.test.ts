@@ -156,6 +156,31 @@ describe("module conversations (spec 005 FR-027–FR-031)", () => {
     expect(h.opened[2]!.session.scope.chatId).not.toBe(open!.session.scope.chatId);
   });
 
+  it("runs in the workspace the agent works in on Telegram, moving an older conversation there", async () => {
+    const h = harness();
+    const turn = h.conversations.converse(caller, ask("перший"), new AbortController().signal);
+    await h.reply(1, "Ок.");
+    await turn;
+    expect(h.opened[0]!.session.workspace).toBe(h.workspace);
+    // The agent now lives in its own workspace (agentSource), as in a deployment where Telegram sessions start there.
+    const own = resolve(h.workspace, "..", "smm");
+    mkdirSync(own, { recursive: true });
+    const canonical = join(own, "AGENT.md");
+    writeFileSync(canonical, "Synthetic testing persona.");
+    h.config.agents = [{ ...h.config.agents[0]!, canonicalPath: canonical, launcherPath: canonical }];
+    h.config.config = { ...h.config.config, workspaces: [{ id: "smm", name: "SMM", access: "private", ownerUserId: 101, path: own,
+      agentIds: ["synthetic-agent"], agentSource: true }] };
+    const moved = h.conversations.converse(caller, ask("рілс"), new AbortController().signal);
+    await h.reply(2, "Ок.");
+    await moved;
+    expect(h.opened[1]!.session).toMatchObject({ id: h.opened[0]!.session.id, workspace: own, providerSessionId: null });
+    expect(h.store.moduleConversations.get("content", "post:1", "synthetic-agent")?.workspace).toBe(own);
+    const fresh = h.conversations.converse(caller, ask("дошка", "board:x:1"), new AbortController().signal);
+    await h.reply(3, "Ок.");
+    await fresh;
+    expect(h.opened[2]!.session.workspace).toBe(own);
+  });
+
   it("refuses agents not allowed for the module and invalid input, without running anything", async () => {
     const h = harness();
     const signal = new AbortController().signal;
