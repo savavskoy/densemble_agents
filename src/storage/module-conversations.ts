@@ -23,6 +23,12 @@ export function moduleConversationStore(db: Connection): ModuleConversationStore
       const row = find(moduleId, key, agentId);
       return row ? record(row) : null;
     },
+    byChatId(chatId) {
+      const seq = -chatId - CHAT_ID_BASE;
+      if (!Number.isSafeInteger(seq) || seq <= 0) return null;
+      const row = db.one("SELECT * FROM module_conversations WHERE seq=?", seq);
+      return row ? record(row) : null;
+    },
     ensure(moduleId, key, options, now = Date.now()) {
       if (!moduleId || !key || !options.agentId.trim() || !options.model.trim() || !isAbsolute(options.workspace) ||
           !engineIds.includes(options.engine)) throw new StateError("INVALID_MODULE_CONVERSATION");

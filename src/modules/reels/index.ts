@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { basename, join } from "node:path";
 import { z } from "zod";
 import {
-  checkedPath, checkWhisperModel, currentPlatform, errorCode, isWithin, ModuleError, runManagedProcess,
+  checkedPath, checkWhisperModel, currentPlatform, errorCode, isWithin, ModuleError, runManagedProcess, withActivity,
   type AbilityCall, type AbilityResult, type Json, type ModuleCheck, type ModuleContext, type ModuleDefinition,
   type ModuleInstance, type ProcessControl, type ProcessRunner,
 } from "../core-api.js";
@@ -47,7 +47,7 @@ export const module: ModuleDefinition<ReelsConfig, ReelsApi> = {
   platforms: ["darwin", "linux"],
   requires: ["recordings"],
   settings: reelsSchema,
-  abilities: [
+  abilities: withActivity([
     { name: "reels_prepare", description: "Fetch a YouTube video or take a video file from the owner's workspace and transcribe it " +
       "(timecodes, speakers) in the background; you are woken when it is ready or failed.",
     input: z.object({ source: z.string().trim().min(1).max(2_000), fresh: z.boolean().optional(),
@@ -73,7 +73,12 @@ export const module: ModuleDefinition<ReelsConfig, ReelsApi> = {
     }).strict()).min(1).max(100) }).strict() },
     { name: "reels_status", description: "Progress of reels jobs (stage, percent, time left, failures) and the prepared videos.",
       input: z.object({ video: z.string().trim().min(1).max(40).optional() }).strict(), readOnly: true },
-  ],
+  ], {
+    reels_prepare: (input) => typeof input.source === "string" && /youtu/.test(input.source)
+      ? "Завантажую відео з YouTube і запускаю транскрипцію" : "Запускаю транскрипцію відео",
+    reels_transcript: "Читаю транскрипт відео", reels_transcript_fix: "Виправляю транскрипт", reels_status: "Перевіряю стан відео і задач",
+    reels_cut: (input) => `Нарізаю рілси${Array.isArray(input.reels) ? ` (${input.reels.length})` : ""}`, reels_frame: "Дивлюся кадр відео",
+  }),
   reasons: {
     REELS_FOLDER_OUTSIDE_WORKSPACE: { cause: "Папка рілсів лежить поза вашими робочими просторами.",
       fix: "Вкажіть у modules.reels.settings.folder папку всередині робочого простору (наприклад, <workspace>/raw/reels) і виконайте make restart." },
@@ -286,7 +291,8 @@ async function startReels(ctx: ModuleContext<ReelsConfig>): Promise<ModuleInstan
       await ctx.chat.wake(job.scope, `Video ${job.videoId} (${timecode(durationSeconds)}) is prepared: ` +
         `${timed?.phrases.length ?? 0} phrases, speakers: ${timed?.speakers.join(", ") || "none"}` +
         `${result.speakers === "unavailable" ? " (speaker separation failed, every phrase is labelled Speaker)" : ""}. ` +
-        `${languages ? twoLanguageNote(languages, glossary!, passes) : ""}Read it with reels_transcript.`, `prepare:${job.id}`);
+        `${languages ? twoLanguageNote(languages, glossary!, passes) : ""}Read it with reels_transcript. ` +
+        `Files: video ${media}, transcript ${result.transcript} (keep them in a content elephant on request).`, `prepare:${job.id}`);
     } catch (error) {
       const code = ctx.signal.aborted ? "REELS_INTERRUPTED" : errorCode(error, "REELS_PREPARE_FAILED");
       const stage = job.stage === "queued" ? "start" : job.stage;

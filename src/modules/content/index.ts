@@ -6,6 +6,7 @@ import { abilities, invokeAbility } from "./abilities.js";
 import { backup } from "./core/backup.js";
 import { Board } from "./core/board.js";
 import { BoardChat, PostChat } from "./core/chat.js";
+import { ContentInbox } from "./core/inbox.js";
 import { Editor } from "./core/editor.js";
 import { FileStore } from "./core/files.js";
 import { Notices } from "./core/notices.js";
@@ -94,6 +95,7 @@ export const module: ModuleDefinition<ContentSettings, undefined> = {
     const storage = new Storage({ board, files, reels: () => context.optional<ReelsApi>("reels"), root: context.dataPath,
       freeBelow: settings.freeDiskPercent / 100, record });
     views.fetching = (materialId) => storage.fetchingNow(materialId);
+    views.activity = (id) => chat.activity(id);
     const key = await boardKey(context.dataPath);
     const { auth, web: { publicUrl } } = settings;
     let signIn;
@@ -142,7 +144,13 @@ export const module: ModuleDefinition<ContentSettings, undefined> = {
     notices.start((task) => context.run(task));
     storage.start((task) => context.run(task));
 
+    // Notes, texts and files other modules send to a board, post or idea conversation (reels: transcript ready, cut reels).
+    const inbox = new ContentInbox({ board, chat, boardChat, files, owner, record,
+      person: (email, space) => ({ kind: "person", email, name: views.nameOf(`person:${email}`, space) }),
+      keepOne: (spaceId, stored) => storage.keepOne(spaceId, stored), probe: (file) => editor.probe(file) });
+
     return {
+      conversation: inbox,
       invoke: (name, args, call) => invokeAbility({ db, board, views, files, storage, link: () => web.link(), editor, probe: (file) => editor.probe(file),
         socialAccounts: () => context.optional<SocialApi>("social")?.accounts?.(),
         speakerOf: (conversation) => chat.speakerOf(conversation) ?? boardChat.speakerOf(conversation) }, name, args, call),

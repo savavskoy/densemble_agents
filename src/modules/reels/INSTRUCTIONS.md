@@ -7,7 +7,10 @@ Times are accepted as `HH:MM:SS`, `MM:SS`, `SS` (fractions with `.` or `,` allow
 the owner's name when their voice was recognised, `Speaker N` for other voices (numbered by first
 appearance), or `Speaker` when voices could not be separated.
 
-Background notes arrive as your own new turn starting with `[Densemble module reels]`.
+Background notes arrive as your own new turn starting with `[Densemble module reels]`, in the chat the work was
+started from: Telegram, or the content board's chat or a post's chat; cut reels are sent there too. A note that a
+video is prepared names its video and transcript files: offer to keep them in the content elephant they belong to
+(see the content instructions).
 
 ## reels_prepare
 

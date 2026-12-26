@@ -3,6 +3,7 @@ import { columnsOf, commentLimit, DONE_FILES_DAYS, type Actor, type Direction, t
   type Space } from "../model/types.js";
 import { VERTICAL, videoNetwork, videoWarnings } from "../model/video.js";
 import { firstCommentOf, textOf, titleOf, type Board, type PostDetail, type Role } from "./board.js";
+import type { ConverseActivity } from "../../core-api.js";
 
 /** What an untitled post or idea is called until its first text names it. */
 const UNTITLED = "Без назви";
@@ -17,6 +18,8 @@ export class Views {
   private readonly rendering: (variantId: string) => number | undefined;
   /** Spec 021: a freed file is being downloaded back from its source. */
   fetching: (materialId: string) => boolean = () => false;
+  /** What the agent is doing now about a post or idea (its running turn's steps); set by the module. */
+  activity: (id: string) => ConverseActivity | undefined = () => undefined;
 
   /**
    * `addsComment`: `social` adds the account's first comment itself (spec 017); `rendering`: the percent of a variant
@@ -52,7 +55,7 @@ export class Views {
     return {
       id: idea.id, title: idea.title || UNTITLED, body: idea.body, source: idea.source, author: idea.author, authorName: this.nameOf(idea.author, space),
       state: idea.state, proposed: idea.proposed, createdAt: idea.createdAt, openItems: items.filter((item) => !item.done).length, posts: posts.length,
-      thinking: this.thinking(idea.id),
+      thinking: this.thinking(idea.id), ...withActivity(this.activity(idea.id)),
       elephants: [...(elephants ?? (await this.board.ideaElephants([idea.id])).get(idea.id) ?? [])],
     };
   }
@@ -242,10 +245,16 @@ export class Views {
       files: await this.files(detail.post, detail.idea, detail.materials),
       allowed: this.allowed(detail, actor, role),
       agentThinking: this.thinking(detail.post.id),
+      ...withActivity(this.activity(detail.post.id)),
     };
   }
 
   message(code: string): string {
     return describe(code);
   }
+}
+
+/** A running turn's steps for the page, with the server's clock so the page counts times from its own. */
+export function withActivity(activity: ConverseActivity | undefined): { agentActivity?: ConverseActivity & { now: number } } {
+  return activity === undefined ? {} : { agentActivity: { ...activity, now: Date.now() } };
 }

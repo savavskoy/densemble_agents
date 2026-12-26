@@ -11,7 +11,7 @@ import { z } from "zod";
 import { authorizedWorkspace, DEFAULT_WORKSPACE_ID, linkedWorkspaces, ownerLabel, type AgentDefinition, type LoadedConfig } from "../config/index.js";
 import type { ModelInfo, RequestAnswer, RequestPayload, RunIdentity, RuntimeCommand, RuntimeEvent, Scope, Session } from "../domain.js";
 import { scopeKey } from "../domain.js";
-import type { DiagnosticSink } from "../ports.js";
+import type { DiagnosticSink, OpenedSession } from "../ports.js";
 import { opaqueId, sanitizeParameters } from "../permissions/index.js";
 import type { ControlledRuntime, ControlledSessionOptions, ProactivityRequest } from "./contracts.js";
 import { bounded, RuntimeError } from "./contracts.js";
@@ -93,7 +93,7 @@ type Turn = {
   terminal: boolean; cancelling: boolean; resulted: boolean; sent: boolean; errorCode?: string; stopping?: Promise<void>;
 };
 type Slot = {
-  sessionId: string; scope: Scope; host?: ClaudeHost; stoppedHost?: ClaudeHost | undefined; init?: ClaudeInit; opening?: Promise<{ providerSessionId: string }>;
+  sessionId: string; scope: Scope; host?: ClaudeHost; stoppedHost?: ClaudeHost | undefined; init?: ClaudeInit; opening?: Promise<OpenedSession>;
   options?: ControlledSessionOptions; turn?: Turn; requests: Map<string, Waiting>; exportGrants: Set<string>;
   closing: boolean; switching: boolean; closed?: Promise<void>; forcedClose: boolean; unsubscribe?: () => void;
 };
@@ -339,6 +339,18 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions): ClaudeRuntim
       }
       case "assistant":
         if (!message.parent_tool_use_id && message.error) turn.errorCode ??= errorCodes[message.error] ?? "CLAUDE_SERVICE_ERROR";
+        if (message.parent_tool_use_id || !live(slot, turn)) return;
+        for (const block of message.message.content) {
+          if (block.type === "tool_use") emit(slot, { ...turn.identity, kind: "activity", call: block.id, tool: block.name, phase: "start", input: block.input });
+        }
+        return;
+      case "user":
+        if (message.parent_tool_use_id || !live(slot, turn) || typeof message.message.content === "string") return;
+        for (const block of message.message.content) {
+          if (block.type === "tool_result") {
+            emit(slot, { ...turn.identity, kind: "activity", call: block.tool_use_id, tool: "", phase: "end", ok: block.is_error !== true });
+          }
+        }
         return;
       case "rate_limit_event":
         if (message.rate_limit_info.status === "rejected") turn.errorCode ??= "CLAUDE_USAGE_LIMIT";
@@ -648,7 +660,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions): ClaudeRuntim
       const slot = slotFor(session.scope, session.id);
       slot.options = supplied;
       if (slot.init) return { providerSessionId: session.id };
-      slot.opening ??= (async () => {
+      slot.opening ??= (async (): Promise<OpenedSession> => {
         try {
           const provider = session.providerSessionId;
           if (provider && provider !== session.id) throw new RuntimeError("UNOWNED_PROVIDER_SESSION");
@@ -679,7 +691,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions): ClaudeRuntim
           if (expected.some((name) => !init.commands.includes(name))) throw new RuntimeError("CLAUDE_SKILLS_UNAVAILABLE");
           if (slot.closing || supplied.signal?.aborted) throw new RuntimeError("SESSION_OPEN_CANCELLED");
           slot.init = init;
-          return { providerSessionId: session.id };
+          return { providerSessionId: session.id, resumed: history };
         } catch (error) {
           await close(slot);
           // A close that raced ahead of host creation found no host; stop the late one here.

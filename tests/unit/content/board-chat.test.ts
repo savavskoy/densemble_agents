@@ -76,6 +76,10 @@ describe("board chat (spec 019)", () => {
     await again.idle();
     expect(h.agents.asked.map((request) => request.conversation)).toEqual([`board:${chat.id}:1`, `board:${chat.id}:1`]);
 
+    // The earlier session goes with each message, for an engine that does not keep conversations.
+    expect(h.agents.asked[0]!.history).toBeUndefined();
+    expect(h.agents.asked[1]!.history).toEqual([{ speaker: "Owner", text: "Перше" }, { speaker: "beast", text: "Зроблено." }]);
+
     const next = await again.newSession(youtube, reopened.chat);
     expect(next.session).toBe(2);
     expect((await board.boardChat(OWNER, youtube.id)).messages).toEqual([]);

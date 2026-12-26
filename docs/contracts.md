@@ -114,7 +114,10 @@ explicitly if launched from elsewhere.
   the workspace(s), `~/.claude`, the Copilot home, the Cursor home, data, config and
   secrets. Optional `persistSessions: false` stops Claude Code from keeping
   transcripts: a session remembers its conversation only while its process lives and
-  starts over after a restart (no `SESSION_HISTORY_MISSING`). A persona may be bound
+  starts over after a restart (no `SESSION_HISTORY_MISSING`). It is a deliberate privacy
+  choice of some deployments (conversations must not sit on disk), not a misconfiguration:
+  module conversations, whose process ends after every turn, stay whole because the module
+  hands back its own history (`ConverseRequest.history`). A persona may be bound
   once per engine. `botEngine(config, botId)` resolves the effective engine.
 - Optional `oauthTokenSecret` (in `claudeCode`) is a `secrets.local.json` reference to a
   long-lived `claude setup-token` token. It must resolve at load; it is read again each time a
@@ -501,6 +504,14 @@ runtimeDataPath/modules/notices.json { version: 1, modules: { <id>: { notified: 
   `module:<id>:<dedupKey>`; a wake's synthetic update id is derived from it). Before the
   application is ready, while stopping, after the module stops, or when the bridge throws
   (`MODULE_CHAT_FAILED`) it returns `false`.
+- An ability called in a module's own conversation (below) gets that conversation's synthetic
+  scope. `ctx.chat` calls on such a scope never reach Telegram: the host hands them to the
+  owning module's `ModuleInstance.conversation` inbox (`wake`, `send`, `sendFile` with
+  `{ key, agentId, workspace }`), once per `dedupKey` (kept in memory), when the
+  conversation's agent is one of the caller's `modules.<id>.agents`; otherwise, or when the
+  owning module has no inbox or is not ready, `false` (`MODULE_CHAT_REFUSED`). The `content`
+  inbox runs a wake as the agent's own turn in the board chat (its current session), a post's
+  chat or an idea, and shows texts and files there.
 
 ### Module conversations
 
@@ -510,14 +521,22 @@ runtimeDataPath/modules/notices.json { version: 1, modules: { <id>: { notified: 
   `MODULE_NOT_PERMITTED` (agent not in `modules.<id>.agents`), `MODULE_INPUT_INVALID` (key, empty
   or over 32,000 characters, speaker or place not one line), `MODULE_CONVERSATION_UNAVAILABLE`
   (not ready, stopping), `MODULE_CONVERSATION_TIMEOUT` (15 minutes), `MODULE_CONVERSATION_STOPPED`
-  (the module, the caller's signal or the service stopped it) or an engine code.
+  (the module, the caller's signal or the service stopped it) or an engine code. An optional third
+  argument `onActivity(activity)` gets the turn's steps (`{ startedAt, steps: [{ label, state:
+  running|done|failed, startedAt, endedAt? }] }`) each time a tool call of the main agent starts
+  or ends; the `content` board shows them under «пише…» in its chats.
 - Each (module, key, agent) has its own session, recorded in the state table
   `module_conversations`, with the owner, the agent's bot and a synthetic chat id
   (`-(8e15 + seq)`), so it never shares an engine slot, history, inbox or outbox with a Telegram
   chat. The workspace is the one a new owner's Telegram session of the agent's bot starts in (an
   agent from its own `agentSource` workspace works there, else the service workspace), so abilities
   guarded by workspace, such as `reels`, behave as in Telegram; a conversation recorded in another
-  workspace moves there and starts a fresh engine session. The engine is fixed when the conversation is created, like a
+  workspace moves there and starts a fresh engine session. A turn opens the engine and closes it
+  after the answer; when the engine opens without the conversation's earlier turns
+  (`open()` returns `resumed: false`, e.g. Claude Code with `persistSessions: false`), the turn's
+  message is preceded by the module's `history` (oldest first, the newest that fit in 24,000
+  characters), so the agent continues the conversation instead of starting over.
+  The engine is fixed when the conversation is created, like a
   session, and the model is the bot's `model`, else the engine's default, until the module sets
   another.
 - `ctx.agents.models(agentId, conversation)` (spec 005 FR-032) returns `{ ok: true, current,
@@ -911,6 +930,15 @@ confirmed termination and remove only session-deletion artifacts.
 Telegram owns the only durable outbox consumer and maps prompts to the final
 keyboard-bearing chunk. Application only enqueues; terminal transitions call
 `invalidatePreview` to clear cached and remote interim content.
+Engines emit `activity` runtime events (`call`, `tool`, `phase: start|end`, raw `input`, `ok`) for
+the main agent's tool calls (Claude Code `tool_use`/`tool_result`, Copilot
+`tool.execution_start/complete`, Cursor `tool-call-started/completed`). `application/activity.ts`
+labels them in Ukrainian («Шукаю в інтернеті: …», «Читаю файл x.md», «Виконую команду: ffmpeg»):
+only file names, hosts and program names, never paths or command arguments; module abilities by
+their `AbilitySpec.activity` (`ModuleHost.activityLabel`, «Модуль <id>: <verb>» without one). The
+run's `⏳` preview is the progress text (`renderActivity`: total time, the newest eight steps with
+times, the running one marked, then the answer so far), refreshed every
+`progressIntervalMs` (5 s) so its times move, and deleted when the answer arrives.
 `DiagnosticSink.record` accepts fixed codes and non-object metadata, not prompts.
 
 Bootstrap/process locking, runtime ownership and permission callbacks, ordered

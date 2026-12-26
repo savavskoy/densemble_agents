@@ -121,6 +121,7 @@ export async function startService(config: LoadedConfig, options: { shutdownTime
       runtimeDataPath: config.config.runtimeDataPath, diagnostics,
       chat: () => ready()?.moduleChat,
       agents: () => ready() ? conversations : undefined,
+      conversationOf: (scope) => closing ? undefined : store?.moduleConversations.byChatId(scope.chatId),
       // The store opens after the host is created and before modules start.
       jobs: () => closing ? undefined : store?.moduleJobs });
     modules = host;
@@ -165,6 +166,7 @@ export async function startService(config: LoadedConfig, options: { shutdownTime
     // A valid scope no chat uses: module conversations take -(8e15 + seq) with seq >= 1.
     const catalogScope: Scope = { ownerId: config.config.ownerId, botId: "module-catalog", chatId: -8e15, topicId: null };
     conversations = createConversations({ config, store, runtime, diagnostics, gate,
+      abilityLabel: (name, input) => host.activityLabel(name, input),
       catalog: async (engine) => {
         const target = engine === "copilot" ? undefined : engines[engine];
         if (!target) throw new Error("MODEL_LIST_UNAVAILABLE");

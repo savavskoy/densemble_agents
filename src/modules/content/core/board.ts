@@ -1698,11 +1698,13 @@ export class Board {
   }
 
   /** The agent's answer, or a note about it, in a post's chat; nothing when the post is gone (FR-012). */
-  async chatNote(postId: string, agentId: string | null, text: string): Promise<void> {
+  /** `attachments`: materials of the post's idea shown with the note (e.g. reels cut for the post). */
+  async chatNote(postId: string, agentId: string | null, text: string, attachments: readonly string[] = []): Promise<void> {
     const post = await this.postById(postId);
     if (post === undefined) return;
-    await this.db.query("insert into comments (id, post_id, idea_id, author, text, for_agent, created_at) values ($1, $2, $3, $4, $5, false, $6)",
-      [id("c"), post.id, post.ideaId, agentId === null ? "content" : `agent:${agentId}`, text.slice(0, 20_000), this.now()]);
+    await this.db.query(`insert into comments (id, post_id, idea_id, author, text, for_agent, created_at, attachments)
+      values ($1, $2, $3, $4, $5, false, $6, $7::jsonb)`,
+    [id("c"), post.id, post.ideaId, agentId === null ? "content" : `agent:${agentId}`, text.slice(0, 20_000), this.now(), json([...attachments])]);
   }
 
   /** The agent's answer about an idea, kept with the idea. */
@@ -1718,6 +1720,11 @@ export class Board {
   }
 
   /** How many messages people wrote to the agent in a post's chat. */
+  /** A post's chat, oldest first: what its agent is reminded of when its engine did not keep the conversation. */
+  async postChat(postId: string): Promise<Comment[]> {
+    return (await this.db.query("select * from comments where post_id = $1 order by created_at, id", [postId])).map(toComment);
+  }
+
   async messagesToAgent(postId: string): Promise<number> {
     const [row] = await this.db.query<{ n: number }>("select count(*) as n from comments where post_id = $1 and for_agent", [postId]);
     return Number(row?.n ?? 0);
@@ -1779,6 +1786,17 @@ export class Board {
     await this.db.query(`insert into board_messages (id, chat_id, session, author, text, created_at, attachments)
       select $1, $2, $3, $4, $5, greatest($6::bigint, coalesce(max(created_at) + 1, 0)), $7::jsonb from board_messages where chat_id = $2`,
       [id("bm"), chatId, session, author, text.slice(0, 20_000), this.now(), json([...new Set(attachments)])]);
+  }
+
+  /** A board chat by id with its current session; undefined when it is gone with its space. */
+  async boardChatById(chatId: string): Promise<BoardChatRow | undefined> {
+    const [row] = await this.db.query("select * from board_chats where id = $1", [chatId]);
+    return row === undefined ? undefined : { id: String(row.id), spaceId: String(row.space_id), person: String(row.person), session: num(row.session) };
+  }
+
+  /** An idea by id, for deliveries to its conversation; undefined when it is gone. */
+  async ideaById(ideaId: string): Promise<Idea | undefined> {
+    try { return await this.ideaRow(ideaId); } catch { return undefined; }
   }
 
   /** The chat's current session; undefined when the chat is gone with its space. */

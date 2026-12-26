@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { ControlledRuntime, ControlledSessionOptions } from "../../src/agents/contracts.js";
 import { invokeGuarded } from "../../src/agents/module-tools.js";
-import { createConversations } from "../../src/application/conversations.js";
+import { createConversations, withHistory } from "../../src/application/conversations.js";
 import { createWorkspaceGate } from "../../src/application/workspace-gate.js";
 import type { LoadedConfig } from "../../src/config/index.js";
 import type { RuntimeCommand } from "../../src/domain.js";
@@ -179,6 +179,51 @@ describe("module conversations (spec 005 FR-027–FR-031)", () => {
     await h.reply(3, "Ок.");
     await fresh;
     expect(h.opened[2]!.session.workspace).toBe(own);
+  });
+
+  it("restores the conversation from the module's history when the engine did not keep it", async () => {
+    const h = harness();
+    const history = [{ speaker: "Owner", text: "Зроби чернетку з 1 Reel" }, { speaker: "synthetic-agent", text: "Запустив транскрипцію." }];
+    h.runtime.open.mockImplementationOnce(async (options: ControlledSessionOptions) => {
+      h.opened.push(options);
+      return { providerSessionId: `densemble-${options.session.id}`, resumed: false };
+    });
+    const lost = h.conversations.converse(caller, { ...ask("завис?"), history }, new AbortController().signal);
+    await h.reply(1, "Ні, транскрипція йде.");
+    await lost;
+    const text = (h.sends()[0]!.input as { text: string }).text;
+    expect(text).toContain("Earlier messages of this conversation");
+    expect(text.indexOf("Owner: Зроби чернетку з 1 Reel")).toBeLessThan(text.indexOf("synthetic-agent: Запустив транскрипцію."));
+    expect(text.endsWith("Owner: завис?")).toBe(true);
+    // An engine that kept the conversation is never handed it again.
+    const kept = h.conversations.converse(caller, { ...ask("а тепер?"), history }, new AbortController().signal);
+    await h.reply(2, "Ок.");
+    await kept;
+    expect((h.sends()[1]!.input as { text: string }).text).toBe("Owner: а тепер?");
+  });
+
+  it("reports the turn's steps with module labels while it runs, and only the main agent's", async () => {
+    const h = harness();
+    const seen: string[][] = [];
+    const turn = h.conversations.converse(caller, ask("зроби"), new AbortController().signal,
+      (activity) => seen.push(activity.steps.map((step) => `${step.state} ${step.label}`)));
+    await until(() => h.sends().length === 1);
+    const send = h.sends()[0]!;
+    h.opened[0]!.onEvent({ ...send.identity, kind: "activity", call: "a", tool: "WebSearch", phase: "start", input: { query: "свята" } });
+    h.opened[0]!.onEvent({ ...send.identity, kind: "activity", call: "a", tool: "", phase: "end", ok: true });
+    h.opened[0]!.onEvent({ ...send.identity, runId: "other", kind: "activity", call: "b", tool: "Read", phase: "start" });
+    await h.reply(1, "Ок.");
+    await turn;
+    expect(seen).toEqual([["running Шукаю в інтернеті: «свята»"], ["done Шукаю в інтернеті: «свята»"]]);
+  });
+
+  it("keeps only the newest history that fits", () => {
+    const history = Array.from({ length: 100 }, (_, index) => ({ speaker: "Owner", text: `${index} ${"x".repeat(500)}` }));
+    const text = withHistory("Owner: далі", history);
+    expect(text).toContain("Owner: 99 ");
+    expect(text).not.toContain("Owner: 0 ");
+    expect(text.length).toBeLessThan(26_000);
+    expect(withHistory("Owner: привіт", [])).toBe("Owner: привіт");
   });
 
   it("refuses agents not allowed for the module and invalid input, without running anything", async () => {

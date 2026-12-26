@@ -2,7 +2,7 @@ import { z } from "zod";
 import { postInputSchema } from "./model/post.js";
 import { describe, reasonFor, SocialError } from "./model/reasons.js";
 import type { PostState } from "./model/types.js";
-import type { AbilityCall, AbilityResult, AbilitySpec, Json } from "../core-api.js";
+import { withActivity, type AbilityCall, type AbilityResult, type AbilitySpec, type Json } from "../core-api.js";
 import { OWNER_LOCAL, textStart, type SocialService } from "./core/service.js";
 import type { PostRecord } from "./core/store.js";
 import { join } from "node:path";
@@ -26,7 +26,15 @@ const schemas = {
   social_export_stats: z.object({ account: accountId, from: at, to: at }).strict(),
 } as const;
 
-export const abilities: readonly AbilitySpec[] = [
+/** What people see while the agent calls each ability (core `AbilitySpec.activity`). */
+const LABELS: Readonly<Record<string, AbilitySpec["activity"]>> = {
+  social_accounts: "Дивлюся акаунти соцмереж", social_schedule: "Ставлю пост у розклад соцмереж", social_posts: "Дивлюся заплановані пости",
+  social_cancel: "Скасовую публікацію", social_reschedule: "Переношу публікацію", social_preview: "Готую прев'ю поста",
+  social_health: "Перевіряю соцмережі", social_export_history: "Вивантажую історію публікацій", social_export_stats: "Вивантажую статистику",
+  social_import_export: "Імпортую дані соцмереж",
+};
+
+export const abilities: readonly AbilitySpec[] = withActivity([
   { name: "social_accounts", readOnly: true, input: schemas.social_accounts,
     description: "List the social accounts you may use, with network, display name, last known state and the network's limits (text length, media, formatting)." },
   { name: "social_preview", readOnly: true, input: schemas.social_preview,
@@ -47,7 +55,7 @@ export const abilities: readonly AbilitySpec[] = [
     description: "Import an export file the owner made by hand (LinkedIn data archive or analytics export, Telegram Desktop channel export) so history and statistics can use it. The file must be inside the workspace." },
   { name: "social_export_stats", readOnly: true, input: schemas.social_export_stats,
     description: "Write per-post statistics for a period, the follower count when the network gives it, and the module's own snapshots at +1h, +1d and +7d, as JSON and Markdown files under social/exports/ in the workspace." },
-];
+], LABELS);
 
 const json = <T>(value: T): Json => JSON.parse(JSON.stringify(value)) as Json;
 

@@ -2,11 +2,12 @@ import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertDisjoint, checkedPath } from "../config/paths.js";
+import type { Scope } from "../domain.js";
 import type { DiagnosticSink, ModuleJobStore } from "../ports.js";
 import {
   errorCode, FIXED_CODE, MODULE_ID, ModuleError,
   type AbilityCall, type AbilityResult, type AbilitySpec, type CoreOffer, type ModuleAgents, type ModuleAgentsBridge,
-  type ModuleChat, type ModuleChatBridge,
+  type ConversationInbox, type ConversationTarget, type ModuleChat, type ModuleChatBridge,
   type ModuleContext, type ModuleDefinition, type ModuleJob, type ModuleSchedule,
   type ModuleEntry, type ModuleHealth, type ModuleInstance, type ModuleReason, type ModuleState, type ModuleStateReport,
 } from "./contract.js";
@@ -56,6 +57,8 @@ export interface ModuleHostOptions {
   chat?: () => ModuleChatBridge | undefined;
   /** Late-bound module conversations: undefined until the application is ready and once the service stops. */
   agents?: () => ModuleAgentsBridge | undefined;
+  /** The module conversation behind a synthetic scope (`ModuleConversationStore.byChatId`); late-bound like `agents`. */
+  conversationOf?: (scope: Scope) => { moduleId: string; key: string; agentId: string; workspace: string } | null | undefined;
   /** Late-bound store of module jobs (`ctx.schedule`); undefined where there is no state store (doctor). */
   jobs?: () => ModuleJobStore | undefined;
   jobPollIntervalMs?: number;
@@ -83,6 +86,8 @@ export interface ModuleHost {
   onChange(listener: (id: string, health: ModuleHealth) => void): () => void;
   /** Abilities of ready modules. */
   abilities(): HostAbility[];
+  /** The label people see while an agent calls this ability (`AbilitySpec.activity`); undefined for other tools. */
+  activityLabel(name: string, input: Record<string, unknown>): string | undefined;
   get(id: string): ModuleView | undefined;
 }
 
@@ -368,23 +373,68 @@ export function createModuleHost(options: ModuleHostOptions): ModuleHost {
     startJobs();
   }
 
+  /** Dedup keys of deliveries into module conversations (`<module>:<dedupKey>`), newest last. */
+  const delivered = new Set<string>();
+  /**
+   * A delivery whose scope is one of a module's own conversations goes to that module's `conversation` inbox, when the
+   * conversation's agent is one of the caller's; undefined for any other scope (it goes to Telegram).
+   */
+  function inboxFor(caller: { id: string; agents: readonly string[] }, scope: Scope):
+    { inbox: ConversationInbox; target: ConversationTarget } | null | undefined {
+    if (scope.chatId >= 0) return undefined;
+    let found;
+    try { found = options.conversationOf?.(scope); } catch { found = undefined; }
+    if (!found) return undefined;
+    const owner = slots.get(found.moduleId);
+    const inbox = owner?.health.state === "ready" ? owner.instance?.conversation : undefined;
+    if (!inbox || !caller.agents.includes(found.agentId)) {
+      sink.record("MODULE_CHAT_REFUSED", { module: caller.id });
+      return null;
+    }
+    return { inbox, target: { key: found.key, agentId: found.agentId, workspace: found.workspace } };
+  }
+  /** True when this key was delivered already; otherwise remembers it (the newest 2,000). */
+  function seen(caller: { id: string }, dedupKey: string): boolean {
+    const key = `${caller.id}:${dedupKey}`;
+    if (delivered.has(key)) return true;
+    delivered.add(key);
+    if (delivered.size > 2_000) delivered.delete(delivered.values().next().value!);
+    return false;
+  }
+
   /** `ModuleChat` of one module: false without a bridge, after its stop, or when the bridge throws. */
   function moduleChat(slot: Slot, signal: AbortSignal): ModuleChat {
     const caller = { id: slot.entry.id, agents: slot.entry.agents };
     const bridge = () => signal.aborted || stopping ? undefined : options.chat?.();
     const failed = () => { sink.record("MODULE_CHAT_FAILED", { module: caller.id }); return false; };
+    /** Delivers into a module conversation; undefined when the scope is not one. */
+    function toConversation(scope: Scope, dedupKey: string, deliver: (inbox: ConversationInbox, target: ConversationTarget) => Promise<boolean>):
+      Promise<boolean> | undefined {
+      const routed = inboxFor(caller, scope);
+      if (routed === undefined) return undefined;
+      if (routed === null || signal.aborted || stopping || !dedupKey.trim()) return Promise.resolve(false);
+      if (seen(caller, dedupKey)) return Promise.resolve(true);
+      return deliver(routed.inbox, routed.target).catch(failed);
+    }
     return {
       send(scope, text, dedupKey) {
+        // Texts are fire-and-forget, as on Telegram's outbox: refused only when the conversation is out of reach.
+        if (inboxFor(caller, scope) === null) return false;
+        if (toConversation(scope, dedupKey, (inbox, target) => inbox.send(target, text))) return true;
         const target = bridge();
         if (!target) return false;
         try { return target.send(caller, scope, text, dedupKey); } catch { return failed(); }
       },
       async sendFile(scope, path, sendOptions) {
+        const routed = toConversation(scope, sendOptions.dedupKey, (inbox, target) => inbox.sendFile(target, path, sendOptions.caption));
+        if (routed) return routed;
         const target = bridge();
         if (!target) return false;
         try { return await target.sendFile(caller, scope, path, sendOptions); } catch { return failed(); }
       },
       async wake(scope, note, dedupKey) {
+        const routed = toConversation(scope, dedupKey, (inbox, target) => inbox.wake(target, `[Densemble module ${caller.id}] ${note}`));
+        if (routed) return routed;
         const target = bridge();
         if (!target) return false;
         try { return await target.wake(caller, scope, note, dedupKey); } catch { return failed(); }
@@ -396,10 +446,10 @@ export function createModuleHost(options: ModuleHostOptions): ModuleHost {
   function moduleAgents(slot: Slot, signal: AbortSignal): ModuleAgents {
     const caller = { id: slot.entry.id, agents: slot.entry.agents };
     return {
-      async converse(request, turnSignal) {
+      async converse(request, turnSignal, onActivity) {
         const target = signal.aborted || stopping ? undefined : options.agents?.();
         if (!target) return { ok: false, code: "MODULE_CONVERSATION_UNAVAILABLE" };
-        try { return await target.converse(caller, request, turnSignal ? AbortSignal.any([signal, turnSignal]) : signal); }
+        try { return await target.converse(caller, request, turnSignal ? AbortSignal.any([signal, turnSignal]) : signal, onActivity); }
         catch {
           sink.record("MODULE_CONVERSATION_FAILED", { module: caller.id });
           return { ok: false, code: "MODULE_CONVERSATION_UNAVAILABLE" };
@@ -681,6 +731,18 @@ export function createModuleHost(options: ModuleHostOptions): ModuleHost {
         (slot.definition?.abilities ?? []).map((spec): HostAbility => ({
           moduleId: slot.entry.id, spec, invoke: (args, call) => invoke(slot, spec, args, call),
         })));
+    },
+    activityLabel(name, input) {
+      for (const slot of slots.values()) {
+        const spec = slot.definition?.abilities?.find((ability) => ability.name === name);
+        if (!spec) continue;
+        if (typeof spec.activity === "string") return spec.activity;
+        if (spec.activity) {
+          try { const label = spec.activity(input); if (label.trim()) return label; } catch { /* the generic label below */ }
+        }
+        return `Модуль ${slot.entry.id}: ${name.slice(slot.entry.id.length + 1).replace(/_/g, " ")}`;
+      }
+      return undefined;
     },
     get(id) {
       const slot = slots.get(id);

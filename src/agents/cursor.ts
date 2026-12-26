@@ -7,7 +7,7 @@ import { isWithin } from "../config/paths.js";
 import { authorizedWorkspace, DEFAULT_WORKSPACE_ID, linkedWorkspaces, ownerLabel, type AgentDefinition, type LoadedConfig } from "../config/index.js";
 import type { ModelInfo, RunIdentity, RuntimeCommand, RuntimeEvent, Scope, Session } from "../domain.js";
 import { scopeKey } from "../domain.js";
-import type { DiagnosticSink } from "../ports.js";
+import type { DiagnosticSink, OpenedSession } from "../ports.js";
 import type { ControlledRuntime, ControlledSessionOptions, ProactivityRequest } from "./contracts.js";
 import { bounded, RuntimeError } from "./contracts.js";
 import { proactivityRequestSchema } from "./copilot.js";
@@ -78,6 +78,8 @@ export interface CursorAgentHandle {
   agentId: string;
   send(input: { text: string; images: { data: string; mimeType: string }[] }, hooks: {
     model: string; onText: (chunk: string) => void;
+    /** A tool call starting or ending; `ok` on the end. */
+    onTool?: (call: { id: string; tool: string; phase: "start" | "end"; input?: unknown; ok?: boolean }) => void;
   }): Promise<CursorRunHandle>;
   close(): Promise<void>;
 }
@@ -108,7 +110,7 @@ interface Slot {
   /** Model the next send must use. `/model` updates it without opening a new agent. */
   model?: string;
   options?: ControlledSessionOptions;
-  opening?: Promise<{ providerSessionId: string }>;
+  opening?: Promise<OpenedSession>;
   closed?: Promise<void>;
   turn?: Turn;
   closing: boolean;
@@ -250,6 +252,11 @@ export async function createCursorGateway(config: LoadedConfig): Promise<CursorG
               model: { id: hooks.model },
               onDelta: ({ update }: { update: InteractionUpdate }) => {
                 if (update.type === "text-delta") hooks.onText(update.text);
+                else if (update.type === "tool-call-started" || update.type === "tool-call-completed") {
+                  const call = update.toolCall as { type?: string; args?: unknown; result?: { status?: string } };
+                  hooks.onTool?.({ id: update.callId, tool: String(call.type ?? "tool"), phase: update.type === "tool-call-started" ? "start" : "end",
+                    ...(update.type === "tool-call-started" ? { input: call.args } : { ok: call.result?.status !== "error" }) });
+                }
               },
             },
           );
@@ -479,7 +486,7 @@ export function createCursorRuntime(options: CursorRuntimeOptions): ControlledRu
           slot.preface = built.preface;
           slot.introduced = Boolean(resumeId);
           slot.model = session.appliedModel;
-          return { providerSessionId: agent.agentId };
+          return { providerSessionId: agent.agentId, resumed: Boolean(resumeId) };
         } catch (error) {
           await close(slot);
           throw error;
@@ -533,7 +540,9 @@ export function createCursorRuntime(options: CursorRuntimeOptions): ControlledRu
       const model = slot.model;
       if (!model) throw new RuntimeError("RUNTIME_SESSION_NOT_READY");
       const text = slot.introduced ? command.input.text : `${slot.preface}\n\n# User message\n${command.input.text}`;
-      const run = await slot.agent.send({ text, images }, { model, onText: (chunk) => noteText(slot, turn, chunk) });
+      const run = await slot.agent.send({ text, images }, { model, onText: (chunk) => noteText(slot, turn, chunk),
+        onTool: (call) => { if (live(slot, turn)) emit(slot, { ...turn.identity, kind: "activity", call: call.id, tool: call.tool, phase: call.phase,
+          ...(call.input === undefined ? {} : { input: call.input }), ...(call.ok === undefined ? {} : { ok: call.ok }) }); } });
       slot.introduced = true;
       turn.run = run;
       void finish(slot, turn, run);

@@ -10,7 +10,7 @@ import type {
 import { authorizedWorkspace, DEFAULT_WORKSPACE_ID, linkedWorkspaces, ownerLabel, type LoadedConfig } from "../config/index.js";
 import type { ModelInfo, RequestAnswer, RequestPayload, RunIdentity, RuntimeCommand, Scope } from "../domain.js";
 import { scopeKey } from "../domain.js";
-import type { DiagnosticSink } from "../ports.js";
+import type { DiagnosticSink, OpenedSession } from "../ports.js";
 import { opaqueId, sanitizeParameters } from "../permissions/index.js";
 import type { ControlledRuntime, ControlledSessionOptions, ProactivityRequest } from "./contracts.js";
 import { bounded, RuntimeError } from "./contracts.js";
@@ -101,7 +101,7 @@ type Turn = {
 };
 type Slot = {
   sessionId: string; scope: Scope; host: Promise<CopilotHost>; ready: Promise<void>; native?: NativeSession;
-  opening?: Promise<{ providerSessionId: string }>; options?: ControlledSessionOptions;
+  opening?: Promise<OpenedSession>; options?: ControlledSessionOptions;
   turn?: Turn; requests: Map<string, Waiting>; closing: boolean; switching: boolean; closed?: Promise<void>;
   exportGrants: Map<string, string>;
   forcedClose: boolean;
@@ -395,6 +395,13 @@ export function createCopilotRuntime(options: CopilotRuntimeOptions): Controlled
         void stop(slot, turn).catch(() => diagnostics.record("RUNTIME_ERROR_STOP_FAILED"));
         break;
       case "session.idle": finish(slot, turn); break;
+      case "tool.execution_start":
+        emit(slot, { ...turn.identity, kind: "activity", call: event.data.toolCallId, phase: "start",
+          tool: event.data.mcpToolName ?? event.data.toolName, input: event.data.arguments });
+        break;
+      case "tool.execution_complete":
+        emit(slot, { ...turn.identity, kind: "activity", call: event.data.toolCallId, tool: "", phase: "end", ok: event.data.success });
+        break;
       default: break;
     }
   }
@@ -694,10 +701,15 @@ export function createCopilotRuntime(options: CopilotRuntimeOptions): Controlled
           // The CLI removes truly empty sessions on disconnect. Recreate only
           // when durable admission proves there was no previous turn to lose.
           const empty = supplied.emptyHistory ?? supplied.session.generation === 0;
+          let resumed = false;
           const opening = async (): Promise<NativeSession> => {
             if (provider) {
               await sessionHistoryExists(config.config.runtimeHomePath, provider);
-              try { return await host.client.resumeSession(provider, { ...settings, continuePendingWork: false }); }
+              try {
+                const native = await host.client.resumeSession(provider, { ...settings, continuePendingWork: false });
+                resumed = true;
+                return native;
+              }
               catch (error) {
                 if (!empty || !(error instanceof Error) || !/session.*not found|not found.*session/i.test(error.message)) throw error;
                 supplied.signal?.throwIfAborted();
@@ -722,7 +734,7 @@ export function createCopilotRuntime(options: CopilotRuntimeOptions): Controlled
           const actual = await bounded(native.rpc.model.getCurrent(), 8_000, "MODEL_CONFIRM_TIMEOUT");
           if (slot.closing || supplied.signal?.aborted) throw new RuntimeError("SESSION_OPEN_CANCELLED");
           if (actual.modelId !== supplied.session.appliedModel) throw new RuntimeError("MODEL_CONFIRM_MISMATCH");
-          return { providerSessionId: native.sessionId };
+          return { providerSessionId: native.sessionId, resumed };
         } catch (error) {
           await close(slot); throw error;
         }

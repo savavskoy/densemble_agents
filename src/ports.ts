@@ -145,6 +145,8 @@ export interface ModuleConversationRecord {
 }
 export interface ModuleConversationStore {
   get(moduleId: string, key: string, agentId: string): ModuleConversationRecord | null;
+  /** The conversation whose synthetic chat id this is; null for any other id. */
+  byChatId(chatId: number): ModuleConversationRecord | null;
   /** The existing conversation, or a new one with these settings; only `setModel` changes an existing one's model. */
   ensure(moduleId: string, key: string, options: { agentId: string; engine: EngineId; model: string; workspace: string },
     now?: number): ModuleConversationRecord;
@@ -187,8 +189,10 @@ export interface RuntimeSessionOptions {
   session: Session;
   onEvent: (event: RuntimeEvent) => void;
 }
+/** `resumed: false`: the engine started without the session's earlier turns (not kept or lost); absent means it has them. */
+export interface OpenedSession { providerSessionId: string; resumed?: boolean }
 export interface AgentRuntime {
-  open(options: RuntimeSessionOptions): Promise<{ providerSessionId: string }>;
+  open(options: RuntimeSessionOptions): Promise<OpenedSession>;
   execute(command: RuntimeCommand): Promise<void>;
   setModel(scope: Scope, sessionId: string, model: string): Promise<void>;
   models(scope: Scope, sessionId: string): Promise<ModelInfo[]>;

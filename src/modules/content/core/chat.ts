@@ -1,6 +1,6 @@
 import type { BoardScreen, Comment, Idea, Material, Person, Post, Screen, Space } from "../model/types.js";
 import { VERTICAL } from "../model/video.js";
-import type { ConversationModels, ConverseResult, ModuleAgents, SetModelResult } from "../../core-api.js";
+import type { ConversationModels, ConverseActivity, ConverseResult, ModuleAgents, SetModelResult } from "../../core-api.js";
 import type { Board, BoardChatRow } from "./board.js";
 import { describeBoard, describeScreen } from "./screen.js";
 
@@ -35,6 +35,8 @@ export class PostChat {
   private readonly picked = new Set<string>();
   /** Per conversation: aborting it stops the running turn and drops the queued ones (`/stop`). */
   private readonly stops = new Map<string, AbortController>();
+  /** What the agent is doing in the running turn, per post or idea. */
+  private readonly steps = new Map<string, ConverseActivity>();
 
   constructor(board: Board, agents: ModuleAgents, record: (code: string) => void) {
     this.board = board;
@@ -43,6 +45,9 @@ export class PostChat {
   }
 
   static key(postId: string): string { return `post:${postId}`; }
+
+  /** The running turn's steps about this post or idea; undefined between turns. */
+  activity(id: string): ConverseActivity | undefined { return this.steps.get(id); }
 
   /** The person whose message the agent answers in this conversation now; undefined between turns. */
   speakerOf(conversation: string): Person | undefined { return this.speakers.get(conversation); }
@@ -84,6 +89,36 @@ export class PostChat {
     return controller.signal;
   }
 
+  /**
+   * A note from a module for this post's conversation (e.g. reels finished a transcript it was asked for there): the
+   * agent's own turn, queued like a message, on the word of `author` (whose request started that work); its answer goes
+   * into the chat.
+   */
+  note(space: Space, post: Post, agentId: string, author: Person, note: string): Promise<void> {
+    const key = PostChat.key(post.id);
+    const signal = this.stopSignal(key);
+    return this.queue(key, post.id, async () => {
+      if (signal.aborted) return;
+      const current = await this.board.postById(post.id);
+      if (current === undefined) return;
+      const history = (await this.board.postChat(post.id)).map((earlier) => ({ speaker: speakerName(earlier.author, author), text: earlier.text }));
+      const text = `${note}\n\n[This note arrived in the chat of post ${post.id} "${current.title}" in content space "${space.name}"; ` +
+        `nobody wrote it. Continue what was asked there and tell the people in the chat.]`;
+      const result = await this.converseAs(key, agentId, text, author, "Densemble", signal, history);
+      if (signal.aborted) return;
+      await this.board.chatNote(post.id, agentId, result.ok ? result.text.trim() || "(агент нічого не відповів)" : `⚠ ${failure(result.code)}`);
+    });
+  }
+
+  /** A note from a module for an idea's conversation; the answer goes to the idea. */
+  noteIdea(idea: Idea, agentId: string, author: Person, note: string): Promise<void> {
+    return this.queue(`idea:${idea.id}`, idea.id, async () => {
+      const result = await this.converseAs(`idea:${idea.id}`, agentId, `${note}\n\n[This note arrived for idea ${idea.id} "${idea.title}"; ` +
+        `nobody wrote it. Continue what was asked there.]`, author, "Densemble");
+      await this.board.ideaNote(idea.id, agentId, result.ok ? result.text.trim() || "Готово." : `⚠ ${failure(result.code)}`);
+    });
+  }
+
   /** Asks the space's agent to write drafts from an idea (mockup "Зробити чернетки"); its answer goes to the idea. */
   askIdea(space: Space, idea: Idea, author: Person, text: string): Promise<void> {
     return this.queue(`idea:${idea.id}`, idea.id, async () => {
@@ -114,13 +149,23 @@ export class PostChat {
     return run;
   }
 
-  private async converse(key: string, agentId: string, text: string, author: Person, signal?: AbortSignal): Promise<ConverseResult> {
+  private converse(key: string, agentId: string, text: string, author: Person, signal?: AbortSignal,
+    history?: readonly { speaker: string; text: string }[]): Promise<ConverseResult> {
+    return this.converseAs(key, agentId, text, author, author.name, signal, history);
+  }
+
+  /** A turn on `author`'s word, told to the agent as written by `speaker` (a person's name, or "Densemble" for a note). */
+  private async converseAs(key: string, agentId: string, text: string, author: Person, speaker: string, signal?: AbortSignal,
+    history?: readonly { speaker: string; text: string }[]): Promise<ConverseResult> {
+    const id = key.slice(key.indexOf(":") + 1);
     this.speakers.set(key, author);
+    this.steps.set(id, { startedAt: Date.now(), steps: [] });
     try {
-      const result = await this.agents.converse({ agentId, conversation: key, text, speaker: author.name, place: POST_CHAT_PLACE }, signal);
+      const result = await this.agents.converse({ agentId, conversation: key, text, speaker, place: POST_CHAT_PLACE,
+        ...(history?.length ? { history } : {}) }, signal, (activity) => this.steps.set(id, activity));
       if (!result.ok && !signal?.aborted) this.record("CONTENT_CHAT_FAILED");
       return result;
-    } finally { this.speakers.delete(key); }
+    } finally { this.speakers.delete(key); this.steps.delete(id); }
   }
 
   /** The model the post's agent answers with in the post's chat, and the models it may switch to (FR-029). */
@@ -175,7 +220,10 @@ export class PostChat {
     const text = `${comment.text}\n\n[Post ${post.id} "${current.title}" for ${nets} in content space "${space.name}", ` +
       `column ${current.column}, version ${current.version}. Read it with content_get.\n` +
       `${await describeScreen(this.board, space, current, author, screen)}${await attached(this.board, comment.attachments)}]`;
-    const result = await this.converse(PostChat.key(post.id), agentId, text, author, signal);
+    // The chat before this message, for an engine that does not keep conversations (`persistSessions: false`).
+    const history = (await this.board.postChat(post.id)).filter((earlier) => earlier.id !== comment.id && earlier.createdAt <= comment.createdAt)
+      .map((earlier) => ({ speaker: speakerName(earlier.author, author), text: earlier.text }));
+    const result = await this.converse(PostChat.key(post.id), agentId, text, author, signal, history);
     if (signal.aborted) {
       await this.board.chatNote(post.id, agentId, "⏹ Зупинено.");
       await this.board.markSeen(comment.id);
@@ -202,6 +250,7 @@ export class BoardChat {
   private readonly chains = new Map<string, Promise<void>>();
   private readonly waiting = new Map<string, number>();
   private readonly stops = new Map<string, AbortController>();
+  private readonly steps = new Map<string, ConverseActivity>();
 
   constructor(board: Board, agents: ModuleAgents, record: (code: string) => void) {
     this.board = board;
@@ -210,6 +259,9 @@ export class BoardChat {
   }
 
   static key(chat: BoardChatRow): string { return `board:${chat.id}:${chat.session}`; }
+
+  /** The running turn's steps in this chat; undefined between turns. */
+  activity(chatId: string): ConverseActivity | undefined { return this.steps.get(chatId); }
 
   speakerOf(conversation: string): Person | undefined { return this.speakers.get(conversation); }
 
@@ -225,11 +277,30 @@ export class BoardChat {
    */
   async ask(space: Space, chat: BoardChatRow, author: Person, text: string, screen?: BoardScreen, attachments: readonly string[] = []): Promise<void> {
     await this.board.boardMessage(chat.id, chat.session, `person:${author.email}`, text, attachments);
+    this.enqueue(chat, (signal) => this.answer(space, chat, author, text, signal, screen, attachments));
+  }
+
+  /**
+   * A note from a module for this chat's conversation (e.g. reels finished a transcript asked for here): the agent's own
+   * turn, queued like a message, on the chat person's word; its answer appears in the chat.
+   */
+  note(space: Space, chat: BoardChatRow, agentId: string, author: Person, note: string): void {
+    this.enqueue(chat, async (signal) => {
+      if (signal.aborted || await this.board.boardSession(chat.id) !== chat.session) return;
+      const { messages } = await this.board.boardChat(author, space.id);
+      const history = messages.map((message) => ({ speaker: speakerName(message.author, author), text: message.text }));
+      const request = `${note}\n\n[This note arrived in ${author.name}'s board chat of content space "${space.name}"; nobody wrote it. ` +
+        `Continue what was asked there and tell ${author.name}.]`;
+      await this.turn(chat, agentId, author, "Densemble", request, history, signal);
+    });
+  }
+
+  private enqueue(chat: BoardChatRow, work: (signal: AbortSignal) => Promise<void>): void {
     let controller = this.stops.get(chat.id);
     if (controller === undefined) { controller = new AbortController(); this.stops.set(chat.id, controller); }
     const signal = controller.signal;
     this.waiting.set(chat.id, (this.waiting.get(chat.id) ?? 0) + 1);
-    const run = (this.chains.get(chat.id) ?? Promise.resolve()).then(() => this.answer(space, chat, author, text, signal, screen, attachments))
+    const run = (this.chains.get(chat.id) ?? Promise.resolve()).then(() => work(signal))
       .catch(() => this.record("CONTENT_CHAT_FAILED"))
       .finally(() => {
         const left = (this.waiting.get(chat.id) ?? 1) - 1;
@@ -292,17 +363,37 @@ export class BoardChat {
       await this.board.boardMessage(chat.id, chat.session, "content", "У просторі немає агента: додайте його в налаштуваннях простору.");
       return;
     }
-    const key = BoardChat.key(chat);
     const request = `${text}\n\n[${await describeBoard(this.board, space, author, screen)}${await attached(this.board, attachments)}]`;
+    // The session before this message (kept by `ask`), for an engine that does not keep conversations.
+    const { messages } = await this.board.boardChat(author, space.id);
+    const own = messages.findLastIndex((message) => message.author === `person:${author.email}` && message.text === text);
+    const history = (own < 0 ? messages : messages.slice(0, own)).map((message) => ({ speaker: speakerName(message.author, author), text: message.text }));
+    await this.turn(chat, agentId, author, author.name, request, history, signal);
+  }
+
+  /** One turn of the chat's conversation on `author`'s word; its answer (or why there is none) goes into the chat. */
+  private async turn(chat: BoardChatRow, agentId: string, author: Person, speaker: string, request: string,
+    history: readonly { speaker: string; text: string }[], signal: AbortSignal): Promise<void> {
+    const key = BoardChat.key(chat);
     this.speakers.set(key, author);
+    this.steps.set(chat.id, { startedAt: Date.now(), steps: [] });
     let result: ConverseResult;
     try {
-      result = await this.agents.converse({ agentId, conversation: key, text: request, speaker: author.name, place: BOARD_CHAT_PLACE }, signal);
-    } finally { this.speakers.delete(key); }
+      result = await this.agents.converse({ agentId, conversation: key, text: request, speaker, place: BOARD_CHAT_PLACE,
+        ...(history.length ? { history } : {}) }, signal, (activity) => this.steps.set(chat.id, activity));
+    } finally { this.speakers.delete(key); this.steps.delete(chat.id); }
     const note = signal.aborted ? "⏹ Зупинено." : result.ok ? result.text.trim() || "(агент нічого не відповів)" : `⚠ ${failure(result.code)}`;
     if (!result.ok && !signal.aborted) this.record("CONTENT_CHAT_FAILED");
     await this.board.boardMessage(chat.id, chat.session, `agent:${agentId}`, note);
   }
+}
+
+/** Who wrote a stored chat message, as the agent is told: the person writing now by name, an agent by id. */
+function speakerName(stored: string, current: Person): string {
+  if (stored === `person:${current.email}`) return current.name;
+  if (stored.startsWith("agent:")) return stored.slice(6);
+  if (stored.startsWith("person:")) return stored.slice(7).split("@")[0] || "person";
+  return "Densemble";
 }
 
 const norm = (value: string): string => value.toLowerCase().replace(/[\s._-]+/g, "");

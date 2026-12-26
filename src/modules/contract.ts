@@ -93,6 +93,19 @@ export interface AbilitySpec {
   input: z.ZodObject;
   /** Runs without a permission prompt. */
   readOnly?: boolean;
+  /**
+   * What people see while the agent calls it, in Ukrainian («Запускаю транскрипцію відео»), or built from its arguments;
+   * short, without private paths or secrets. Absent: «Модуль <id>: <verb>».
+   */
+  activity?: string | ((input: Record<string, unknown>) => string);
+}
+
+/** Adds each ability's `activity` label from `labels` (by name); abilities without one keep the generic label. */
+export function withActivity(specs: readonly AbilitySpec[], labels: Readonly<Record<string, AbilitySpec["activity"]>>): AbilitySpec[] {
+  return specs.map((spec) => {
+    const activity = labels[spec.name];
+    return activity === undefined ? spec : { ...spec, activity };
+  });
 }
 
 export interface AbilityCall {
@@ -110,9 +123,28 @@ export type AbilityResult =
   | { ok: true; message?: string; [key: string]: Json | undefined }
   | { ok: false; code: string; message: string };
 
+/** One of a module's own conversations, as another module's delivery reaches it. */
+export interface ConversationTarget { key: string; agentId: string; workspace: string }
+
+/**
+ * What reaches one of this module's own conversations (`ModuleAgents.converse`) from `ModuleChat` of any module: an
+ * ability called there gets that conversation's synthetic scope, and its later notes, texts and files come here, so the
+ * module shows them where the conversation lives (e.g. the board chat) instead of losing them.
+ */
+export interface ConversationInbox {
+  /** `ModuleChat.wake`: the note (`[Densemble module <id>] …`) as the agent's own turn there; its answer goes into the chat. */
+  wake(target: ConversationTarget, note: string): Promise<boolean>;
+  /** `ModuleChat.send`: a message in the chat. */
+  send(target: ConversationTarget, text: string): Promise<boolean>;
+  /** `ModuleChat.sendFile`: a regular file inside `target.workspace`, shown in the chat. */
+  sendFile(target: ConversationTarget, path: string, caption?: string): Promise<boolean>;
+}
+
 export interface ModuleInstance<P = unknown> {
   /** Public API for dependents (typed in the module's `api.ts`). */
   provides?: P;
+  /** Deliveries for this module's own conversations; without it they are refused like any scope without a chat. */
+  conversation?: ConversationInbox;
   invoke?(name: string, args: unknown, call: AbilityCall): Promise<AbilityResult>;
   /** One short line for `/status` and the state report. */
   status?(): string | undefined;
@@ -160,8 +192,19 @@ export interface ConverseRequest {
   speaker: string;
   /** Where the agent is talking, in English, e.g. "the chat of a post on the content board" (one line, up to 200). */
   place: string;
+  /**
+   * Earlier messages of this conversation as the module keeps them, oldest first (up to 200). Handed to the agent only
+   * when its engine starts without the conversation's earlier turns (e.g. `persistSessions: false`), so the agent never
+   * loses the conversation; the newest that fit in 24,000 characters are kept.
+   */
+  history?: readonly { speaker: string; text: string }[];
 }
 export type ConverseResult = { ok: true; text: string } | { ok: false; code: string };
+/** What the agent has done so far in a turn (newest step last): short Ukrainian labels of its tool calls. */
+export interface ConverseActivity {
+  startedAt: number;
+  steps: { label: string; state: "running" | "done" | "failed"; startedAt: number; endedAt?: number }[];
+}
 /** The model of a module conversation (spec 005 FR-032): `current` is what the next turn uses. */
 export type ConversationModels =
   | { ok: true; current: string; models: { id: string; name: string }[] }
@@ -174,8 +217,11 @@ export type SetModelResult = { ok: true; model: string } | { ok: false; code: st
  * `MODULE_CONVERSATION_TIMEOUT`, `MODULE_CONVERSATION_STOPPED` or an engine code (e.g. `MODEL_UNAVAILABLE`).
  */
 export interface ModuleAgents {
-  /** One turn: resolves with the agent's answer; turns of one conversation run one at a time. */
-  converse(request: ConverseRequest, signal?: AbortSignal): Promise<ConverseResult>;
+  /**
+   * One turn: resolves with the agent's answer; turns of one conversation run one at a time. `onActivity` gets the turn's
+   * steps each time they change (a tool call starts or ends), for showing what the agent is doing.
+   */
+  converse(request: ConverseRequest, signal?: AbortSignal, onActivity?: (activity: ConverseActivity) => void): Promise<ConverseResult>;
   /** The model the conversation's next turn uses and the models the agent's engine offers; starts no turn. */
   models(agentId: string, conversation: string): Promise<ConversationModels>;
   /** Sets the conversation's model from its next turn (after a running one); `MODEL_UNAVAILABLE` if not offered. */
@@ -183,7 +229,8 @@ export interface ModuleAgents {
 }
 /** Core side of `ModuleAgents`; the host adds the calling module. */
 export interface ModuleAgentsBridge {
-  converse(caller: ModuleChatCaller, request: ConverseRequest, signal: AbortSignal): Promise<ConverseResult>;
+  converse(caller: ModuleChatCaller, request: ConverseRequest, signal: AbortSignal,
+    onActivity?: (activity: ConverseActivity) => void): Promise<ConverseResult>;
   models(caller: ModuleChatCaller, agentId: string, conversation: string): Promise<ConversationModels>;
   setModel(caller: ModuleChatCaller, agentId: string, conversation: string, model: string): Promise<SetModelResult>;
 }

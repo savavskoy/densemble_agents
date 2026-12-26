@@ -9,7 +9,7 @@ import type { Views } from "./core/views.js";
 import type { Db } from "./db/db.js";
 import { ContentError, describe } from "./model/reasons.js";
 import { COLUMNS, type Actor, type Column, type Direction, type Elephant, type Material, type Person } from "./model/types.js";
-import type { AbilityCall, AbilityResult, AbilitySpec, Json } from "../core-api.js";
+import { withActivity, type AbilityCall, type AbilityResult, type AbilitySpec, type Json } from "../core-api.js";
 
 const ref = z.string().trim().min(1).max(40);
 const at = z.string().trim().min(10).max(40);
@@ -90,7 +90,22 @@ const schemas = {
   content_export: z.object({ space: ref }).strict(),
 } as const;
 
-export const abilities: readonly AbilitySpec[] = [
+/** What people see while the agent calls each ability (core `AbilitySpec.activity`). */
+const LABELS: Readonly<Record<string, AbilitySpec["activity"]>> = {
+  content_spaces: "Дивлюся простори", content_space_setup: "Налаштовую простір", content_space_commands: "Налаштовую кнопки простору",
+  content_list: "Переглядаю дошку", content_get: "Читаю картку", content_idea_add: (i) => `Додаю ідею${typeof i.title === "string" ? ` «${short(i.title)}»` : ""}`,
+  content_idea_update: "Оновлюю ідею", content_elephants: "Дивлюся слонів", content_elephant_manage: "Змінюю слонів",
+  content_material_attach: "Додаю матеріал до ідеї", content_files: "Дивлюся файли слонів", content_file_add: "Зберігаю файл у слона",
+  content_file_update: "Змінюю файл слона", content_material_fetch: "Беру матеріал з дошки", content_post_write: "Пишу пост",
+  content_checklist: "Оновлюю чекліст", content_video_edit: "Запускаю монтаж відео", content_video_choose: "Вибираю варіант відео",
+  content_post_memes: "Пропоную меми", content_post_move: "Переношу пост", content_approve: "Погоджую пост",
+  content_send_back: "Повертаю пост у роботу", content_schedule: "Планую публікацію", content_unschedule: "Знімаю з розкладу",
+  content_mark_published: "Позначаю опублікованим", content_comment: "Пишу коментар", content_comment_added: "Читаю коментар",
+  content_inbox: "Перевіряю нові повідомлення", content_board_link: "Беру посилання на дошку", content_export: "Експортую простір",
+};
+const short = (value: string): string => value.length > 40 ? `${value.slice(0, 39)}…` : value;
+
+export const abilities: readonly AbilitySpec[] = withActivity([
   { name: "content_spaces", readOnly: true, input: schemas.content_spaces,
     description: "List the content board spaces you are permitted for (on the owner's word: every space, with `permitted`): kind, columns, members, target accounts, counts per column, plus the social accounts available to add." },
   { name: "content_space_setup", input: schemas.content_space_setup,
@@ -108,7 +123,7 @@ export const abilities: readonly AbilitySpec[] = [
   { name: "content_elephants", readOnly: true, input: schemas.content_elephants,
     description: "A space's elephants (big themes) and directions (groups of elephants): each elephant's direction, state (favourite, active, archived), favourite order, number of cards (open ideas without posts plus posts) and when one last happened." },
   { name: "content_elephant_manage", input: schemas.content_elephant_manage,
-    description: "Only when a person asks for this exact change: add, rename, recolour (color) or delete a direction, or add, rename, move to a direction (direction: id, name or null), set state (favourite, active, archived) or delete an elephant. id is the id or name of the direction/elephant changed. Never suggest new elephants or directions yourself." },
+    description: "Only on a person's word for this exact change: add, rename, recolour (color) or delete a direction, or add, rename, move to a direction (direction: id, name or null), set state (favourite, active, archived) or delete an elephant. id is the id or name of the direction/elephant changed. You may offer to add a missing elephant for a big source or occasion (see the instructions) and add it after a yes; never change directions or other elephants on your own." },
   { name: "content_material_attach", input: schemas.content_material_attach,
     description: "Attach a file to an idea as a material: path (a file in your workspace) or from (an elephant's or the space's shelf file, or a chat attachment, m-…; no copy on disk), optionally covering a checklist item (a slot item also puts the file into its post)." },
   { name: "content_files", readOnly: true, input: schemas.content_files,
@@ -151,7 +166,7 @@ export const abilities: readonly AbilitySpec[] = [
     description: "The link that opens the board: on the owner's computer a keyed link for the owner alone; on a team board with Google sign-in its address, where each person signs in and sees only their spaces." },
   { name: "content_export", input: schemas.content_export,
     description: "Write a space's ideas, posts, versions, approvals and comments as JSON and Markdown under content-exports/ in your workspace." },
-];
+], LABELS);
 
 const json = <T>(value: T): Json => JSON.parse(JSON.stringify(value)) as Json;
 

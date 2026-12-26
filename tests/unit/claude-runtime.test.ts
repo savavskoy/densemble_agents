@@ -99,7 +99,7 @@ function setup(overrides: { init?: Partial<ClaudeInit>; manual?: boolean; skill?
 describe("Claude Code runtime", () => {
   it("opens an isolated session with persona, workspace rules and only service tools", async () => {
     const { hosts, open, session, home, workspace } = setup({ skill: true });
-    await expect(open()).resolves.toEqual({ providerSessionId: session.id });
+    await expect(open()).resolves.toEqual({ providerSessionId: session.id, resumed: false });
     const options = hosts[0]!.options!;
     expect(options.settingSources).toEqual([]);
     expect(options.strictMcpConfig).toBe(true);
@@ -173,6 +173,19 @@ describe("Claude Code runtime", () => {
     expect(events.map((event) => event.kind)).toEqual(["delta", "completed"]);
     expect(events[0]).toMatchObject({ text: "Hi" });
     expect(events[1]).toMatchObject({ text: "Hi there" });
+  });
+  it("reports the main agent's tool calls as activity, never a subagent's", async () => {
+    const { open, send, message, events } = setup();
+    await open();
+    await send();
+    message({ type: "assistant", parent_tool_use_id: null, message: { content: [
+      { type: "text", text: "Шукаю." }, { type: "tool_use", id: "t1", name: "WebSearch", input: { query: "свята" } }] } });
+    message({ type: "assistant", parent_tool_use_id: "t9", message: { content: [{ type: "tool_use", id: "t2", name: "Read", input: {} }] } });
+    message({ type: "user", parent_tool_use_id: null, message: { content: [{ type: "tool_result", tool_use_id: "t1", is_error: true }] } });
+    expect(events).toMatchObject([
+      { kind: "activity", call: "t1", tool: "WebSearch", phase: "start", input: { query: "свята" } },
+      { kind: "activity", call: "t1", phase: "end", ok: false },
+    ]);
   });
   it("maps usage limits and login loss to fixed failure codes", async () => {
     const { open, send, message, events } = setup();

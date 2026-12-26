@@ -28,6 +28,7 @@ import type { ProactivityGuardrails } from "./proactive-tool.js";
 import { createHash } from "node:crypto";
 import type { ModuleChatBridge, ModuleChatCaller, ModuleStateReport } from "../modules/contract.js";
 import { formatModulesSection } from "../modules/state.js";
+import { ActivityLog, renderActivity } from "./activity.js";
 import type { RunActivity, WorkspaceGate } from "./workspace-gate.js";
 
 export interface ApplicationMedia extends MediaPreparation {
@@ -50,7 +51,9 @@ export interface ApplicationOptions {
   idleReleaseMs?: number;
   refreshAgents?: boolean;
   /** Module rows for the owner's `/status` «Модулі» section. */
-  modules?: { report(): ModuleStateReport[] };
+  modules?: { report(): ModuleStateReport[]; activityLabel?(name: string, input: Record<string, unknown>): string | undefined };
+  /** How often a running turn's progress message is refreshed (its times move on); default 5 s. */
+  progressIntervalMs?: number;
   /** Runs hold their workspace roots here from right before `open()` until their jobs settle (spec 008). */
   gate?: WorkspaceGate;
   /** Telegram alerts and the «Увійти в Claude» button for the service's Claude login. */
@@ -95,6 +98,8 @@ type Context = {
   proactive?: ProactiveBatchEntry[];
   /** Set once the run holds its roots in the workspace gate; `finishContext` releases them. */
   entered?: boolean;
+  /** The turn's tool calls and the answer written so far, shown in the progress message. */
+  activity: ActivityLog; answer: string; progress?: NodeJS.Timeout;
 };
 type Barrier = { controller: AbortController; promise: Promise<void>; runtimeSessionId: string };
 interface ProactiveBatchEntry {
@@ -302,8 +307,11 @@ export function createApplication(options: ApplicationOptions): Application {
     const run = store.inbox.reserve(scope, input.id);
     if (!run) return;
     const context: Context = { run, controller: new AbortController(), jobs: new Set(), exports: [],
-      preparingSteer: false, requestIds: new Set() };
+      preparingSteer: false, requestIds: new Set(), activity: activityLog(), answer: "" };
     contexts.set(run.runId, context);
+    // The progress message: shown once the turn takes a while, its times refreshed until the answer replaces it.
+    context.progress = setInterval(() => showProgress(context), options.progressIntervalMs ?? 5000);
+    context.progress.unref?.();
     const reserved = store.inbox.get(scope, input.id);
     if (!reserved) { launch(failRun(context, "INPUT_MISSING")); return; }
     const batch = pendingProactiveBatches.get(reserved.id);
@@ -408,7 +416,17 @@ export function createApplication(options: ApplicationOptions): Application {
     try { reportFailure(session, code, context.run.runId); } catch { diagnostics.record("FAILURE_DELIVERY_PERSIST_FAILED"); }
     await stopRun(context.run);
   }
+  function activityLog(): ActivityLog {
+    return new ActivityLog({ ability: options.modules?.activityLabel ? (name, input) => options.modules!.activityLabel!(name, input) : undefined });
+  }
+  /** What the agent is doing now, in the run's progress message (`⏳` preview, deleted when the answer arrives). */
+  function showProgress(context: Context): void {
+    if (!live(context.run)) return;
+    const value = renderActivity(context.activity.activity, Date.now(), context.answer);
+    launch(delivery.preview(context.run, value).catch(() => diagnostics.record("PREVIEW_FAILED")));
+  }
   function finishContext(context: Context): void {
+    clearInterval(context.progress);
     context.controller.abort();
     lastRuns.set(scopeKey(context.run.scope), context.run);
     for (const id of context.requestIds) requestFields.delete(id);
@@ -441,7 +459,11 @@ export function createApplication(options: ApplicationOptions): Application {
     const session = sessionFor(event)!;
     switch (event.kind) {
       case "delta":
-        launch(delivery.preview(event, event.text).catch(() => diagnostics.record("PREVIEW_FAILED")));
+        context.answer = event.text;
+        showProgress(context);
+        break;
+      case "activity":
+        if (context.activity.apply(event)) showProgress(context);
         break;
       case "status": text(session, event.status, opaqueId(), event.runId); break;
       case "request": {

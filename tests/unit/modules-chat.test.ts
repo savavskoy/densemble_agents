@@ -121,4 +121,67 @@ describe("ModuleContext.chat (host side)", () => {
       expect(await chat!.wake(scope, "x", "k")).toBe(false);
     } finally { rmSync(runtime, { recursive: true, force: true }); }
   });
+
+  it("delivers to a module's own conversation through its inbox, once per key, never to Telegram", async () => {
+    const runtime = mkdtempSync(join(tmpdir(), "densemble-module-chat-"));
+    let chat: ModuleChat | undefined;
+    const telegram = { send: vi.fn(() => true), sendFile: vi.fn(async () => true), wake: vi.fn(async () => true) };
+    const inbox = { wake: vi.fn(async () => true), send: vi.fn(async () => true), sendFile: vi.fn(async () => true) };
+    const board = { ...scope, chatId: -(8e15 + 7) };
+    const record = vi.fn();
+    const host = createModuleHost({
+      entries: [entry("reels", { agents: ["synthetic-agent"] }), entry("content", { agents: ["synthetic-agent"] })],
+      loader: fakeLoader([
+        fakeModule("reels", { start: async (ctx) => { chat = ctx.chat; return { stop: async () => undefined }; } }),
+        fakeModule("content", { start: async () => ({ conversation: inbox, stop: async () => undefined }) }),
+      ]),
+      core: fakeCore(), runtimeDataPath: runtime, diagnostics: { record }, chat: () => telegram,
+      conversationOf: (target) => target.chatId === board.chatId
+        ? { moduleId: "content", key: "board:bc-1:3", agentId: "synthetic-agent", workspace: "/w" } : null,
+    });
+    try {
+      await host.start();
+      const target = { key: "board:bc-1:3", agentId: "synthetic-agent", workspace: "/w" };
+      expect(await chat!.wake(board, "Video v1 is prepared.", "prepare:1")).toBe(true);
+      expect(await chat!.wake(board, "Video v1 is prepared.", "prepare:1")).toBe(true);
+      expect(inbox.wake).toHaveBeenCalledTimes(1);
+      expect(inbox.wake).toHaveBeenCalledWith(target, "[Densemble module reels] Video v1 is prepared.");
+      expect(await chat!.sendFile(board, "/w/reel.mp4", { caption: "01 · Назва", dedupKey: "reel-1" })).toBe(true);
+      expect(inbox.sendFile).toHaveBeenCalledWith(target, "/w/reel.mp4", "01 · Назва");
+      expect(chat!.send(board, "Готово", "text-1")).toBe(true);
+      await until(() => inbox.send.mock.calls.length === 1);
+      expect(telegram.wake).not.toHaveBeenCalled();
+      expect(telegram.sendFile).not.toHaveBeenCalled();
+      expect(telegram.send).not.toHaveBeenCalled();
+      // A Telegram scope still goes to Telegram.
+      expect(await chat!.wake(scope, "x", "tg-1")).toBe(true);
+      expect(telegram.wake).toHaveBeenCalledTimes(1);
+    } finally { await host.stop(); rmSync(runtime, { recursive: true, force: true }); }
+  });
+
+  it("refuses a conversation of an agent the caller does not serve, or one whose module has no inbox", async () => {
+    const runtime = mkdtempSync(join(tmpdir(), "densemble-module-chat-"));
+    let chat: ModuleChat | undefined;
+    const telegram = { send: vi.fn(() => true), sendFile: vi.fn(async () => true), wake: vi.fn(async () => true) };
+    const record = vi.fn();
+    const host = createModuleHost({
+      entries: [entry("reels", { agents: ["synthetic-agent"] }), entry("content", { agents: ["synthetic-agent"] })],
+      loader: fakeLoader([
+        fakeModule("reels", { start: async (ctx) => { chat = ctx.chat; return { stop: async () => undefined }; } }),
+        fakeModule("content", { start: async () => ({ stop: async () => undefined }) }),
+      ]),
+      core: fakeCore(), runtimeDataPath: runtime, diagnostics: { record }, chat: () => telegram,
+      conversationOf: (target) => target.chatId === -(8e15 + 1)
+        ? { moduleId: "content", key: "post:p-1", agentId: "synthetic-agent", workspace: "/w" }
+        : target.chatId === -(8e15 + 2) ? { moduleId: "content", key: "post:p-2", agentId: "other-agent", workspace: "/w" } : null,
+    });
+    try {
+      await host.start();
+      expect(await chat!.wake({ ...scope, chatId: -(8e15 + 1) }, "x", "a")).toBe(false);
+      expect(await chat!.wake({ ...scope, chatId: -(8e15 + 2) }, "x", "b")).toBe(false);
+      expect(chat!.send({ ...scope, chatId: -(8e15 + 1) }, "x", "c")).toBe(false);
+      expect(telegram.wake).not.toHaveBeenCalled();
+      expect(record).toHaveBeenCalledWith("MODULE_CHAT_REFUSED", { module: "reels" });
+    } finally { await host.stop(); rmSync(runtime, { recursive: true, force: true }); }
+  });
 });

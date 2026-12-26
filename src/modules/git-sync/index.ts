@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { z } from "zod";
 import {
-  ModuleError,
+  ModuleError, withActivity,
   type AbilityCall, type AbilityResult, type CoreOffer, type Json, type ModuleCheck, type ModuleContext, type ModuleDefinition,
   type ModuleInstance, type ModuleReason,
 } from "../core-api.js";
@@ -142,14 +142,14 @@ export const module: ModuleDefinition<GitSyncConfig, undefined> = {
   id: "git-sync",
   version: "1.0.0",
   settings: gitSyncSchema,
-  abilities: [
+  abilities: withActivity([
     { name: "git-sync_status", description: "Sync state of each synced workspace: repository, branch, state, code with cause and fix, " +
       "last success, open conflict copies, held-back files.",
     input: z.object({ workspace: z.string().trim().min(1).max(64).optional() }).strict(), readOnly: true },
     { name: "git-sync_resume", description: "Resume a workspace paused because the repository history was rewritten: local work is " +
       "replayed on top of the new history and pushed.",
     input: z.object({ workspace: z.string().trim().min(1).max(64) }).strict() },
-  ],
+  ], { "git-sync_status": "Перевіряю синхронізацію", "git-sync_resume": "Відновлюю синхронізацію" }),
   reasons: REASONS,
   // Shape only (the schema): a bad workspace entry fails that workspace at start, never the module (FR-003).
   prepare: (settings) => ({ ok: true, settings }),

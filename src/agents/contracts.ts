@@ -8,7 +8,7 @@ import type {
   RunIdentity,
   Scope,
 } from "../domain.js";
-import type { AgentRuntime, RuntimeSessionOptions } from "../ports.js";
+import type { AgentRuntime, OpenedSession, RuntimeSessionOptions } from "../ports.js";
 
 export interface ProactivityItemSummary {
   id: ProactiveItem["id"];
@@ -43,7 +43,7 @@ export interface ControlledSessionOptions extends RuntimeSessionOptions {
 }
 export interface SessionConversation { module: string; key: string; place: string }
 export interface ControlledRuntime extends AgentRuntime {
-  open(options: ControlledSessionOptions): Promise<{ providerSessionId: string }>;
+  open(options: ControlledSessionOptions): Promise<OpenedSession>;
   recoverOwnedProcesses(): Promise<void>;
 }
 export class RuntimeError extends Error {

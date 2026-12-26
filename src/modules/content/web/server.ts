@@ -8,7 +8,7 @@ import { exportSpace } from "../core/export.js";
 import type { FileStore } from "../core/files.js";
 import type { Publisher } from "../core/publisher.js";
 import type { Storage } from "../core/storage.js";
-import type { Views } from "../core/views.js";
+import { withActivity, type Views } from "../core/views.js";
 import type { Db } from "../db/db.js";
 import { ContentError, describe } from "../model/reasons.js";
 import type { Actor, Idea, Person, Post, Space } from "../model/types.js";
@@ -134,7 +134,7 @@ export interface WebOptions {
   /** Spec 021: one stored copy per content, removing files nothing uses, freeing and fetching back, «Сховище». */
   storage?: Storage | undefined;
   /** Spec 019: a person's chat with the space's agent about the board; absent: the board has no chat. */
-  boardChat?: Pick<BoardChat, "ask" | "thinking" | "stop" | "newSession" | "model" | "setModel"> | undefined;
+  boardChat?: Pick<BoardChat, "ask" | "thinking" | "activity" | "stop" | "newSession" | "model" | "setModel"> | undefined;
 }
 
 /** What `/stop` and `/model` act on: a post's chat or a board chat (FR-029, FR-030, spec 019 FR-008). */
@@ -366,7 +366,8 @@ export class WebServer {
       messages: messages.map((message) => ({ ...message, authorName: views.nameOf(message.author, space),
         attachments: message.attachments.flatMap((materialId) => { const material = files.get(materialId);
           return material === undefined ? [] : [views.material(material, space)]; }) })),
-      thinking: this.options.boardChat?.thinking(chat.id) === true, ...(notice === undefined ? {} : { notice }) };
+      thinking: this.options.boardChat?.thinking(chat.id) === true, ...withActivity(this.options.boardChat?.activity(chat.id)),
+      ...(notice === undefined ? {} : { notice }) };
   }
 
   /** GET or POST `/api/posts/<id>/model` (FR-029): everyone in the space sees the model; only the owner changes it. */

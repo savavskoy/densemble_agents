@@ -230,6 +230,8 @@ export interface ModelInfo {
 export type RuntimeEvent =
   | ({ kind: "delta"; text: string } & RunIdentity)
   | ({ kind: "status"; status: string } & RunIdentity)
+  /** A tool call of the main agent starting or ending (`call` pairs them); `input` is the engine's raw arguments. */
+  | ({ kind: "activity"; call: string; tool: string; phase: "start" | "end"; input?: unknown; ok?: boolean } & RunIdentity)
   | ({ kind: "request"; requestId: string; payload: RequestPayload } & RunIdentity)
   | ({ kind: "completed"; text: string } & RunIdentity)
   | ({ kind: "failed"; code: string } & RunIdentity)

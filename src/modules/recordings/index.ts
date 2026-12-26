@@ -34,6 +34,7 @@ export const module: ModuleDefinition<RecordingsConfig, RecordingsApi> = {
       "conflicts, failures and recent transcripts (file names only, never transcript text).",
     input: z.object({}).strict(),
     readOnly: true,
+    activity: "Перевіряю транскрипцію записів",
   }],
   reasons: {
     RECORDING_MODEL_MISSING: { cause: "Файл моделі розпізнавання або моделі VAD для записів не знайдено чи він не читається.",

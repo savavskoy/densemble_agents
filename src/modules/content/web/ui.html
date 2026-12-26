@@ -337,6 +337,11 @@
   .sug .nb{width:14px;height:14px;font-size:8px;margin-right:4px;vertical-align:-2px}
   .sug.ed{padding-right:6px}.cmd-x{margin-left:5px;padding:0 3px;color:var(--muted);font-weight:600;cursor:pointer}.cmd-x:hover{color:#c0392b}
   .sug.tool{border-style:dashed;color:var(--muted)}
+  /* що агент робить зараз */
+  .steps{align-self:flex-start;max-width:92%;font-size:12px;color:var(--graphite);margin:-2px 0 4px 4px}
+  .steps .cur{color:#5F3F1C;font-weight:600}.steps .tick{font-variant-numeric:tabular-nums;color:var(--muted);font-weight:400}
+  .steps details{margin-top:3px}.steps summary{cursor:pointer;color:var(--muted)}
+  .steps ol{list-style:none;margin:4px 0 0;padding:0}.steps li{padding:1px 0}.steps li.failed{color:#c0392b}
   .sug-add{display:flex;gap:6px;align-items:center;flex-wrap:wrap;width:100%;font-size:12px;color:var(--graphite)}
   .sug-add input[type=text]{flex:1;min-width:140px;border:1px solid var(--line);border-radius:20px;padding:5px 11px;font-size:12.5px}
   .cts{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:5px}.cts.pend{margin-bottom:8px}
@@ -749,6 +754,26 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&l
 const pad = n => String(n).padStart(2,'0');
 const short = (s,n=60) => (s = String(s ?? '')).length>n ? s.slice(0,n-1)+'…' : s;
 const dots = '<span class="dots"><i></i><i></i><i></i></span>';
+// тривалість: m:ss, з години h:mm:ss
+const mmss = ms => { const t = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = String(t % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`; };
+// що агент робить у цьому ході: поточний крок і скільки триває, раніші кроки розгортаються (час рахуємо від годинника сервера)
+function stepsHTML(a){
+  if(!a) return '';
+  const skew = Date.now() - a.now, at = t => t + skew;
+  const cur = [...a.steps].reverse().find(s => s.state === 'running');
+  const mark = s => s.state === 'running' ? '▸' : s.state === 'done' ? '✓' : '✗';
+  const took = s => s.endedAt ? mmss(s.endedAt - s.startedAt) : `<span class="tick" data-t0="${at(s.startedAt)}">${mmss(a.now - s.startedAt)}</span>`;
+  const head = cur ? `<div class="cur">▸ ${esc(cur.label)} · ${took(cur)}</div>`
+    : `<div class="cur">${a.steps.length ? 'Обдумую відповідь' : 'Думаю'} · <span class="tick" data-t0="${at(a.startedAt)}">${mmss(a.now - a.startedAt)}</span></div>`;
+  const list = a.steps.length ? `<details${S.stepsOpen ? ' open' : ''}><summary>Кроки: ${a.steps.length} · загалом <span class="tick" data-t0="${at(a.startedAt)}">${mmss(a.now - a.startedAt)}</span></summary>
+    <ol>${a.steps.map(s => `<li class="${s.state}">${mark(s)} ${esc(s.label)} · ${took(s)}</li>`).join('')}</ol></details>` : '';
+  return `<div class="steps">${head}${list}</div>`;
+}
+// розгорнутий список кроків лишається розгорнутим після перечитування
+document.addEventListener('toggle', e => { if(e.target.matches?.('.steps details')) S.stepsOpen = e.target.open; }, true);
+// лічильники кроків ідуть щосекунди без перемальовування
+setInterval(() => { for(const el of document.querySelectorAll('.steps .tick[data-t0]')) el.textContent = mmss(Date.now() - Number(el.dataset.t0)); }, 1000);
 let tt; const toast = (m, bad) => { const t=$('toast'); t.textContent=m; t.classList.add('on'); clearTimeout(tt); tt=setTimeout(()=>t.classList.remove('on'), bad ? 5000 : 2200); };
 const fail = e => toast(e && e.message ? e.message : 'Не вдалося', true);
 const agentName = () => (S.board?.space.agents || [])[0] || 'Агент';
@@ -955,7 +980,7 @@ function drawBc(){
     return `<div class="msg ${x.author === 'content' ? 'sys' : ag ? 'ag' : me ? 'me' : 'ot'}">${attRow(x.attachments)}${esc(x.text)}</div>`; };
   const list = v ? v.messages.map(msg).join('') : '';
   P.innerHTML = `<div class="chat-h">${ava(name,'sm',true)}${esc(name)} <small>про дошку</small>${modelHTML(bcKey())}<button class="x2" data-act="bcToggle" title="Закрити">×</button></div>
-    <div class="msgs" id="bcMsgs">${list || (v && !v.thinking ? `<div class="bc-hint">Пиши агентові про всю дошку простору «${esc(space().name)}»: що застрягло, які ідеї додати, що перенести.<br>/new — нова розмова, /stop — зупинити, /model — модель.</div>` : '')}${v?.thinking ? `<div class="msg ag">${esc(name)} пише ${dots}</div>` : ''}${BC.notice ? `<div class="msg sys">${esc(BC.notice)}</div>` : ''}</div>
+    <div class="msgs" id="bcMsgs">${list || (v && !v.thinking ? `<div class="bc-hint">Пиши агентові про всю дошку простору «${esc(space().name)}»: що застрягло, які ідеї додати, що перенести.<br>/new — нова розмова, /stop — зупинити, /model — модель.</div>` : '')}${v?.thinking ? `<div class="msg ag">${esc(name)} пише ${dots}</div>${stepsHTML(v.agentActivity)}` : ''}${BC.notice ? `<div class="msg sys">${esc(BC.notice)}</div>` : ''}</div>
     ${chips(BC.files, 'bcRmFile')}<div class="cin"><button class="ib" data-act="bcAttach" title="Файл">📎</button><input id="bcIn" title="Команди: /new — нова розмова, /stop — зупинити агента, /model — показати чи змінити модель" placeholder="Напиши ${esc(name)}… (/new, /stop, /model)" value="${esc(BC.draft[S.spaceId] ?? '')}">
     ${v?.thinking ? `<button class="send stop" data-act="bcStop" title="Зупинити агента (/stop)">■</button>` : ''}
     <button class="send" data-act="bcSend" title="Надіслати">↑</button></div>`;
@@ -1538,6 +1563,7 @@ function ideaModal(v){
   $('mb').innerHTML = `${pickerHTML(winEls().list)}<div class="im-t">${esc(i.title)}</div>${i.body ? `<div style="white-space:pre-wrap;color:var(--graphite)">${esc(i.body)}</div>` : ''}
     ${ds.length ? `<div class="sec" style="margin-top:18px"><h4>Чернетки з цієї ідеї<span class="cn">${ds.length}</span></h4><div class="linked">${ds.map(cardHTML).join('')}</div></div>` : ''}
     ${notes.length ? `<div class="sec"><h4>${esc(agentName())}</h4>${notes.map(c => `<div class="msg ${isAgentId(c.author)?'ag':'me'}" style="max-width:none">${esc(c.text)}</div>`).join('')}</div>` : ''}
+    ${thinking && i.agentActivity ? `<div class="sec"><h4>${esc(agentName())} зараз</h4>${stepsHTML(i.agentActivity)}</div>` : ''}
     ${v.checklist.length ? `<div class="sec"><h4>Потрібно від людей</h4>${v.checklist.map(c => `<div class="ck ${c.done?'done':''}"><span>${c.done?'✅':'○'}</span><label>${esc(c.description)}</label></div>`).join('')}</div>` : ''}
     <div style="height:10px"></div>` + filesHTML(v.materials, true);
   const own = `${canDel ? `<button class="b gh ic" data-act="ideaDel" title="Видалити ідею">🗑</button>` : ''}<button class="b gh" data-act="ideaEdit">✎ Редагувати</button>`;
@@ -1781,7 +1807,7 @@ function chatHTML(v, locked){
     .sort((a, b) => a[0] - b[0]).map(x => x[1]).join('') : v.comments.map(msg).join('');
   const c = v.post;
   return `<div class="chat"><div class="chat-h">${ava(agentName(),'sm',true)}${esc(agentName())}${modelHTML(c.id)}</div>
-    <div class="msgs" id="msgs">${msgs}${v.agentThinking ? `<div class="msg ag">${esc(agentName())} пише ${dots}</div>` : ''}${S.notice?.post === c.id ? `<div class="msg sys">${esc(S.notice.text)}</div>` : ''}</div>
+    <div class="msgs" id="msgs">${msgs}${v.agentThinking ? `<div class="msg ag">${esc(agentName())} пише ${dots}</div>${stepsHTML(v.agentActivity)}` : ''}${S.notice?.post === c.id ? `<div class="msg sys">${esc(S.notice.text)}</div>` : ''}</div>
     ${cmdsHTML(v)}
     ${chips(S.pcFiles[c.id] || [], 'pcRmFile')}<div class="cin"><button class="ib" data-act="pcAttach" title="Файл">📎</button>
     <input id="edIn" title="Команди: /stop — зупинити агента, /model — показати чи змінити модель" placeholder="${isLocked(v) && c.column!=='drafts' ? 'Що змінити? Пост піде в роботу' : `Напиши ${esc(agentName())}… (/stop, /model)`}" value="${esc(S.draft['e'+c.id] ?? '')}">

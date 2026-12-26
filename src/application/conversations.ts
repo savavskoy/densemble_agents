@@ -2,11 +2,12 @@ import { randomUUID } from "node:crypto";
 import { botEngine, linkedWorkspaces, type LoadedConfig } from "../config/index.js";
 import type { EngineId, ModelInfo, RequestAnswer, RunIdentity, RuntimeEvent, Scope, Session } from "../domain.js";
 import type { ControlledRuntime } from "../agents/contracts.js";
-import type { ConversationModels, ConverseRequest, ConverseResult, ModuleAgentsBridge, ModuleChatCaller,
+import type { ConversationModels, ConverseActivity, ConverseRequest, ConverseResult, ModuleAgentsBridge, ModuleChatCaller,
   SetModelResult } from "../modules/contract.js";
 import type { DiagnosticSink, StateStore } from "../ports.js";
 import type { WorkspaceGate } from "./workspace-gate.js";
 import { defaultSessionWorkspace } from "./workspace-commands.js";
+import { ActivityLog, type AbilityLabel } from "./activity.js";
 
 /** Spec 005 FR-030: a turn longer than this is stopped. */
 export const CONVERSATION_TURN_TIMEOUT_MS = 15 * 60_000;
@@ -14,6 +15,8 @@ export const CONVERSATION_TURN_TIMEOUT_MS = 15 * 60_000;
 export const CONVERSATION_CONCURRENCY = 2;
 const KEY = /^[a-z0-9][a-z0-9:._-]{0,119}$/;
 const MAX_TEXT = 32_000;
+const MAX_HISTORY = 200;
+const HISTORY_CHARS = 24_000;
 
 export interface ConversationOptions {
   config: LoadedConfig;
@@ -25,6 +28,8 @@ export interface ConversationOptions {
   catalog?: (engine: EngineId) => Promise<ModelInfo[]>;
   turnTimeoutMs?: number;
   concurrency?: number;
+  /** Module abilities' own step labels (`ModuleHost.activityLabel`). */
+  abilityLabel?: AbilityLabel;
 }
 
 export interface Conversations extends ModuleAgentsBridge {
@@ -34,6 +39,28 @@ export interface Conversations extends ModuleAgentsBridge {
 
 function line(value: unknown, max: number): value is string {
   return typeof value === "string" && value.trim().length > 0 && value.length <= max && !/[\r\n]/.test(value);
+}
+
+function validHistory(history: unknown): boolean {
+  return history === undefined || (Array.isArray(history) && history.length <= MAX_HISTORY &&
+    history.every((entry) => line(entry?.speaker, 120) && typeof entry.text === "string" && entry.text.length <= MAX_TEXT));
+}
+
+/** The message with the conversation's earlier messages before it, for an engine that started without them. */
+export function withHistory(text: string, history: readonly { speaker: string; text: string }[]): string {
+  const lines: string[] = [];
+  let size = 0;
+  for (const entry of [...history].reverse()) {
+    const value = entry.text.trim();
+    if (!value) continue;
+    const next = `${entry.speaker}: ${value}`;
+    if (size + next.length > HISTORY_CHARS) break;
+    lines.unshift(next);
+    size += next.length + 1;
+  }
+  if (!lines.length) return text;
+  return `[Earlier messages of this conversation, oldest first. Your engine did not keep them, so Densemble restores ` +
+    `them from the chat; continue the conversation from here.\n${lines.join("\n")}\n]\n\n${text}`;
 }
 
 /**
@@ -112,7 +139,7 @@ export function createConversations(options: ConversationOptions): Conversations
   function prepare(caller: ModuleChatCaller, request: ConverseRequest): { code: string } | { session: Session } {
     if (!caller.agents.includes(request.agentId)) return { code: "MODULE_NOT_PERMITTED" };
     if (!KEY.test(request.conversation) || typeof request.text !== "string" || !request.text.trim() ||
-        request.text.length > MAX_TEXT || !line(request.speaker, 120) || !line(request.place, 200)) {
+        request.text.length > MAX_TEXT || !line(request.speaker, 120) || !line(request.place, 200) || !validHistory(request.history)) {
       return { code: "MODULE_INPUT_INVALID" };
     }
     const resolved = settings(caller, request.agentId, request.conversation);
@@ -133,7 +160,8 @@ export function createConversations(options: ConversationOptions): Conversations
   }
 
   async function turn(caller: ModuleChatCaller, request: ConverseRequest, session: Session, firstTurn: boolean,
-    signal: AbortSignal): Promise<ConverseResult> {
+    signal: AbortSignal, onActivity?: (activity: ConverseActivity) => void): Promise<ConverseResult> {
+    const log = new ActivityLog({ ability: options.abilityLabel });
     const identity: RunIdentity = { scope: session.scope, sessionId: session.id, runId: randomUUID(), generation: session.generation };
     const controller = new AbortController();
     controllers.add(controller);
@@ -150,6 +178,9 @@ export function createConversations(options: ConversationOptions): Conversations
       if (event.kind === "completed") settle({ ok: true, text: event.text });
       else if (event.kind === "failed") settle({ ok: false, code: event.code });
       else if (event.kind === "stopped") settle({ ok: false, code: "MODULE_CONVERSATION_STOPPED" });
+      else if (event.kind === "activity" && onActivity && log.apply(event)) {
+        try { onActivity(log.snapshot()); } catch { diagnostics.record("MODULE_CONVERSATION_ACTIVITY_FAILED", { module: caller.id }); }
+      }
       else if (event.kind === "request") {
         // Nobody in Telegram can answer here (FR-028): permissions are refused, questions get no answers.
         answer(event.requestId, event.payload.kind === "permission"
@@ -179,8 +210,10 @@ export function createConversations(options: ConversationOptions): Conversations
         return { ok: false, code: "SESSION_PROVIDER_CONFLICT" };
       }
       controller.signal.throwIfAborted();
-      await runtime.execute({ kind: "send", identity,
-        input: { text: `${request.speaker}: ${request.text}`, images: [], attachmentIds: [], notices: [] } });
+      const message = `${request.speaker}: ${request.text}`;
+      await runtime.execute({ kind: "send", identity, input: {
+        text: result.resumed === false && request.history?.length ? withHistory(message, request.history) : message,
+        images: [], attachmentIds: [], notices: [] } });
       const outcome = await settled;
       if (outcome.ok) store.moduleConversations.turned(session.id);
       else if (outcome.code === "MODULE_CONVERSATION_TIMEOUT" || outcome.code === "MODULE_CONVERSATION_STOPPED") {
@@ -241,7 +274,7 @@ export function createConversations(options: ConversationOptions): Conversations
         return { ok: true, model };
       });
     },
-    async converse(caller, request, signal) {
+    async converse(caller, request, signal, onActivity) {
       if (closing || signal.aborted) return { ok: false, code: "MODULE_CONVERSATION_UNAVAILABLE" };
       return serial(caller, request.conversation, request.agentId, async (): Promise<ConverseResult> => {
         if (closing || signal.aborted) return { ok: false, code: "MODULE_CONVERSATION_STOPPED" };
@@ -252,7 +285,7 @@ export function createConversations(options: ConversationOptions): Conversations
           return { ok: false, code: "MODULE_CONVERSATION_UNAVAILABLE" };
         }
         if ("code" in prepared) return { ok: false, code: prepared.code };
-        return turn(caller, request, prepared.session, prepared.session.generation === 1, signal);
+        return turn(caller, request, prepared.session, prepared.session.generation === 1, signal, onActivity);
       });
     },
     async shutdown() {
