@@ -3,11 +3,12 @@ import { z } from "zod";
 import type { Board, VideoShape } from "./core/board.js";
 import type { Editor } from "./core/editor.js";
 import { writeExport } from "./core/export.js";
-import type { FileStore } from "./core/files.js";
+import type { FileStore, StoredFile } from "./core/files.js";
+import type { Storage } from "./core/storage.js";
 import type { Views } from "./core/views.js";
 import type { Db } from "./db/db.js";
 import { ContentError, describe } from "./model/reasons.js";
-import { COLUMNS, type Actor, type Column, type Direction, type Elephant, type Person } from "./model/types.js";
+import { COLUMNS, type Actor, type Column, type Direction, type Elephant, type Material, type Person } from "./model/types.js";
 import type { AbilityCall, AbilityResult, AbilitySpec, Json } from "../core-api.js";
 
 const ref = z.string().trim().min(1).max(40);
@@ -51,7 +52,14 @@ const schemas = {
     id: z.string().trim().min(1).max(80).optional(), name: z.string().trim().min(1).max(80).optional(),
     direction: z.string().trim().min(1).max(80).nullable().optional(), color: z.string().trim().min(1).max(20).optional(),
     state: z.enum(["favourite", "active", "archived"]).optional() }).strict(),
-  content_material_attach: z.object({ idea: ref, path: z.string().trim().min(1).max(2_000), item: ref.optional() }).strict(),
+  content_material_attach: z.object({ idea: ref, path: z.string().trim().min(1).max(2_000).optional(), from: ref.optional(), item: ref.optional() }).strict(),
+  content_files: z.object({ space: ref, elephant: z.string().trim().min(1).max(80).optional(), library: z.boolean().optional(),
+    source: z.string().trim().min(1).max(2_000).optional() }).strict(),
+  content_file_add: z.object({ space: ref, elephant: z.string().trim().min(1).max(80).optional(), library: z.boolean().optional(),
+    path: z.string().trim().min(1).max(2_000).optional(), from: ref.optional(), name: z.string().trim().min(1).max(200).optional(),
+    source: z.string().trim().max(2_000).optional() }).strict(),
+  content_file_update: z.object({ id: ref, name: z.string().trim().min(1).max(200).optional(), source: z.string().trim().max(2_000).optional(),
+    delete: z.literal(true).optional(), free: z.literal(true).optional() }).strict(),
   content_material_fetch: z.object({ id: ref }).strict(),
   content_post_write: z.object({ idea: ref.optional(), post: ref.optional(),
     title: z.string().trim().min(1).max(200).optional(), why: z.string().max(1_000).optional(), format: z.string().trim().min(1).max(32).optional(),
@@ -102,7 +110,13 @@ export const abilities: readonly AbilitySpec[] = [
   { name: "content_elephant_manage", input: schemas.content_elephant_manage,
     description: "Only when a person asks for this exact change: add, rename, recolour (color) or delete a direction, or add, rename, move to a direction (direction: id, name or null), set state (favourite, active, archived) or delete an elephant. id is the id or name of the direction/elephant changed. Never suggest new elephants or directions yourself." },
   { name: "content_material_attach", input: schemas.content_material_attach,
-    description: "Attach a file from your workspace to an idea as a material, optionally covering a checklist item (a slot item also puts the file into its post)." },
+    description: "Attach a file to an idea as a material: path (a file in your workspace) or from (an elephant's or the space's shelf file, or a chat attachment, m-…; no copy on disk), optionally covering a checklist item (a slot item also puts the file into its post)." },
+  { name: "content_files", readOnly: true, input: schemas.content_files,
+    description: "Files kept in a space's elephants and on its shelf of permanent files (logo, fonts, intro): id, name, kind, bytes, duration, source (the link it came from, e.g. a YouTube video), freed (content removed from disk, fetched back on first use), elephant. Filter by elephant (id or name), library: true (the shelf), or source (a link: the file that is that video). Check here before downloading anything." },
+  { name: "content_file_add", input: schemas.content_file_add,
+    description: "Keep a file in an elephant (id or name) or on the space's shelf (library: true), on a person's request: path (a file in your workspace) or from (a chat attachment or another file, m-…), optional name and source (the link it came from). The same content twice is kept once." },
+  { name: "content_file_update", input: schemas.content_file_update,
+    description: "Change an elephant's or the shelf's file, only on a person's explicit word for this exact change: name, source (\"\" clears it), delete: true, or free: true (remove its content from disk; it needs a source and is fetched back on first use)." },
   { name: "content_material_fetch", input: schemas.content_material_fetch,
     description: "Copy a material (m-…) into your workspace under content-materials/ and return its path, to watch, cut or reuse it." },
   { name: "content_post_write", input: schemas.content_post_write,
@@ -143,6 +157,8 @@ const json = <T>(value: T): Json => JSON.parse(JSON.stringify(value)) as Json;
 
 export interface AbilityDeps {
   db: Db; board: Board; views: Views; files: FileStore; link(): string;
+  /** Spec 021: one stored copy per content, freeing and fetching back. */
+  storage?: Storage | undefined;
   /** Spec 018: edits vertical videos through `reels`. */
   editor?: Editor | undefined;
   /** Spec 018: size and length of a stored video, when `reels` can tell. */
@@ -247,15 +263,41 @@ async function zooSummary(deps: AbilityDeps, spaceId: string, zoo: Zoo) {
   for (const idea of ideas) if (idea.state === "open" && !withPosts.has(idea.id)) count(idea.id, idea.updatedAt);
   for (const post of posts) count(post.ideaId, post.publishedAt ?? post.at ?? post.updatedAt);
   const names = new Map(zoo.directions.map((direction) => [direction.id, direction.name]));
+  const files = new Map<string, number>();
+  for (const material of await board.spaceFiles(spaceId)) {
+    if (material.elephantId !== null) files.set(material.elephantId, (files.get(material.elephantId) ?? 0) + 1);
+  }
   return {
     directions: zoo.directions.map((direction) => ({ id: direction.id, name: direction.name, color: direction.color })),
     elephants: zoo.elephants.map((elephant) => {
       const entry = stats.get(elephant.id);
       return { id: elephant.id, name: elephant.name, direction: elephant.directionId === null ? null : { id: elephant.directionId, name: names.get(elephant.directionId) ?? "" },
         state: elephant.archived ? "archived" : elephant.favourite !== null ? "favourite" : "active", favourite: elephant.favourite,
-        cards: entry?.cards ?? 0, lastAt: entry?.lastAt === null || entry?.lastAt === undefined ? null : new Date(entry.lastAt).toISOString() };
+        cards: entry?.cards ?? 0, files: files.get(elephant.id) ?? 0, lastAt: entry?.lastAt === null || entry?.lastAt === undefined ? null : new Date(entry.lastAt).toISOString() };
     }),
   };
+}
+
+/** A link without its scheme, `www.` and trailing slash, and a YouTube video by its id, to match a file's source. */
+function sameLink(link: string): string {
+  const value = link.trim();
+  const youtube = /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/.exec(value);
+  if (youtube !== null) return `youtube:${youtube[1]}`;
+  return value.replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/+$/, "").toLowerCase();
+}
+
+function fileSummary(zoo: Zoo, material: Material) {
+  return { id: material.id, name: material.name, kind: material.kind, bytes: material.bytes, duration: material.duration, source: material.source || null,
+    freed: material.freedAt !== null, library: material.library,
+    elephant: material.elephantId === null ? null : elephantNames(zoo, [material.elephantId])[0] ?? null };
+}
+
+const keepOne = async (deps: AbilityDeps, spaceId: string, stored: StoredFile): Promise<StoredFile> =>
+  deps.storage === undefined ? stored : deps.storage.keepOne(spaceId, stored);
+
+async function release(deps: AbilityDeps, files: readonly string[]): Promise<void> {
+  if (deps.storage !== undefined) { await deps.storage.release(files); return; }
+  for (const file of await deps.board.unusedFiles(files)) await deps.files.remove(file).catch(() => undefined);
 }
 
 async function elephantIds(deps: AbilityDeps, actor: Actor, spaceId: string, values: readonly string[]): Promise<string[]> {
@@ -422,7 +464,7 @@ async function run(deps: AbilityDeps, name: string, input: any, actor: Actor, ca
         default: {
           need("id", input.id);
           const elephant = elephantOf(zoo, input.id);
-          await board.deleteElephant(actor, elephant.id);
+          await release(deps, await board.deleteElephant(actor, elephant.id));
           message = `Elephant "${elephant.name}" deleted; its ideas and posts stay.`;
         }
       }
@@ -430,16 +472,73 @@ async function run(deps: AbilityDeps, name: string, input: any, actor: Actor, ca
       return { ok: true, message, directions: json(summary.directions), elephants: json(summary.elephants) };
     }
     case "content_material_attach": {
+      if ((input.path === undefined) === (input.from === undefined)) throw new ContentError("CONTENT_BAD_INPUT", "path or from");
       const found = await board.idea(actor, input.idea);
-      const stored = await deps.files.copyFromWorkspace(found.idea.spaceId, call.workspace, input.path);
+      if (input.from !== undefined) {
+        const used = await board.useFile(actor, input.from, found.idea.id);
+        return { ok: true, id: used.id, kind: used.kind, bytes: used.bytes };
+      }
+      const stored = await keepOne(deps, found.idea.spaceId, await deps.files.copyFromWorkspace(found.idea.spaceId, call.workspace, input.path));
       const shape = stored.kind === "video" ? await deps.probe?.(stored.file) : undefined;
       const material = await board.addMaterial(actor, { ideaId: input.idea, itemId: input.item, ...stored, ...(shape === undefined ? {} : { shape }) });
       return { ok: true, id: material.id, kind: material.kind, bytes: material.bytes };
     }
     case "content_material_fetch": {
       const material = await board.material(actor, input.id);
+      if (material.freedAt !== null) {
+        if (material.elephantId === null || material.source === "" || deps.storage === undefined) throw new ContentError("CONTENT_FILE_GONE");
+        await deps.storage.fetchBack(actor, material.id);
+        throw new ContentError("CONTENT_FILE_FREED", "downloading it back from its source now");
+      }
       const path = await deps.files.copyToWorkspace(material.file, material.name, call.workspace);
+      await board.touchFile(material.id);
       return { ok: true, path, kind: material.kind, mime: material.mime };
+    }
+    case "content_files": {
+      const { space } = await board.readSpace(input.space, actor);
+      const zoo = await board.zoo(space.id);
+      const elephant = input.elephant === undefined ? undefined : elephantOf(zoo, input.elephant).id;
+      const wanted = input.source === undefined ? undefined : sameLink(input.source);
+      const list = (await board.spaceFiles(space.id)).filter((material) => (elephant === undefined || material.elephantId === elephant)
+        && (input.library !== true || material.library) && (wanted === undefined || sameLink(material.source) === wanted));
+      return { ok: true, files: json(list.map((material) => fileSummary(zoo, material))) };
+    }
+    case "content_file_add": {
+      if ((input.path === undefined) === (input.from === undefined)) throw new ContentError("CONTENT_BAD_INPUT", "path or from");
+      if ((input.elephant === undefined) === (input.library !== true)) throw new ContentError("CONTENT_BAD_INPUT", "elephant or library");
+      const { space } = await board.readSpace(input.space, actor);
+      const zoo = await board.zoo(space.id);
+      const owner = input.elephant === undefined ? { library: true } : { elephantId: elephantOf(zoo, input.elephant).id };
+      let stored;
+      let shape;
+      if (input.from !== undefined) {
+        const from = await board.material(actor, input.from);
+        if (from.spaceId !== space.id) throw new ContentError("CONTENT_NOT_FOUND", input.from);
+        if (from.freedAt !== null) throw new ContentError("CONTENT_FILE_GONE");
+        stored = { file: from.file, name: from.name, mime: from.mime, kind: from.kind, bytes: from.bytes, sha256: from.sha256 };
+        shape = from.width === null || from.height === null || from.duration === null ? undefined
+          : { width: from.width, height: from.height, duration: from.duration };
+      } else {
+        stored = await keepOne(deps, space.id, await deps.files.copyFromWorkspace(space.id, call.workspace, input.path));
+        shape = stored.kind === "video" ? await deps.probe?.(stored.file) : undefined;
+      }
+      const { material, existing } = await board.addFile(actor, { spaceId: space.id, ...owner, ...stored, name: input.name ?? stored.name,
+        source: input.source, ...(shape === undefined ? {} : { shape }) });
+      if (existing && input.from === undefined) await release(deps, [stored.file]);
+      return { ok: true, file: json(fileSummary(zoo, material)), ...(existing ? { message: "This file is there already." } : {}) };
+    }
+    case "content_file_update": {
+      const material = await board.material(actor, input.id);
+      if (input.delete === true) {
+        await release(deps, [await board.deleteFile(actor, material.id)]);
+        return { ok: true, deleted: true };
+      }
+      if (input.name !== undefined || input.source !== undefined) await board.updateFile(actor, material.id, { name: input.name, source: input.source });
+      if (input.free === true) {
+        if (deps.storage === undefined) throw new ContentError("CONTENT_FETCH_UNAVAILABLE");
+        await deps.storage.free(actor, material.id);
+      }
+      return { ok: true, file: json(fileSummary(await board.zoo(material.spaceId), await board.material(actor, material.id))) };
     }
     case "content_post_write": {
       if (input.post !== undefined) {

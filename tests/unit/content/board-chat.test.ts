@@ -5,6 +5,7 @@ import { invokeAbility } from "../../../src/modules/content/abilities.js";
 import { Board } from "../../../src/modules/content/core/board.js";
 import { BoardChat } from "../../../src/modules/content/core/chat.js";
 import { exportSpace } from "../../../src/modules/content/core/export.js";
+import { openEmbedded } from "../../../src/modules/content/db/db.js";
 import { migrate } from "../../../src/modules/content/db/schema.js";
 import type { AbilityCall } from "../../../src/modules/core-api.js";
 import { WebServer } from "../../../src/modules/content/web/server.js";
@@ -156,11 +157,12 @@ describe("board chat (spec 019)", () => {
   });
 
   it("migrates a database from before the board chat", async () => {
-    const h = await harness();
-    await h.db.exec("drop table board_messages; drop table board_chats; delete from content_migrations where n = (select max(n) from content_migrations)");
-    await migrate(h.db);
-    const { youtube } = await twoSpaces(h);
-    expect((await h.board.boardChat(OWNER, youtube.id)).chat.session).toBe(1);
+    const db = await openEmbedded();
+    await migrate(db, 9);
+    await migrate(db);
+    const board = new Board(db, OWNER.email, hooks);
+    const space = await board.createSpace(OWNER, { name: "YouTube", kind: "simple" });
+    expect((await board.boardChat(OWNER, space.id)).chat.session).toBe(1);
   });
 });
 

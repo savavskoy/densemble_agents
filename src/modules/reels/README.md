@@ -89,6 +89,10 @@ disk).
   created exclusively (`REELS_TARGET_EXISTS`). The job joins the queue (`kind: "compose"`,
   `videoId: "compose"`, stage `rendering`); `onDone` or `onFailed(code)` is called once, never
   after a stop (the job then shows `REELS_INTERRUPTED`). `cancel(jobId)` → `REELS_CANCELLED`.
+- `download(link, { root, directory })` → the downloaded file (spec 021): a YouTube video fetched
+  as `reels_prepare` fetches it, into `directory`, an existing folder inside `root`. `content` uses it
+  to bring back an elephant's file that was freed to save disk space. `REELS_SOURCE_INVALID` for a
+  link that is not YouTube; the fetch codes of `reels_prepare` otherwise.
 - Paths are trusted only inside the caller's own data folder: `root` must be a sibling of this
   module's data folder and every source and the target must lie in it, with no symlinks
   (`REELS_PATH_DENIED`). Bad requests: `REELS_COMPOSE_INVALID`; unreadable sources:

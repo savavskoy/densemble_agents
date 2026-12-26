@@ -46,6 +46,8 @@ export interface Idea {
   id: string; spaceId: string; title: string; body: string; source: string; author: string;
   state: "open" | "set_aside" | "done"; proposed: { account: string; format: string }[];
   createdAt: number; updatedAt: number;
+  /** A person pressed «Залишити файли» (spec 021): its files stay after its posts are done. */
+  keepFiles: boolean;
 }
 
 /** Colours of directions (spec 015 FR-001), in the order a new direction takes them; an elephant without one is grey. */
@@ -66,12 +68,21 @@ export interface Elephant {
 
 export type ElephantState = "favourite" | "active" | "archived";
 
-/** `width`, `height` and `duration` (seconds) of a video, from `reels` when it ran on upload (spec 018); null when unknown. */
+/**
+ * A stored file. `width`, `height` and `duration` (seconds) of a video, from `reels` when it ran on upload (spec 018); null
+ * when unknown. Spec 021: it belongs to exactly one of an idea, an elephant, the space's shelf (`library`) or a board chat
+ * (`chatId`, an attachment); `source` is the link it came from; `freedAt`, when its content left the disk.
+ */
 export interface Material {
-  id: string; spaceId: string; ideaId: string; name: string; mime: string; kind: MaterialKind; bytes: number;
+  id: string; spaceId: string; ideaId: string | null; name: string; mime: string; kind: MaterialKind; bytes: number;
   sha256: string; file: string; addedBy: string; createdAt: number;
   width: number | null; height: number | null; duration: number | null;
+  elephantId: string | null; library: boolean; chatId: string | null; source: string; freedAt: number | null; usedAt: number | null;
 }
+
+/** How long files live (spec 021): a done post's files, and a board chat's attachments kept nowhere. */
+export const DONE_FILES_DAYS = 7;
+export const CHAT_FILES_DAYS = 30;
 
 export interface MediaRef { materialId: string; alt?: string }
 
@@ -116,7 +127,11 @@ export interface BoardScreen {
 
 export interface Approval { id: string; version: number; step: "team" | "owner"; by: string; via: string | null; at: number; clearedAt: number | null }
 
-export interface Comment { id: string; postId: string | null; ideaId: string | null; author: string; text: string; forAgent: boolean; seenAt: number | null; createdAt: number }
+/** `attachments`: material ids sent with the message (spec 021). */
+export interface Comment {
+  id: string; postId: string | null; ideaId: string | null; author: string; text: string; forAgent: boolean; seenAt: number | null; createdAt: number;
+  attachments: string[];
+}
 
 export type TargetState = "waiting" | "handed" | "due" | "missed" | "failed" | "published";
 
@@ -137,6 +152,8 @@ export interface Post {
   /** Summary of its networks' states while scheduled: the most urgent one. */
   publishState: PublishState | null;
   code: string | null; publishedAt: number | null; createdAt: number; updatedAt: number;
+  /** When it reached Published (spec 021): its files go `DONE_FILES_DAYS` later. */
+  doneAt: number | null;
   /** Memes suggested by an agent; never published, and not part of the post's versions. */
   memes: MemeRef[];
   /** A vertical video's script (spec 018): a brief for people, never published and not part of the versions. */

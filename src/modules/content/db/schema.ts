@@ -266,6 +266,25 @@ const MIGRATIONS: readonly string[] = [
   );
   create index board_messages_chat on board_messages(chat_id, session, created_at);
   `,
+  // 2026-12-26: files (spec 021). A material belongs to an idea, an elephant, the space's shelf or a person's board chat;
+  // rows with the same content share one stored file. `freed_at`: its content left the disk (a done post's files, or a
+  // file with a source freed to make room). Chat messages carry their attachments; a post is done once it is Published.
+  `
+  alter table materials alter column idea_id drop not null;
+  alter table materials add column elephant_id text references elephants(id) on delete cascade;
+  alter table materials add column library boolean not null default false;
+  alter table materials add column chat_id text references board_chats(id) on delete cascade;
+  alter table materials add column source text not null default '';
+  alter table materials add column freed_at bigint;
+  alter table materials add column used_at bigint;
+  create index materials_elephant on materials(elephant_id);
+  create index materials_file on materials(file);
+  alter table comments add column attachments jsonb not null default '[]';
+  alter table board_messages add column attachments jsonb not null default '[]';
+  alter table ideas add column keep_files boolean not null default false;
+  alter table posts add column done_at bigint;
+  update posts set done_at = (extract(epoch from now()) * 1000)::bigint where col = 'published';
+  `,
 ];
 
 /** Runs the migrations up to `upTo` (all by default; tests stop earlier to check an upgrade). */
@@ -282,6 +301,5 @@ export async function migrate(db: Db, upTo = MIGRATIONS.length): Promise<void> {
 }
 
 /** Tables in dependency order, for export, backup and restore. */
-export const TABLES = ["spaces", "members", "space_agents", "space_accounts", "ideas", "materials", "posts", "checklist",
-  "post_versions", "post_targets", "approvals", "comments", "notices", "directions", "elephants", "idea_elephants", "variants",
-  "board_chats", "board_messages"] as const;
+export const TABLES = ["spaces", "members", "space_agents", "space_accounts", "ideas", "directions", "elephants", "board_chats", "materials",
+  "posts", "checklist", "post_versions", "post_targets", "approvals", "comments", "notices", "idea_elephants", "variants", "board_messages"] as const;

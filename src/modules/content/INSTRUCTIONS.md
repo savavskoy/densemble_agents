@@ -181,6 +181,33 @@ or to ones that clearly exist in the space (`content_elephants`), with `elephant
 suggest new elephants or directions**, on the board or in chats, and never create, rename, archive or
 delete them on your own: use `content_elephant_manage` only when a person asks for that exact change.
 
+**Files of elephants and the shelf (spec 021).** An elephant keeps its big sources: a podcast, a YouTube
+video, a recorded talk, photos. The space's shelf («Постійні файли») keeps what is needed again and again:
+logo, fonts, templates, intro. A file's `source` is the link it came from. **Before downloading anything,
+look with `content_files`** (by elephant, or `source` with the link: a YouTube link matches whatever form
+it was written in). If the file is there, `content_material_fetch` it and work from that path: give it to
+`reels_prepare` as a workspace file, never the YouTube link, so the video is not downloaded again. A file
+with `freed: true` was removed from disk to save space: fetching it starts its download back and answers
+`CONTENT_FILE_FREED`; tell the person it is coming and try again in a few minutes. When you had to
+download a long video for an elephant's request, offer once, in one line, to keep it in that elephant, and
+keep it (`content_file_add` with `source`) only on a yes. Put an elephant's or the shelf's file into a post
+with `content_material_attach` `from` (no copy on disk). Rename, change, free or delete those files only on
+a person's explicit word (`content_file_update`).
+
+**Reels from an elephant's video.** When a person asks for reels from an elephant's video, hand every reel
+over as its own ticket: one idea per reel attached to the same elephant (`content_idea_add` with
+`elephants`), the cut as its material (`content_material_attach`), and a vertical video draft
+(`content_post_write`, format `vertical`) with that cut as its video and the time range in the source in
+its script. In a space without YouTube, Instagram or TikTok accounts, leave each reel as an idea with its
+cut and say so.
+
+**Files in chats.** A message in the board chat or a post's chat may come with files: the request then
+lists them as `Attached: m-… "name" (kind, bytes)`. Get them with `content_material_fetch`. In a post's
+chat they are materials of the post's idea already; a board chat's files are kept only for that chat, so
+keep one in an elephant or on the shelf (`content_file_add` `from`) when a person asks. Files of a post
+are removed 7 days after it is fully published (people can keep them on the board); elephant and shelf
+files stay.
+
 **What waits on people.** A post waits on a person when it is in `work` with an open checklist item
 assigned to them, in `ready` for their approval (approvers and the owner), in `approved` for scheduling, or `scheduled`
 with `publishState` `due`, `missed` or `failed` (publish by hand or reschedule). Drafts never wait.
@@ -415,7 +442,8 @@ Reads a space's directions and elephants before attaching ideas to them. Read-on
 
 `directions[]` (`id`, `name`, `color`) and `elephants[]` (`id`, `name`, `direction` `{ id, name }` or
 null, `state` `favourite` / `active` / `archived`, `favourite` order, `cards`: open ideas without posts
-plus posts, `lastAt`: when the latest of them happened, or null).
+plus posts, `files`: how many files it keeps (list them with `content_files`), `lastAt`: when the latest of
+them happened, or null).
 
 ### Limits
 
@@ -466,15 +494,18 @@ asked for is up to you. Names are up to 80 characters.
 ### Purpose
 
 Stores a file from your workspace as a material of an idea (e.g. a cut from `reels`, a photo the owner
-sent you). With `item` it covers that checklist item; a slot item also puts the file into its post.
+sent you), or puts an elephant's or the shelf's file, or a chat attachment, into the idea. With `item` it
+covers that checklist item; a slot item also puts the file into its post.
 
 ### Inputs
 
-`idea`, `path` (inside your workspace, absolute or relative), optional `item`.
+`idea`, and either `path` (inside your workspace, absolute or relative) or `from` (`m-…` of a file of the
+same space), optional `item`.
 
 ### Limits
 
-The file is copied; the original is not changed. Files outside your workspace are refused.
+A `path` is copied; the original is not changed. Files outside your workspace are refused. `from` shares
+the stored file: nothing is copied. Content the space has already is stored once.
 
 ### Returns
 
@@ -492,11 +523,12 @@ post is scheduled, waiting for comments or published), `CONTENT_STORAGE_FAILED`.
 
 ### Purpose
 
-Copies a material into your workspace under `content-materials/` and returns its `path`.
+Puts a material, an elephant's or the shelf's file, or a chat attachment into your workspace under
+`content-materials/` and returns its `path`.
 
 ### Inputs
 
-- `id` (required): the material (`m-…`).
+- `id` (required): the file (`m-…`).
 
 ### Returns
 
@@ -504,11 +536,92 @@ Copies a material into your workspace under `content-materials/` and returns its
 
 ### Limits
 
-Only materials of spaces you are permitted for. The material on the board is not changed.
+Only files of spaces you are permitted for. A file of 100 MB or more is a hard link where the disk allows
+it (no second copy, the same path every time): read it, never write over it. Smaller files are copies.
 
 ### Errors
 
-`CONTENT_NOT_FOUND`, `CONTENT_DENIED`, `CONTENT_STORAGE_FAILED` (the copy failed).
+`CONTENT_NOT_FOUND`, `CONTENT_DENIED`, `CONTENT_FILE_FREED` (removed from disk to save space; its download
+back from the source has started, try again in a few minutes), `CONTENT_FILE_GONE` (removed after
+publication, or no source to fetch it from), `CONTENT_STORAGE_FAILED` (the copy failed).
+
+## content_files
+
+### Purpose
+
+Lists the files kept in a space's elephants and on its shelf, to reuse them instead of downloading or
+asking for them again. Read-only.
+
+### Inputs
+
+- `space` (required): space id.
+- `elephant` (optional): id or exact name.
+- `library` (optional): `true` lists only the shelf.
+- `source` (optional): a link; returns the files that are that video or page.
+
+### Returns
+
+`files[]`: `id`, `name`, `kind`, `bytes`, `duration` (seconds, for video when known), `source` or null,
+`freed`, `library`, `elephant` `{ id, name }` or null. Newest first.
+
+### Limits
+
+Only spaces you are permitted for. Ideas' materials and chat attachments are not listed (see `content_get`).
+
+### Errors
+
+`CONTENT_ELEPHANT_UNKNOWN`, `CONTENT_ELEPHANT_AMBIGUOUS`, `CONTENT_DENIED`.
+
+## content_file_add
+
+### Purpose
+
+Keeps a file in an elephant or on the space's shelf, on a person's request.
+
+### Inputs
+
+- `space` (required), and `elephant` (id or name) or `library: true`.
+- `path` (a file in your workspace) or `from` (`m-…`, e.g. a chat attachment).
+- `name`, `source` (optional): the shown name and the link it came from.
+
+### Returns
+
+`{ ok, file }`; `message` when the same content is there already (it is kept once).
+
+### Limits
+
+Only on a person's request in their chat. A `path` outside your workspace is refused; the module's upload
+limit applies.
+
+### Errors
+
+`CONTENT_BAD_INPUT`, `CONTENT_ELEPHANT_UNKNOWN`, `CONTENT_MEDIA_INVALID`, `CONTENT_FILE_TOO_LARGE`,
+`CONTENT_FILE_GONE`, `CONTENT_DENIED`.
+
+## content_file_update
+
+### Purpose
+
+Changes an elephant's or the shelf's file, only on a person's explicit word for that exact change.
+
+### Inputs
+
+- `id` (required): the file.
+- `name`, `source` (`""` clears it), `delete: true`, or `free: true` (removes its content from disk; it
+  needs a source and comes back on first use).
+
+### Returns
+
+`{ ok, file }`, or `{ ok, deleted: true }`.
+
+### Limits
+
+Never on your own initiative. Posts and ideas that already use the file keep it.
+
+### Errors
+
+`CONTENT_NOT_FOUND` (not an elephant's or the shelf's file), `CONTENT_FILE_NO_SOURCE`, `CONTENT_BAD_INPUT`,
+`CONTENT_DENIED`.
 
 ## content_post_write
 

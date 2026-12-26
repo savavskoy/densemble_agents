@@ -64,6 +64,7 @@ class FakeReels implements ReelsApi {
     job.hooks.onFailed?.("REELS_CANCELLED");
     return true;
   }
+  async download(): Promise<string> { throw Object.assign(new Error("REELS_FETCH_FAILED"), { code: "REELS_FETCH_FAILED" }); }
   /** Writes the rendered file and reports it done. */
   async finish(index: number): Promise<void> {
     const job = this.jobs[index]!;

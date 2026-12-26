@@ -48,6 +48,8 @@ hand for now: `social` cannot publish Shorts, Reels or TikTok yet.
 - `owner.email`, `owner.name`: how the owner is recorded on approvals and edits (name defaults to the
   core `ownerName`).
 - `timeZone`, `maxUploadMegabytes` (default 2048).
+- `freeDiskPercent` (default 15): under this free part of the disk, elephant files with a source are
+  freed (spec 021, [feature page](../../../docs/features/elephant-files.md)).
 - `backup.directory`, `backup.keepDays` (default 14): daily backup, see below.
 
 ## First run

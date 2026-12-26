@@ -1,5 +1,6 @@
 import { describe, reasons } from "../model/reasons.js";
-import { columnsOf, commentLimit, type Actor, type Direction, type Elephant, type Idea, type Material, type Post, type PostVersion, type Space } from "../model/types.js";
+import { columnsOf, commentLimit, DONE_FILES_DAYS, type Actor, type Direction, type Elephant, type Idea, type Material, type Post, type PostVersion,
+  type Space } from "../model/types.js";
 import { VERTICAL, videoNetwork, videoWarnings } from "../model/video.js";
 import { firstCommentOf, textOf, titleOf, type Board, type PostDetail, type Role } from "./board.js";
 
@@ -14,6 +15,8 @@ export class Views {
   private readonly thinking: (postId: string) => boolean;
   private readonly addsComment: (account: string) => boolean;
   private readonly rendering: (variantId: string) => number | undefined;
+  /** Spec 021: a freed file is being downloaded back from its source. */
+  fetching: (materialId: string) => boolean = () => false;
 
   /**
    * `addsComment`: `social` adds the account's first comment itself (spec 017); `rendering`: the percent of a variant
@@ -101,7 +104,7 @@ export class Views {
       id: post.id, ideaId: post.ideaId, ideaTitle: (ideaTitle ?? (await this.board.idea(actor, post.ideaId)).idea.title) || UNTITLED,
       title: post.title || UNTITLED, why: post.why, format: post.format, column: post.column, version: post.version,
       nets: this.nets(post, space),
-      cover: coverMaterial === undefined || (coverMaterial.kind !== "photo" && coverMaterial.kind !== "video") ? null
+      cover: coverMaterial === undefined || coverMaterial.freedAt !== null || (coverMaterial.kind !== "photo" && coverMaterial.kind !== "video") ? null
         : { materialId: coverMaterial.id, kind: coverMaterial.kind, url: `/files/${coverMaterial.id}` },
       mediaCount: version.media.length,
       noVideo: post.format === VERTICAL && version.media.length === 0,
@@ -120,12 +123,28 @@ export class Views {
     };
   }
 
+  /** Spec 021: `source`, and `freed` once its content left the disk (`fetching` while it comes back from the source). */
   material(material: Material, space: Space) {
     return {
       id: material.id, name: material.name, mime: material.mime, kind: material.kind, bytes: material.bytes,
       addedBy: material.addedBy, addedByName: this.nameOf(material.addedBy, space), createdAt: material.createdAt, url: `/files/${material.id}`,
       width: material.width, height: material.height, duration: material.duration,
+      source: material.source, freed: material.freedAt !== null, ...(this.fetching(material.id) ? { fetching: true } : {}),
     };
+  }
+
+  /**
+   * What happens to a post's files (spec 021 FR-080): `removeAt` while a done post's files wait to go, `gone` once they
+   * went, `keep` when a person pressed «Залишити файли». Null while the post is not done.
+   */
+  async files(post: Post, idea: Idea, materials: readonly Material[]) {
+    if (post.column !== "published" || post.doneAt === null) return null;
+    const posts = await this.board.listPosts(post.spaceId, { ideaId: idea.id });
+    const done = posts.every((item) => item.column === "published" && item.doneAt !== null);
+    const last = Math.max(...posts.map((item) => item.doneAt ?? 0));
+    const own = materials.filter((material) => material.ideaId === idea.id);
+    return { keep: idea.keepFiles, gone: own.length > 0 && own.every((material) => material.freedAt !== null),
+      removeAt: done && !idea.keepFiles && own.some((material) => material.freedAt === null) ? last + DONE_FILES_DAYS * 86_400_000 : null };
   }
 
   async board_(spaceId: string, actor: Actor) {
@@ -217,7 +236,10 @@ export class Views {
       approvals: detail.approvals.filter((item) => item.clearedAt === null)
         .map((item) => ({ step: item.step, by: item.by, byName: this.nameOf(item.by, space), via: item.via, version: item.version, at: item.at })),
       comments: detail.comments.map((comment) => ({ id: comment.id, author: comment.author, authorName: this.nameOf(comment.author, space),
-        text: comment.text, forAgent: comment.forAgent, createdAt: comment.createdAt })),
+        text: comment.text, forAgent: comment.forAgent, createdAt: comment.createdAt,
+        attachments: comment.attachments.flatMap((materialId) => { const material = byId.get(materialId);
+          return material === undefined ? [] : [this.material(material, space)]; }) })),
+      files: await this.files(detail.post, detail.idea, detail.materials),
       allowed: this.allowed(detail, actor, role),
       agentThinking: this.thinking(detail.post.id),
     };

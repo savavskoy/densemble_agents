@@ -50,6 +50,8 @@ export const contentSettingsSchema = z.object({
   }).strict().default({ email: "owner@local" }),
   timeZone: z.string().refine(validTimeZone).default("UTC"),
   maxUploadMegabytes: z.number().int().min(1).max(16_384).default(2_048),
+  /** Spec 021 FR-084: under this free part of the disk (percent), elephant files with a source are freed. */
+  freeDiskPercent: z.number().int().min(1).max(90).default(15),
   /** Daily backup (FR-026) to a folder that is not on the same disk as the data, e.g. a synced cloud folder. */
   backup: z.object({
     directory: z.string().trim().min(1).max(1_024).optional(),

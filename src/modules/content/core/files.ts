@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { copyFile, mkdir, realpath, rename, rm, stat } from "node:fs/promises";
+import { copyFile, link, mkdir, realpath, rename, rm, stat } from "node:fs/promises";
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -32,6 +32,9 @@ export function within(root: string, path: string): boolean {
   const rel = relative(root, path);
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
+
+/** From this size a file reaches an agent's workspace as a hard link, not a copy (spec 021). */
+export const LINK_BYTES = 100 * 1024 * 1024;
 
 export interface StoredFile { file: string; name: string; mime: string; kind: MaterialKind; bytes: number; sha256: string }
 
@@ -115,12 +118,36 @@ export class FileStore {
     return this.write(spaceId, basename(real), createReadStream(real));
   }
 
-  /** Copies a stored material into a workspace folder for an agent and returns the new path. */
+  /**
+   * Puts a stored material into a workspace folder for an agent and returns the path. Spec 021: a file of `LINK_BYTES` or
+   * more is hard-linked where the disk allows it, so a long video takes no second copy of space, and it lands at the same
+   * path every time (`reels` then knows it is prepared already); smaller files are copied, so editing them never changes
+   * the board's file.
+   */
   async copyToWorkspace(file: string, name: string, workspace: string): Promise<string> {
     const folder = join(workspace, "content-materials");
     await mkdir(folder, { recursive: true });
     const target = join(folder, `${basename(file).slice(0, 8)}-${safeName(name)}`);
-    await copyFile(this.path(file), target);
+    const source = this.path(file);
+    const [from, to] = await Promise.all([stat(source), stat(target).catch(() => undefined)]);
+    if (from.size < LINK_BYTES) { await copyFile(source, target); return target; }
+    if (to !== undefined && to.ino === from.ino && to.dev === from.dev) return target;
+    await rm(target, { force: true });
+    try { await link(source, target); } catch { await copyFile(source, target); }
     return target;
+  }
+
+  /** A new folder of a space for a download (spec 021), inside the store; the caller removes it. */
+  async scratch(spaceId: string): Promise<string> {
+    const folder = join(this.root, spaceId, `.fetch-${randomUUID().slice(0, 8)}`);
+    await mkdir(folder, { recursive: true, mode: 0o700 });
+    return folder;
+  }
+
+  /** Moves a downloaded file into the store under `name` and describes it. */
+  async moveIn(spaceId: string, path: string, name: string): Promise<StoredFile> {
+    const { file, full } = await this.target(spaceId, name);
+    await rename(path, full);
+    return this.describe(file, name);
   }
 }

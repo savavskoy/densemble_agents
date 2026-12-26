@@ -113,7 +113,8 @@ interface ElephantInfo {
 
 interface MaterialInfo { id: string; name: string; mime: string; kind: "video" | "photo" | "audio" | "file"; bytes: number;
   addedBy: string; addedByName: string; createdAt: number; url: string;    // url = /files/<id>
-  width: number | null; height: number | null; duration: number | null }   // a video's size and seconds, probed by `reels` (spec 018); null when unknown
+  width: number | null; height: number | null; duration: number | null;   // a video's size and seconds, probed by `reels` (spec 018); null when unknown
+  source: string; freed: boolean; fetching?: true }                        // spec 021: the link it came from; its content left the disk; coming back
 
 interface Version { n: number; text: string; media: { materialId: string }[]; author: string; authorName: string; note: string; createdAt: number }
 
@@ -126,7 +127,7 @@ interface CommentInfo { id: string; author: string; authorName: string; text: st
 | --- | --- | --- |
 | `GET /api/me` | | `{ me: {email, name}, owner: boolean, ownerName: string, auth: "local" \| "google", spaces: SpaceInfo[], waiting: number }` |
 | `GET /api/board-chat?space=<id>` | | `BoardChatView`: the person's board chat in the space (spec 019), its current session only; created on first read |
-| `POST /api/board-chat?space=<id>` | `{ text, screen?: { view?: "board" \| "mine" \| "calendar", filter?: string } }` | `BoardChatView`; the space's first agent answers in the person's own board conversation (not Telegram, not a post's chat), with `screen` (what the board shows: FR-004; never stored). `/new` starts a new session (the agent forgets the earlier one, the model is kept), `/stop` and `/model [name]` as in a post's chat: nothing is stored, and the reply adds `notice` |
+| `POST /api/board-chat?space=<id>` | `{ text, attachments?: materialId[], screen?: { view?: "board" \| "mine" \| "calendar", filter?: string } }` (`text` may be `""` with attachments, spec 021) | `BoardChatView`; the space's first agent answers in the person's own board conversation (not Telegram, not a post's chat), with `screen` (what the board shows: FR-004; never stored). `/new` starts a new session (the agent forgets the earlier one, the model is kept), `/stop` and `/model [name]` as in a post's chat: nothing is stored, and the reply adds `notice` |
 | `GET`/`POST /api/board-chat/model?space=<id>` | `{ model }` (owner) | as `/api/posts/<id>/model`, for the board chat |
 | `GET /api/board?space=<id>` | | `{ space: SpaceInfo, ideas: IdeaCard[] (open), posts: Card[], directions: DirectionInfo[], elephants: ElephantInfo[] }` |
 | `GET /api/waiting` | | `{ items: (Card & { spaceId, spaceName })[] }` — everything waiting on the viewer |
@@ -151,8 +152,15 @@ interface CommentInfo { id: string; author: string; authorName: string; text: st
 | `POST /api/posts/<id>/comments` | `{ text, forAgent: boolean, screen?: { network?, unsaved?: {account: text}, review?: {position, total}, script?, titles?: {account: title} } }` | `PostView`; with `forAgent` the post's agent answers in the chat (its own conversation, not Telegram), and `screen` (what the writer has open: FR-034) goes to it with this message only, never stored; accounts not of the post are ignored. With `forAgent`, `/stop` and `/model [name]` are commands (FR-030): nothing is saved, and the reply adds `notice` (text for the person) |
 | `GET /api/posts/<id>/model` | | `{ available, canChange, agentId?, current?, models?: {id, name}[], reason? }`: the model the post's agent answers with in this chat (FR-029); `available: false` when the core cannot list models |
 | `POST /api/posts/<id>/model` | `{ model }` | same as GET; owner only (`CONTENT_ROLE_REQUIRED`), from the next message, this post only; `CONTENT_MODEL_UNKNOWN` for a model not offered |
-| `POST /api/upload?idea=<id>&item=<itemId?>&name=<file name>` | raw file bytes, `Content-Type` of the file | `{ material: MaterialInfo }` |
-| `GET /files/<materialId>` | `Range` supported; `?download=1` for attachment | the file |
+| `POST /api/upload?idea=<id>&item=<itemId?>&name=<file name>` | raw file bytes, `Content-Type` of the file | `{ material: MaterialInfo }`; `&attach=1`: sent in the post's chat, allowed while a vertical video is a draft |
+| `POST /api/upload?elephant=<id>\|library=<space>\|chat=<space>&name=<file name>` | raw file bytes | spec 021: an elephant's file, the space's shelf («Постійні файли») or an attachment of the person's board chat; `{ material, existing? }`, `existing: true` when that elephant or the shelf has the same content already. Content the space has already is stored once |
+| `GET /api/files?space=<id>&elephant=<id?>` | | `{ files: MaterialInfo[] }`: an elephant's files, or the shelf without `elephant`; newest first, freed ones included |
+| `POST /api/files/<id>` | `{ name?, source? }` | `{ material }`: rename, set or clear (`""`) the source link (http/https) |
+| `POST /api/files/<id>/delete` \| `/free` \| `/fetch` | `{}` | delete the file; free it (an elephant's file with a source: its content leaves the disk); fetch a freed file back from its source in the background |
+| `POST /api/files/<id>/use` | `{ idea }` | `{ material }`: the file as a material of the idea, sharing the stored file (no copy) |
+| `POST /api/ideas/<id>/keep` | `{ keep }` | keep (or stop keeping) the idea's files after its posts are done |
+| `GET /api/storage?space=<id>` | | `{ total, totals: { elephant, library, working, chat }, soon, soonAt, disk: { free, total } \| null, biggest[] }`: bytes on disk, what goes within 7 days, the 20 biggest files (`id, name, kind, bytes, source, freeable, uses[]`) |
+| `GET /files/<materialId>` | `Range` supported; `?download=1` for attachment | the file; `410` `CONTENT_FILE_FREED` / `CONTENT_FILE_GONE` once its content left the disk |
 | `POST /api/spaces` | `{ name, kind }` (owner) | `{ space: SpaceInfo }` |
 | `POST /api/spaces/<id>` | `{ name? }` (owner) | `{ space: SpaceInfo }` |
 | `POST /api/spaces/<id>/members` | `{ email, name?, approver? }` add or change (`approver` omitted keeps it), `{ email, remove: true }` remove (owner) | `{ space: SpaceInfo }` |

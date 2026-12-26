@@ -10,6 +10,7 @@ import { Editor } from "./core/editor.js";
 import { FileStore } from "./core/files.js";
 import { Notices } from "./core/notices.js";
 import { Publisher } from "./core/publisher.js";
+import { Storage } from "./core/storage.js";
 import { Views } from "./core/views.js";
 import { openEmbedded, openServer, type Db } from "./db/db.js";
 import { migrate } from "./db/schema.js";
@@ -89,6 +90,10 @@ export const module: ModuleDefinition<ContentSettings, undefined> = {
     const views = new Views(board, owner.email, owner.name, (postId) => chat.thinking(postId),
       (account) => context.optional<SocialApi>("social")?.accounts?.().some((item) => item.id === account && item.firstComment) === true,
       (variantId) => editor.percent(variantId));
+    // Spec 021: one stored copy per content, done posts' files removed, files with a source freed when the disk runs low.
+    const storage = new Storage({ board, files, reels: () => context.optional<ReelsApi>("reels"), root: context.dataPath,
+      freeBelow: settings.freeDiskPercent / 100, record });
+    views.fetching = (materialId) => storage.fetchingNow(materialId);
     const key = await boardKey(context.dataPath);
     const { auth, web: { publicUrl } } = settings;
     let signIn;
@@ -110,6 +115,7 @@ export const module: ModuleDefinition<ContentSettings, undefined> = {
       cancelEdits: (postId) => editor.cancelPost(postId),
       probe: (file) => editor.probe(file),
       boardChat,
+      storage,
     });
     await web.start();
 
@@ -134,15 +140,17 @@ export const module: ModuleDefinition<ContentSettings, undefined> = {
     }
     publisher.start((task) => context.run(task));
     notices.start((task) => context.run(task));
+    storage.start((task) => context.run(task));
 
     return {
-      invoke: (name, args, call) => invokeAbility({ db, board, views, files, link: () => web.link(), editor, probe: (file) => editor.probe(file),
+      invoke: (name, args, call) => invokeAbility({ db, board, views, files, storage, link: () => web.link(), editor, probe: (file) => editor.probe(file),
         socialAccounts: () => context.optional<SocialApi>("social")?.accounts?.(),
         speakerOf: (conversation) => chat.speakerOf(conversation) ?? boardChat.speakerOf(conversation) }, name, args, call),
       status: () => `board at ${web.origin}`,
       async stop() {
         publisher.stop();
         notices.stop();
+        storage.stop();
         await web.stop();
         // The host has aborted the module's signal, so running turns end now; their notes land before the database closes.
         await Promise.all([chat.idle(), boardChat.idle()]);

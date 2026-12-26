@@ -4,7 +4,7 @@ import {
   checkedPath, errorCode, isWithin, ModuleError, type DiagnosticSink, type ProcessControl, type ProcessRunner,
 } from "../core-api.js";
 import { COMPOSE_LIMITS, type ComposeHooks, type ComposeRequest, type ReelsApi, type VideoProbe } from "./api.js";
-import { probeMedia } from "./fetch.js";
+import { probeMedia, youtubeDownload, youtubeId } from "./fetch.js";
 import type { Job, Jobs } from "./jobs.js";
 import { createDigest, preparedWords, type Digest } from "./match.js";
 import { renderComposition, scratchDirectory, titleValid, type ComposePart } from "./render/index.js";
@@ -196,6 +196,14 @@ export function createReelsApi(options: ReelsServiceOptions): ReelsApi {
       }
       entry.abort.abort();
       return true;
+    },
+    async download(link, given) {
+      const root = trustedRoot(given?.root);
+      const directory = inside(root, given?.directory);
+      try { checkedPath(directory, "directory"); } catch { throw denied(); }
+      const id = youtubeId(typeof link === "string" ? link : "");
+      if (id === undefined) throw new ModuleError("REELS_SOURCE_INVALID");
+      return youtubeDownload(id, directory, settings, { runner: options.runner, signal: options.signal });
     },
   };
 }

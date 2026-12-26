@@ -1,4 +1,4 @@
-import type { BoardScreen, Comment, Idea, Person, Post, Screen, Space } from "../model/types.js";
+import type { BoardScreen, Comment, Idea, Material, Person, Post, Screen, Space } from "../model/types.js";
 import { VERTICAL } from "../model/video.js";
 import type { ConversationModels, ConverseResult, ModuleAgents, SetModelResult } from "../../core-api.js";
 import type { Board, BoardChatRow } from "./board.js";
@@ -174,7 +174,7 @@ export class PostChat {
     const nets = current.targets.filter((target) => target.on).map((target) => target.account).join(", ");
     const text = `${comment.text}\n\n[Post ${post.id} "${current.title}" for ${nets} in content space "${space.name}", ` +
       `column ${current.column}, version ${current.version}. Read it with content_get.\n` +
-      `${await describeScreen(this.board, space, current, author, screen)}]`;
+      `${await describeScreen(this.board, space, current, author, screen)}${await attached(this.board, comment.attachments)}]`;
     const result = await this.converse(PostChat.key(post.id), agentId, text, author, signal);
     if (signal.aborted) {
       await this.board.chatNote(post.id, agentId, "⏹ Зупинено.");
@@ -223,13 +223,13 @@ export class BoardChat {
    * Keeps the person's message in the chat and queues the agent's answer. Resolves once the message is kept and the
    * agent counts as writing, so the page shows both at once; `idle()` waits for the answer.
    */
-  async ask(space: Space, chat: BoardChatRow, author: Person, text: string, screen?: BoardScreen): Promise<void> {
-    await this.board.boardMessage(chat.id, chat.session, `person:${author.email}`, text);
+  async ask(space: Space, chat: BoardChatRow, author: Person, text: string, screen?: BoardScreen, attachments: readonly string[] = []): Promise<void> {
+    await this.board.boardMessage(chat.id, chat.session, `person:${author.email}`, text, attachments);
     let controller = this.stops.get(chat.id);
     if (controller === undefined) { controller = new AbortController(); this.stops.set(chat.id, controller); }
     const signal = controller.signal;
     this.waiting.set(chat.id, (this.waiting.get(chat.id) ?? 0) + 1);
-    const run = (this.chains.get(chat.id) ?? Promise.resolve()).then(() => this.answer(space, chat, author, text, signal, screen))
+    const run = (this.chains.get(chat.id) ?? Promise.resolve()).then(() => this.answer(space, chat, author, text, signal, screen, attachments))
       .catch(() => this.record("CONTENT_CHAT_FAILED"))
       .finally(() => {
         const left = (this.waiting.get(chat.id) ?? 1) - 1;
@@ -283,7 +283,8 @@ export class BoardChat {
     return result;
   }
 
-  private async answer(space: Space, chat: BoardChatRow, author: Person, text: string, signal: AbortSignal, screen?: BoardScreen): Promise<void> {
+  private async answer(space: Space, chat: BoardChatRow, author: Person, text: string, signal: AbortSignal, screen?: BoardScreen,
+    attachments: readonly string[] = []): Promise<void> {
     // A message that raced `/new` belongs to a session nobody sees any more: never answer it with the old context.
     if (signal.aborted || await this.board.boardSession(chat.id) !== chat.session) return;
     const agentId = space.agents[0];
@@ -292,7 +293,7 @@ export class BoardChat {
       return;
     }
     const key = BoardChat.key(chat);
-    const request = `${text}\n\n[${await describeBoard(this.board, space, author, screen)}]`;
+    const request = `${text}\n\n[${await describeBoard(this.board, space, author, screen)}${await attached(this.board, attachments)}]`;
     this.speakers.set(key, author);
     let result: ConverseResult;
     try {
@@ -319,6 +320,13 @@ export function pickModel(query: string, models: readonly { id: string; name: st
   if (same.length === 1) return { id: same[0]!.id, matches: same };
   const partial = models.filter((model) => norm(model.id).includes(wanted) || norm(model.name).includes(wanted));
   return partial.length === 1 ? { id: partial[0]!.id, matches: partial } : { matches: partial };
+}
+
+/** What the agent is told about files sent with a message (spec 021 FR-042). */
+async function attached(board: Board, ids: readonly string[]): Promise<string> {
+  if (ids.length === 0) return "";
+  const list = (await board.materialsOf(ids)).map((material: Material) => `${material.id} "${material.name}" (${material.kind}, ${material.bytes} bytes)`);
+  return `\nAttached: ${list.join("; ")}. Get them with content_material_fetch; keep one in an elephant with content_file_add only when asked.`;
 }
 
 const failure = (code: string): string => FAILED[code] ?? `Агент не відповів (${code}). Напишіть ще раз.`;

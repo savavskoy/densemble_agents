@@ -65,4 +65,10 @@ export interface ReelsApi {
   compose(request: ComposeRequest, hooks: ComposeHooks): Promise<string>;
   /** Cancels a queued or running compose job (`onFailed("REELS_CANCELLED")`); false when it is unknown or finished. */
   cancel(jobId: string): boolean;
+  /**
+   * Downloads a YouTube video into `directory` (an existing folder inside `root`) as the module's own downloads are, and
+   * resolves with the file (spec 021: a freed file fetched back from its source). `REELS_SOURCE_INVALID` for a link that
+   * is not YouTube, the fetch codes of `reels_prepare` when the download fails.
+   */
+  download(link: string, options: { root: string; directory: string }): Promise<string>;
 }

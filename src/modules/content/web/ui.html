@@ -287,6 +287,29 @@
   .file{width:92px;font-size:11px;text-align:center;position:relative}
   .file .th{width:92px;height:68px;border-radius:10px;background:var(--stone) center/cover;display:flex;align-items:center;justify-content:center;font-size:22px;border:1px solid var(--line)}
   .file .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:4px}
+  /* файли (spec 021) */
+  .file .th{position:relative;cursor:pointer}
+  .file small{display:block;color:var(--muted);font-size:10px}
+  .file .fx{position:absolute;top:3px;right:3px;border:0;border-radius:7px;background:rgba(255,255,255,.9);font-size:12px;line-height:1;padding:3px 6px;opacity:0;transition:opacity .15s}
+  .file:hover .fx,.file.on .fx{opacity:1}
+  .file.on .th{border-color:var(--terra)}
+  .file.freed .th{opacity:.5}
+  .file .fr{position:absolute;right:5px;bottom:4px;font-size:13px}
+  .file.add,.file.pick{border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer;align-self:flex-start;display:block}
+  .file.add .th{border-style:dashed;color:var(--muted)}.file.add:hover .th{border-color:var(--terra);color:var(--terra)}
+  .file.pick .nm{display:block}
+  .fed{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:2px}
+  .fed input{flex:1;min-width:120px;font:500 13px var(--font);padding:7px 10px;border:1px solid var(--line);border-radius:10px;background:#FDFBF7}
+  .fromel{margin-top:8px}
+  .atts{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 4px}
+  .atts.pend{margin:0 0 6px}
+  .att{display:inline-flex;align-items:center;gap:5px;max-width:200px;padding:3px 8px 3px 4px;border-radius:9px;background:rgba(255,255,255,.75);border:1px solid var(--line);font-size:11.5px;color:inherit;text-decoration:none}
+  .att span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .att img{width:30px;height:30px;object-fit:cover;border-radius:6px;flex:none}
+  .att .x{border:0;background:none;color:var(--muted);font-size:14px;line-height:1;padding:0 0 0 2px;cursor:pointer}
+  .mi.gone{background:var(--stone)!important;opacity:.6}
+  .fst{display:flex;align-items:center;gap:10px;margin:0 0 14px;color:var(--muted);font-size:12.5px}
+  .nb.fic{background:var(--stone);font-size:14px}
   .appr{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:12px;background:var(--ok-l);margin-bottom:6px;font-size:13px}
   .appr .ok{margin-left:auto;color:var(--ok);font-weight:700}
   .appr.wait{background:var(--stone);color:var(--muted)}
@@ -704,6 +727,8 @@ const S = {me:null, owner:false, spaces:[], spaceId:null, board:null, denied:fal
   ideasOpen:false, mine:false, cal:false, calView:'month', calMonth:new Date(new Date().getFullYear(), new Date().getMonth(), 1), calOff:new Set(),
   sel:null, view:null, renaming:null, npIdea:null, ideaEdit:null, idea:null, ideaView:null, review:false, slide:0, plan:null, tab:{}, draft:{}, sent:{}, more:{}, ig:{}, busy:false, model:{},
   emo:false, emoTab:1, notice:null, cmdEdit:false,
+  // файли (spec 021): ще не надіслані вкладення чату поста, за постом
+  pcFiles:{},
   // слони (spec 015): фільтр дошки, випадний список, вікно слона чи зоопарку, вибір слонів у вікні
   elFilter:null, elFor:null, elDrop:false, elQ:'', openDirs:new Set(), archOpen:new Set(), elView:null, elPick:false, zooSel:null, penNew:null, drag:null};
 let AV = {}; // аватарки: ім'я → картинка (лише в цьому браузері)
@@ -862,7 +887,7 @@ async function loadIdea(id, quiet){
   S.ideaView = v; render();
 }
 // чат дошки (spec 019): розмова з агентом простору про всю дошку, як чат у Telegram, триває до /new
-const BC = {open:false, v:null, space:null, loading:false, sending:false, draft:{}, notice:null, t:null};
+const BC = {open:false, v:null, space:null, loading:false, sending:false, draft:{}, notice:null, t:null, files:[]};
 try{ BC.open = sessionStorage.getItem('content.bc') === '1'; }catch(_){ BC.open = false; }
 const bcShown = () => BC.open && !!space() && !S.sel && !S.idea && !S.elView;
 const bcQ = () => '?space=' + encodeURIComponent(S.spaceId);
@@ -896,11 +921,13 @@ async function bcSetModel(model){
 const bcScreen = () => ({view: S.cal ? 'calendar' : mineView() ? 'mine' : 'board', ...(S.elFilter ? {filter:S.elFilter} : {})});
 // по одному запиту: повідомлення одразу після /new не потрапляє в стару розмову, подвійний Enter не шле двічі
 async function bcSend(t, typed){
-  if(!t || BC.sending) return;
+  const files = typed ? BC.files : [];
+  if((!t && !files.length) || BC.sending) return;
+  if(files.some(f => !f.id)) return toast('Файли ще завантажуються');
   const id = S.spaceId; BC.sending = true;
   try{
-    const r = await api('/api/board-chat' + bcQ(), {text:t, ...(t.startsWith('/') ? {} : {screen:bcScreen()})});
-    if(typed) delete BC.draft[id];
+    const r = await api('/api/board-chat' + bcQ(), {text:t, ...(files.length ? {attachments:files.map(f => f.id)} : {}), ...(t.startsWith('/') && !files.length ? {} : {screen:bcScreen()})});
+    if(typed){ delete BC.draft[id]; BC.files = []; }
     if(id !== S.spaceId) return;
     BC.notice = r.notice || null; delete r.notice; BC.v = r; BC.space = id;
     drawBc(); if(/^\/(model\s+\S|new)/i.test(t)) void bcModel(); bcWatch();
@@ -925,11 +952,11 @@ function drawBc(){
   const keep = m && {top: m.scrollTop, bottom: m.scrollHeight - m.scrollTop - m.clientHeight < 40, n: m.children.length};
   const a = document.activeElement, focus = a?.id === 'bcIn' ? {from: a.selectionStart, to: a.selectionEnd} : null;
   const msg = x => { const ag = isAgentId(x.author), me = x.author === 'person:' + S.me?.email;
-    return `<div class="msg ${x.author === 'content' ? 'sys' : ag ? 'ag' : me ? 'me' : 'ot'}">${esc(x.text)}</div>`; };
+    return `<div class="msg ${x.author === 'content' ? 'sys' : ag ? 'ag' : me ? 'me' : 'ot'}">${attRow(x.attachments)}${esc(x.text)}</div>`; };
   const list = v ? v.messages.map(msg).join('') : '';
   P.innerHTML = `<div class="chat-h">${ava(name,'sm',true)}${esc(name)} <small>про дошку</small>${modelHTML(bcKey())}<button class="x2" data-act="bcToggle" title="Закрити">×</button></div>
     <div class="msgs" id="bcMsgs">${list || (v && !v.thinking ? `<div class="bc-hint">Пиши агентові про всю дошку простору «${esc(space().name)}»: що застрягло, які ідеї додати, що перенести.<br>/new — нова розмова, /stop — зупинити, /model — модель.</div>` : '')}${v?.thinking ? `<div class="msg ag">${esc(name)} пише ${dots}</div>` : ''}${BC.notice ? `<div class="msg sys">${esc(BC.notice)}</div>` : ''}</div>
-    <div class="cin"><input id="bcIn" title="Команди: /new — нова розмова, /stop — зупинити агента, /model — показати чи змінити модель" placeholder="Напиши ${esc(name)}… (/new, /stop, /model)" value="${esc(BC.draft[S.spaceId] ?? '')}">
+    ${chips(BC.files, 'bcRmFile')}<div class="cin"><button class="ib" data-act="bcAttach" title="Файл">📎</button><input id="bcIn" title="Команди: /new — нова розмова, /stop — зупинити агента, /model — показати чи змінити модель" placeholder="Напиши ${esc(name)}… (/new, /stop, /model)" value="${esc(BC.draft[S.spaceId] ?? '')}">
     ${v?.thinking ? `<button class="send stop" data-act="bcStop" title="Зупинити агента (/stop)">■</button>` : ''}
     <button class="send" data-act="bcSend" title="Надіслати">↑</button></div>`;
   const m2 = $('bcMsgs'); m2.scrollTop = !keep || keep.bottom || m2.children.length > keep.n ? m2.scrollHeight : keep.top;
@@ -992,6 +1019,126 @@ async function uploadFiles(ideaId, files, itemId){
     catch(e){ fail(e); }
   }
   return out;
+}
+
+/* ── файли (spec 021): галерея слона, постійні файли простору, вкладення в чатах, сховище */
+const enc = encodeURIComponent;
+const fsize = b => b >= 1073741824 ? (b / 1073741824).toFixed(1).replace('.', ',') + ' ГБ' : b >= 1048576 ? Math.round(b / 1048576) + ' МБ' : Math.max(1, Math.round(b / 1024)) + ' КБ';
+const ddmm = ms => { const t = new Date(ms); return `${pad(t.getDate())}.${pad(t.getMonth()+1)}`; };
+const ficon = f => isImg(f) ? '📷' : isVid(f) ? '🎬' : f.kind === 'audio' ? '🎙' : '📄';
+let upTo = null; // куди йдуть файли з #fileIn, коли не в пост чи ідею
+function pickFile(to, accept){ upTo = to; $('fileIn').accept = accept || ''; $('fileIn').multiple = true; $('fileIn').click(); }
+// галерея: слона ('el:<id>') або постійні файли простору ('lib'); одна на екран
+const FG = {key:null, files:[], sel:null, del:false, up:[], t:null};
+const fgKeyOf = () => S.elView?.kind === 'el' ? 'el:' + S.elView.id : null;
+async function fgLoad(key){
+  if(FG.key !== key){ FG.files = []; FG.sel = null; FG.del = false; }
+  FG.key = key;
+  const q = `?space=${enc(S.spaceId)}` + (key === 'lib' ? '' : `&elephant=${enc(key.slice(3))}`);
+  try{ const r = await api('/api/files' + q); if(FG.key === key) FG.files = r.files; }catch(e){ fail(e); }
+  clearTimeout(FG.t); if(FG.files.some(f => f.fetching)) FG.t = setTimeout(() => FG.key === key && fgLoad(key), 4000);
+  fgDraw();
+}
+const libOpen = () => !!$('fgLib') && !$('dlg').classList.contains('hide');
+function fgDraw(){ if(FG.key === 'lib'){ if(libOpen()) settings(); } else if(FG.key && FG.key === fgKeyOf()) renderModal(); }
+function fileTile(f){
+  const pic = isImg(f) && !f.freed;
+  return `<div class="file ${f.freed ? 'freed' : ''} ${FG.sel === f.id ? 'on' : ''}"><div class="th" data-act="fgOpen" data-id="${esc(f.id)}" title="${esc(f.name)}" ${pic ? `style="background-image:url('${esc(f.url)}')"` : ''}>${pic ? '' : ficon(f)}${f.freed ? `<span class="fr">${f.fetching ? dots : '⬇'}</span>` : ''}</div>
+    <div class="nm" title="${esc(f.name)}">${esc(f.name)}</div><small>${fsize(f.bytes)}${f.duration ? ' · ' + fmtDur(f.duration) : ''}</small>
+    <button class="fx" data-act="fgSel" data-id="${esc(f.id)}" title="Змінити">⋯</button></div>`;
+}
+function galHTML(title, id){
+  const sel = FG.files.find(f => f.id === FG.sel);
+  return `<div class="sec gal" ${id ? `id="${id}"` : ''}><h4>${title}<span class="cn">${FG.files.length || ''}</span></h4><div class="files">${FG.files.map(fileTile).join('')}
+    ${FG.up.map(u => `<div class="file"><div class="th" id="fgu${u.n}">${Math.round(u.pct)}%</div><div class="nm">${esc(u.name)}</div></div>`).join('')}
+    <button type="button" class="file add" data-act="fgAdd" title="Додати файл"><span class="th">＋</span></button></div>
+    ${sel ? `<div class="fed"><input id="fgName" value="${esc(sel.name)}" placeholder="Назва"><input id="fgSrc" value="${esc(sel.source || '')}" placeholder="Джерело">
+      <a class="b gh ic" href="${esc(sel.url)}?download" title="Завантажити">⬇</a><button type="button" class="b ${FG.del ? 'del' : 'gh ic'}" data-act="fgDel" title="Видалити">${FG.del ? 'Видалити?' : '🗑'}</button>
+      <button type="button" class="b" data-act="fgSave">Готово</button></div>` : ''}</div>`;
+}
+let upN = 0;
+async function fgUpload(files){
+  const key = FG.key; files = [...files]; if(!key || !files.length) return;
+  const base = key === 'lib' ? `library=${enc(S.spaceId)}` : `elephant=${enc(key.slice(3))}`;
+  for(const f of files){
+    const u = {n: ++upN, name: f.name, pct: 0}; FG.up.push(u); fgDraw();
+    try{ const r = await upXHR(`/api/upload?${base}&name=${enc(f.name)}`, f, p => { u.pct = p; const el = $('fgu' + u.n); if(el) el.textContent = Math.round(p) + '%'; });
+      if(r.existing) toast('Цей файл уже є'); }
+    catch(e){ if(e.code !== 'DENIED') fail(e); }
+    finally{ FG.up = FG.up.filter(x => x !== u); }
+  }
+  await fgLoad(key);
+}
+async function fgAct(a, el){
+  const f = FG.files.find(x => x.id === (el?.dataset.id || FG.sel));
+  switch(a){
+    case 'fgAdd': return pickFile(fgUpload);
+    case 'fgSel': FG.sel = FG.sel === f?.id ? null : f?.id; FG.del = false; return fgDraw();
+    case 'fgOpen':
+      if(!f) return;
+      if(f.freed){ if(f.fetching) return;
+        try{ await api(`/api/files/${enc(f.id)}/fetch`, {}); toast('Скачується з джерела'); }catch(e){ return fail(e); }
+        return fgLoad(FG.key); }
+      if(isImg(f) || isVid(f)) return openGallery(f.url);
+      return void window.open(f.url, '_blank', 'noopener');
+    case 'fgSave': {
+      if(!f) return; const name = $('fgName').value.trim(), source = $('fgSrc').value.trim();
+      try{ if(name !== f.name || source !== (f.source || '')) await api(`/api/files/${enc(f.id)}`, {...(name ? {name} : {}), source}); FG.sel = null; }catch(e){ return fail(e); }
+      return fgLoad(FG.key); }
+    case 'fgDel':
+      if(!f) return; if(!FG.del){ FG.del = true; return fgDraw(); }
+      try{ await api(`/api/files/${enc(f.id)}/delete`, {}); FG.sel = null; FG.del = false; }catch(e){ return fail(e); }
+      return fgLoad(FG.key);
+  }
+}
+// сховище простору: скільки займає, що зникне, найбільші файли
+const ST = {v:null, sp:null};
+async function stLoad(){
+  try{ ST.v = await api('/api/storage?space=' + enc(S.spaceId)); ST.sp = S.spaceId; if(libOpen()) settings(); }catch(_){ /* без сховища налаштування працюють */ }
+}
+function storHTML(row){
+  const v = ST.sp === S.spaceId ? ST.v : null; if(!v) return `<div id="stor" class="dlg-t">${dots}</div>`;
+  return `<div id="stor"><div class="dlg-t">${fsize(v.total)}${v.disk ? ` · вільно ${fsize(v.disk.free)}` : ''}${v.soon ? ` · ${fsize(v.soon)} зникне ${ddmm(v.soonAt)}` : ''}</div>
+    ${v.biggest.map(f => row(`<span class="nb fic">${ficon(f)}</span>`, esc(f.name), `${fsize(f.bytes)}${f.uses.length ? ' · ' + esc(f.uses.join(', ')) : ''}`,
+      f.freeable ? `<button class="b" data-act="stFree" data-id="${esc(f.id)}">Звільнити</button>` : '')).join('')}</div>`;
+}
+// вкладення в повідомленні: картинки мініатюрою, решта назвою
+const attRow = list => list?.length ? `<div class="atts">${list.map(f => f.freed ? `<span class="att">${ficon(f)} ${esc(f.name)}</span>`
+  : `<a class="att" href="${esc(f.url)}" target="_blank" rel="noopener">${isImg(f) ? `<img src="${esc(f.url)}" alt="">` : ficon(f)}<span>${esc(f.name)}</span></a>`).join('')}</div>` : '';
+// ще не надіслані файли чату: завантажуються одразу, «надіслати» чекає на них
+const chips = (list, rmAct) => list.length ? `<div class="atts pend">${list.map((f, i) => `<span class="att">${f.id ? ficon(f) : Math.round(f.pct) + '%'}<span>${esc(f.name)}</span><button class="x" data-act="${rmAct}" data-ix="${i}" title="Прибрати">×</button></span>`).join('')}</div>` : '';
+async function chatUpload(list, path, files, redraw){
+  for(const f of [...files]){
+    const u = {name: f.name, pct: 0, kind: /^image\//.test(f.type) ? 'photo' : /^video\//.test(f.type) ? 'video' : 'file'}; list.push(u); redraw();
+    try{ const r = await upXHR(`${path}&name=${enc(f.name)}`, f, p => { u.pct = p; }); Object.assign(u, r.material); }
+    catch(e){ list.splice(list.indexOf(u), 1); if(e.code !== 'DENIED') fail(e); }
+    redraw();
+  }
+}
+// «З файлів слона»: файли слонів картки й постійні файли простору — у пост чи ідею без нового завантаження
+async function pickFromEls(){
+  const ideaId = S.idea || S.view?.post.ideaId; if(!ideaId) return;
+  const els = (S.idea ? S.ideaView?.idea.elephants : S.view?.post.elephants) || [];
+  try{
+    const q = `/api/files?space=${enc(S.spaceId)}`;
+    const lists = await Promise.all([...els.map(id => api(`${q}&elephant=${enc(id)}`).then(r => ['🐘 ' + (elById(id)?.name || ''), r.files])),
+      api(q).then(r => ['Постійні файли', r.files])]);
+    const shown = lists.map(([n, fs]) => [n, fs.filter(f => !f.freed)]).filter(l => l[1].length);
+    $('dlgB').innerHTML = `<h3>Файли</h3>${shown.map(([n, fs]) => `<div class="fl" style="margin:10px 0 6px">${esc(n)}</div><div class="files">${fs.map(f =>
+      `<button type="button" class="file pick" data-act="pickGo" data-id="${esc(f.id)}"><span class="th" ${isImg(f) ? `style="background-image:url('${esc(f.url)}')"` : ''}>${isImg(f) ? '' : ficon(f)}</span><span class="nm">${esc(f.name)}</span></button>`).join('')}</div>`).join('') || '<div class="dlg-t">Немає файлів</div>'}
+      <div class="dlg-a"><button class="b gh" data-act="dlgNo">Закрити</button></div>`;
+    $('dlgB').classList.add('wide'); $('dlg').classList.remove('hide');
+  }catch(e){ fail(e); }
+}
+async function pickGo(id){
+  dlgClose();
+  const ideaId = S.idea || S.view?.post.ideaId; if(!ideaId) return;
+  let m; try{ m = (await api(`/api/files/${enc(id)}/use`, {idea: ideaId})).material; }catch(e){ return fail(e); }
+  if(S.idea) return loadIdea(S.idea);
+  const v = S.view; await loadPost(v.post.id, true);
+  if((m.kind === 'photo' || m.kind === 'video') && !S.view.media.some(x => x.id === m.id) && !isLocked(S.view)){
+    if(await saveVersion({media:[...S.view.media.map(x => ({materialId:x.id})), {materialId:m.id}]}, 'Додано в пост')) render();
+  } else render();
 }
 
 /* ── слони (spec 015): теми, з яких виростають пости; напрями групують слонів і дають їм колір */
@@ -1143,7 +1290,8 @@ function elModal(e){
       return `<div class="rw" data-act="elRow" ${c === 'ideas' ? `data-idea="${esc(i.id)}"` : `data-id="${esc(i.id)}"`} tabindex="0">
       <span class="tt">${esc(i.title)}</span><span class="oth">${elsOf(i).filter(x => x !== e.id).map(x => etag(x)).join(' ')}</span>
       ${at ? `<span class="dt">${out ? day(at) : fmtAt(at)}</span>` : ''}</div>`; }).join('')}</div></div>`; }).join('');
-  $('mb').innerHTML = funnel + `<div class="newi"><input id="elIdea" placeholder="Новий кут про «${esc(e.name)}»"><button class="b sm" type="button" data-act="elIdeaAdd">💡 Додати ідею</button></div>` + groups;
+  const fk = 'el:' + e.id; if(FG.key !== fk){ FG.key = fk; FG.files = []; FG.sel = null; void fgLoad(fk); }
+  $('mb').innerHTML = funnel + `<div class="newi"><input id="elIdea" placeholder="Новий кут про «${esc(e.name)}»"><button class="b sm" type="button" data-act="elIdeaAdd">💡 Додати ідею</button></div>` + galHTML('Файли') + groups;
   $('acts').innerHTML = `<button type="button" class="b gh" data-act="elArch" data-e="${esc(e.id)}">${e.archived ? '↩ Повернути з архіву' : '📦 В архів'}</button><div class="grow"></div>
     <button type="button" class="b p" data-act="elShow" data-e="${esc(e.id)}">Показати на дошці</button>`;
 }
@@ -1362,7 +1510,7 @@ const isImg = m => m.kind === 'photo', isVid = m => m.kind === 'video';
 function filesHTML(list, canUpload){
   return `<div class="sec"><h4>Файли</h4>${list.length ? `<div class="files">${list.map(f =>
     `<div class="file"><div class="th" ${isImg(f)||isVid(f)?`data-g="${esc(f.url)}"`:''} style="${isImg(f)?`background-image:url('${esc(f.url)}')`:''}">${isImg(f)?'':isVid(f)?'🎬':'📄'}</div><div class="nm" title="${esc(f.name)}">${esc(f.name)}</div></div>`).join('')}</div>` : ''}
-    ${canUpload ? `<div class="drop" data-act="upload">📎 Перетягни файли сюди або натисни</div>` : ''}</div>`;
+    ${canUpload ? `<div class="drop" data-act="upload">📎 Перетягни файли сюди або натисни</div><button type="button" class="b gh sm fromel" data-act="fromEls">🐘 З файлів слона</button>` : ''}</div>`;
 }
 function renderModal(){
   if(S.elView && (!space() || (S.elView.kind === 'el' && !elById(S.elView.id)))) S.elView = null;
@@ -1491,6 +1639,8 @@ function postModal(v){
   } else {
     if(pub) R += `<div class="bigcard s-published"><span class="ic">🔗</span><div><b>Опубліковано</b><small>${v.nets.filter(n=>n.on).map(n => n.url
       ? `<a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(netTitle(n))}</a>` : `${esc(netTitle(n))} · вручну`).join(' · ')}</small></div></div>`;
+    if(pub && v.files?.removeAt) R += `<div class="fst">Файли зникнуть ${ddmm(v.files.removeAt)}<button class="b sm" data-act="keepFiles">Залишити</button></div>`;
+    else if(pub && v.files?.gone) R += `<div class="fst">Файли прибрано</div>`;
     else if(c.column==='scheduled') R += scheduledCard(v) + commentRows(v);
     else if(c.column==='comment') R += commentCard(v);
     R += apprHTML(v);
@@ -1625,7 +1775,7 @@ async function setCmds(v, network, commands){
 function chatHTML(v, locked){
   if(locked) return '';
   const msg = cm => { const ag = isAgentId(cm.author), me = cm.author === 'person:' + S.me?.email;
-    return `<div class="msg ${ag ? 'ag' : me ? 'me' : 'ot'}">${ag || me ? '' : `<span class="s">${esc(cm.authorName)}</span>`}${esc(cm.text)}</div>`; };
+    return `<div class="msg ${ag ? 'ag' : me ? 'me' : 'ot'}">${ag || me ? '' : `<span class="s">${esc(cm.authorName)}</span>`}${attRow(cm.attachments)}${cm.attachments?.length && cm.text === '📎' ? '' : esc(cm.text)}</div>`; };
   // варіанти вертикального відео стоять у чаті там, де з'явились (spec 018)
   const msgs = v.variants?.length ? [...v.comments.map(cm => [cm.createdAt, msg(cm)]), ...v.variants.map(x => [x.createdAt, vvVariant(v, x)])]
     .sort((a, b) => a[0] - b[0]).map(x => x[1]).join('') : v.comments.map(msg).join('');
@@ -1633,16 +1783,17 @@ function chatHTML(v, locked){
   return `<div class="chat"><div class="chat-h">${ava(agentName(),'sm',true)}${esc(agentName())}${modelHTML(c.id)}</div>
     <div class="msgs" id="msgs">${msgs}${v.agentThinking ? `<div class="msg ag">${esc(agentName())} пише ${dots}</div>` : ''}${S.notice?.post === c.id ? `<div class="msg sys">${esc(S.notice.text)}</div>` : ''}</div>
     ${cmdsHTML(v)}
-    <div class="cin">
+    ${chips(S.pcFiles[c.id] || [], 'pcRmFile')}<div class="cin"><button class="ib" data-act="pcAttach" title="Файл">📎</button>
     <input id="edIn" title="Команди: /stop — зупинити агента, /model — показати чи змінити модель" placeholder="${isLocked(v) && c.column!=='drafts' ? 'Що змінити? Пост піде в роботу' : `Напиши ${esc(agentName())}… (/stop, /model)`}" value="${esc(S.draft['e'+c.id] ?? '')}">
     ${v.agentThinking ? `<button class="send stop" data-act="stopAgent" title="Зупинити агента (/stop)">■</button>` : ''}
     <button class="send" data-act="addEdit" title="Надіслати">↑</button></div></div>`;
 }
-const mEl = f => isVid(f) ? `<div class="mi" data-g="${esc(f.url)}"><video src="${esc(f.url)}" muted playsinline preload="metadata"></video><span class="pl">▶</span></div>`
+const mEl = f => f.freed ? `<div class="mi gone" title="${esc(f.name)}"><span class="ic">${ficon(f)}</span></div>` : isVid(f) ? `<div class="mi" data-g="${esc(f.url)}"><video src="${esc(f.url)}" muted playsinline preload="metadata"></video><span class="pl">▶</span></div>`
   : isImg(f) ? `<div class="mi" data-g="${esc(f.url)}" style="background-image:url('${esc(f.url)}')"></div>` : `<div class="mi"><span class="ic">📄</span></div>`;
 // галерея вкладень на весь екран: фото й відео поста (або ідеї), ← → і свайп гортають, Esc закриває
 const LB = {list:[], i:0};
 function galleryList(){
+  if(FG.key && (FG.key === 'lib' ? libOpen() : FG.key === fgKeyOf())) return FG.files.filter(f => (isImg(f) || isVid(f)) && !f.freed);
   const v = S.sel && S.view ? S.view : S.idea && S.ideaView ? S.ideaView : null; if(!v) return [];
   const seen = new Set();
   return [...(v.media || []), ...(v.materials || [])].filter(f => (isImg(f) || isVid(f)) && !seen.has(f.url) && seen.add(f.url));
@@ -1687,7 +1838,7 @@ function memesHTML(v){
 function mediaStrip(v, locked){
   return `<div class="mstrip">${v.media.map((f,ix) => `<div class="mt" ${locked?'':`draggable="true" data-mix="${ix}" title="Перетягни, щоб змінити порядок"`}>${mEl(f)}${isAgentId(f.addedBy)?'<span class="bot">🤖</span>':''}
       ${locked?'':`<button class="rm" data-act="rmMedia" data-ix="${ix}" title="Прибрати з поста">×</button>`}</div>`).join('')}
-    ${locked?'':`<button class="madd" data-act="upload" title="Додати фото чи відео">+</button>`}</div>`;
+    ${locked?'':`<button class="madd" data-act="upload" title="Додати фото чи відео">+</button><button class="madd" data-act="fromEls" title="З файлів слона">🐘</button>`}</div>`;
 }
 function preview(v, n, text){
   const who = [S.me?.name || 'Власник', n.label || '', handleOf(n)];
@@ -2087,10 +2238,14 @@ function settings(){
       ${sp.members.map(m => row(ava(m.name), esc(m.name), esc(m.email),
         `<label class="pill" style="cursor:pointer;gap:5px" title="Може апрувнути пост і пустити його в чергу планування"><input type="checkbox" data-act="approverToggle" data-id="${esc(m.email)}" ${m.approver?'checked':''} ${owner?'':'disabled'}> апрувер</label>${rm('memberRm', m.email)}`)).join('') || '<div class="dlg-t">Ще немає.</div>'}
       ${owner ? `<div class="avr" style="gap:6px">${input('memEmail','email')}${input('memName','імʼя')}<button class="b" data-act="memberAdd">+</button></div>` : ''}` : ''}
+    ${FG.key === 'lib' ? galHTML('Постійні файли', 'fgLib') : `<div class="sec gal" id="fgLib"><h4>Постійні файли</h4></div>`}
+    <div class="fl" style="margin:14px 0 4px">Сховище</div>${storHTML(row)}
     ${spaces}
     ${me ? `<div class="fl" style="margin:14px 0 4px">Ви</div>${me}` : ''}
     <div class="dlg-a"><button class="b p" data-act="setDone">Готово</button></div>`;
   $('dlgB').classList.add('wide'); $('dlg').classList.remove('hide');
+  if(FG.key !== 'lib') void fgLoad('lib');
+  if(ST.sp !== S.spaceId){ ST.sp = S.spaceId; ST.v = null; void stLoad(); }
 }
 // пост, який людина пише сама, без чернетки агента: з ідеї або лише з назви
 // формат «Вертикальне відео» (spec 018) — лише коли в просторі є YouTube, Instagram чи TikTok; тоді й мережі лише ці
@@ -2177,18 +2332,34 @@ async function attach(files, itemId){
 }
 // повідомлення агентові в чаті поста: з поля вводу (typed — тоді чернетку поля очищаємо) або швидкою командою
 async function sendAgent(v, t, typed){
-  const c = v.post; if(!t) return;
+  const c = v.post, files = typed ? S.pcFiles[c.id] || [] : [];
+  if(!t && !files.length) return;
+  if(files.some(f => !f.id)) return toast('Файли ще завантажуються');
+  if(!t) t = '📎';
   try{
-    const r = await api(`/api/posts/${encodeURIComponent(c.id)}/comments`, {text:t, forAgent:true, ...(t.startsWith('/') ? {} : {screen:screenOf(v)})});
+    const r = await api(`/api/posts/${encodeURIComponent(c.id)}/comments`, {text:t, forAgent:true, ...(files.length ? {attachments:files.map(f => f.id)} : {}),
+      ...(t.startsWith('/') && !files.length ? {} : {screen:screenOf(v)})});
     S.notice = r.notice ? {post:c.id, text:r.notice} : null; delete r.notice; S.view = r;
-    if(typed) delete S.draft['e'+c.id];
+    if(typed){ delete S.draft['e'+c.id]; delete S.pcFiles[c.id]; }
     render(); if(/^\/model\s+\S/i.test(t)) void loadModel(c.id); await loadBoard(); watch();
   }catch(e){ fail(e); }
 }
+const pcFiles = files => { const v = S.view; if(!v) return; const id = v.post.id, list = S.pcFiles[id] = S.pcFiles[id] || [];
+  return chatUpload(list, `/api/upload?idea=${enc(v.post.ideaId)}&attach=1`, files, () => { if(S.sel === id) render(); }); };
+const bcFiles = files => chatUpload(BC.files, `/api/upload?chat=${enc(S.spaceId)}`, files, drawBc);
 async function act(a, el){
   if(EL_ACTS.has(a)) return elAct(a, el);
+  if(a.startsWith('fg')) return fgAct(a, el);
   const v = S.view, c = v?.post;
   switch(a){
+    case 'bcAttach': return pickFile(bcFiles);
+    case 'bcRmFile': BC.files.splice(+el.dataset.ix, 1); return drawBc();
+    case 'pcAttach': return pickFile(pcFiles);
+    case 'pcRmFile': (S.pcFiles[c.id] || []).splice(+el.dataset.ix, 1); return render();
+    case 'fromEls': return pickFromEls();
+    case 'pickGo': return pickGo(el.dataset.id);
+    case 'keepFiles': try{ await api(`/api/ideas/${enc(c.ideaId)}/keep`, {keep:true}); await loadPost(c.id, true); toast('Файли залишено'); }catch(e){ fail(e); } return render();
+    case 'stFree': try{ await api(`/api/files/${enc(el.dataset.id)}/free`, {}); toast('Звільнено'); ST.sp = null; FG.key = null; }catch(e){ fail(e); } return settings();
     case 'view': S.mine = el.dataset.v==='mine'; S.cal = el.dataset.v==='cal'; return render();
     case 'calToggle': S.cal = !S.cal; S.mine = false; return render();
     case 'bcToggle': return bcToggle();
@@ -2408,7 +2579,7 @@ document.addEventListener('change', e => {
   if(e.target.dataset.chg) elChg(e.target.dataset.chg, e.target);
   if(e.target.dataset.act==='model' && e.target.closest('#bchat')) bcSetModel(e.target.value);
   else if(e.target.dataset.act==='model' && S.sel) setModel(S.sel, e.target.value);
-  if(e.target.id==='fileIn'){ const files = [...e.target.files]; e.target.value=''; attach(files, upItem); upItem = null; }
+  if(e.target.id==='fileIn'){ const files = [...e.target.files]; e.target.value=''; const to = upTo; upTo = null; if(to) to(files); else attach(files, upItem); upItem = null; }
   if(e.target.id==='vvIn'){ const f = e.target.files[0]; e.target.value=''; vvSlotUpload(f); }
 });
 document.addEventListener('input', e => {
@@ -2521,6 +2692,7 @@ modal.addEventListener('drop', async e => {
     const media = v.media.map(m => ({materialId:m.id})); const [f] = media.splice(from, 1); if(to > from) to--; media.splice(to, 0, f);
     S.ig[v.post.id]=0; if(await saveVersion({media}, 'Порядок медіа змінено')) render(); return;
   }
+  if(S.elView){ document.querySelectorAll('.over').forEach(r => r.classList.remove('over')); return fgUpload(e.dataTransfer.files); }
   if(vvOpen()){ const z = e.target.closest?.('[data-vz]'); document.querySelectorAll('.over').forEach(r => r.classList.remove('over'));
     if(!z || !e.dataTransfer.files.length) return;
     return z.dataset.vz === 'slot' ? vvSlotUpload(e.dataTransfer.files[0]) : vvMats(e.dataTransfer.files); }
@@ -2552,6 +2724,12 @@ document.addEventListener('drop', e => { const z = zoneOf(e.target); if(!S.drag 
 document.addEventListener('dragend', () => { S.drag = null; document.querySelectorAll('.zone.over,.zel.dragging').forEach(x => x.classList.remove('over', 'dragging')); });
 window.addEventListener('dragover', e => e.preventDefault());
 window.addEventListener('drop', e => e.preventDefault());
+// чат дошки: файли кидають на панель або вставляють у поле (spec 021); постійні файли — у вікні налаштувань
+document.addEventListener('drop', e => { if(S.drag || !e.dataTransfer?.files.length) return;
+  if(e.target.closest?.('#bchat')){ e.preventDefault(); bcFiles(e.dataTransfer.files); }
+  else if(e.target.closest?.('#fgLib') && FG.key === 'lib'){ e.preventDefault(); fgUpload(e.dataTransfer.files); } });
+document.addEventListener('paste', e => { const files = [...(e.clipboardData?.files || [])]; if(!files.length) return;
+  if(e.target.id === 'bcIn'){ e.preventDefault(); bcFiles(files); } else if(e.target.id === 'edIn' && S.view){ e.preventDefault(); pcFiles(files); } });
 boot();
 </script>
 </body>

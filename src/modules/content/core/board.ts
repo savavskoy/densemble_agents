@@ -14,7 +14,7 @@ export type Role = "owner" | "member" | "agent";
 /** A person's board chat (spec 019); `session` is bumped by `/new`. */
 export interface BoardChatRow { id: string; spaceId: string; person: string; session: number }
 /** `author` is `person:<email>`, `agent:<id>` or `content` (a note of the board). */
-export interface BoardMessage { id: string; author: string; text: string; createdAt: number }
+export interface BoardMessage { id: string; author: string; text: string; createdAt: number; attachments: string[] }
 
 /** What happens around the board when its state changes; the module wires these to scheduling, `social` and chats. */
 export interface BoardHooks {
@@ -38,10 +38,20 @@ const parsed = <T>(value: unknown): T => (typeof value === "string" ? JSON.parse
 
 type Row = Record<string, unknown>;
 
+/** A file's shown name (spec 021): trimmed, at most 200 characters. */
+const safeLabel = (name: string): string => name.trim().slice(0, 200) || "file";
+/** A file's source link (spec 021): an http(s) link, or "" for none. */
+const cleanSource = (link: string): string => {
+  const value = link.trim();
+  if (value === "") return "";
+  if (!/^https?:\/\//i.test(value) || value.length > 2_000) throw new ContentError("CONTENT_BAD_INPUT", "source");
+  return value;
+};
+
 const toIdea = (row: Row): Idea => ({
   id: String(row.id), spaceId: String(row.space_id), title: String(row.title), body: String(row.body), source: String(row.source),
   author: String(row.author), state: row.state as Idea["state"], proposed: parsed(row.proposed),
-  createdAt: num(row.created_at), updatedAt: num(row.updated_at),
+  createdAt: num(row.created_at), updatedAt: num(row.updated_at), keepFiles: Boolean(row.keep_files),
 });
 const toDirection = (row: Row): Direction => ({
   id: String(row.id), spaceId: String(row.space_id), name: String(row.name), color: String(row.color), position: num(row.position),
@@ -69,7 +79,7 @@ const toPost = (row: Row, targets: PostTarget[]): Post => ({
   format: String(row.format), column: row.col as Column, version: num(row.version), targets, at: numOrNull(row.at),
   publishState: summary(row.col as Column, targets),
   code: (row.code ?? null) as string | null ?? targets.find((target) => target.on && target.code !== null)?.code ?? null,
-  publishedAt: numOrNull(row.published_at), createdAt: num(row.created_at), updatedAt: num(row.updated_at),
+  publishedAt: numOrNull(row.published_at), createdAt: num(row.created_at), updatedAt: num(row.updated_at), doneAt: numOrNull(row.done_at),
   memes: parsed<MemeRef[] | null>(row.memes) ?? [],
   script: String(row.script ?? ""),
 });
@@ -79,10 +89,12 @@ const toItem = (row: Row): ChecklistItem => ({
   done: Boolean(row.done), materialId: (row.material_id ?? null) as string | null, position: num(row.position),
 });
 const toMaterial = (row: Row): Material => ({
-  id: String(row.id), spaceId: String(row.space_id), ideaId: String(row.idea_id), name: String(row.name), mime: String(row.mime),
+  id: String(row.id), spaceId: String(row.space_id), ideaId: (row.idea_id ?? null) as string | null, name: String(row.name), mime: String(row.mime),
   kind: row.kind as Material["kind"], bytes: num(row.bytes), sha256: String(row.sha256), file: String(row.file),
   addedBy: String(row.added_by), createdAt: num(row.created_at),
   width: numOrNull(row.width), height: numOrNull(row.height), duration: numOrNull(row.duration),
+  elephantId: (row.elephant_id ?? null) as string | null, library: Boolean(row.library), chatId: (row.chat_id ?? null) as string | null,
+  source: String(row.source ?? ""), freedAt: numOrNull(row.freed_at), usedAt: numOrNull(row.used_at),
 });
 const toVariant = (row: Row): Variant => ({
   id: String(row.id), postId: String(row.post_id), n: num(row.n), state: row.state as VariantState,
@@ -152,6 +164,7 @@ const toApproval = (row: Row): Approval => ({
 const toComment = (row: Row): Comment => ({
   id: String(row.id), postId: (row.post_id ?? null) as string | null, ideaId: (row.idea_id ?? null) as string | null, author: String(row.author),
   text: String(row.text), forAgent: Boolean(row.for_agent), seenAt: numOrNull(row.seen_at), createdAt: num(row.created_at),
+  attachments: parsed<string[] | null>(row.attachments) ?? [],
 });
 
 export interface ProposedPost { account: string; format: string }
@@ -583,12 +596,17 @@ export class Board {
     });
   }
 
-  /** Deletes an elephant: it leaves every idea, the ideas and posts stay (FR-007). */
-  async deleteElephant(actor: Actor, elephantId: string): Promise<void> {
-    await this.db.tx(async (db) => {
+  /**
+   * Deletes an elephant: it leaves every idea, the ideas and posts stay (FR-007). Its files go with it (spec 021 FR-008);
+   * returns their stored files for the store to remove when nothing else uses them.
+   */
+  async deleteElephant(actor: Actor, elephantId: string): Promise<string[]> {
+    return this.db.tx(async (db) => {
       const elephant = await this.elephantRow(elephantId, db);
       await this.need(elephant.spaceId, actor, db);
+      const files = (await db.query<{ file: string }>("select file from materials where elephant_id = $1", [elephant.id])).map((row) => row.file);
       await db.query("delete from elephants where id = $1", [elephant.id]);
+      return files;
     });
   }
 
@@ -684,11 +702,13 @@ export class Board {
   async addMaterial(actor: Actor, input: {
     ideaId: string; itemId?: string | undefined; name: string; mime: string; kind: Material["kind"]; bytes: number; sha256: string; file: string;
     shape?: VideoShape | undefined;
+    /** Sent in the post's chat (spec 021 FR-045): allowed even while a vertical video is only a draft. */
+    attachment?: boolean | undefined;
   }): Promise<Material> {
     return this.db.tx(async (db) => {
       const idea = await this.ideaRow(input.ideaId, db);
       await this.need(idea.spaceId, actor, db);
-      await this.draftLocked(db, actor, idea.id, null);
+      if (input.attachment !== true) await this.draftLocked(db, actor, idea.id, null);
       let item: ChecklistItem | undefined;
       if (input.itemId !== undefined) {
         const [row] = await db.query("select * from checklist where id = $1 and idea_id = $2", [input.itemId, input.ideaId]);
@@ -728,6 +748,7 @@ export class Board {
       const [row] = await db.query("select * from materials where id = $1", [materialId]);
       if (row === undefined) throw new ContentError("CONTENT_NOT_FOUND");
       const material = toMaterial(row);
+      if (material.ideaId === null) throw new ContentError("CONTENT_NOT_FOUND");
       await this.need(material.spaceId, actor, db);
       await this.draftLocked(db, actor, material.ideaId, null);
       const [inVersion] = await db.query(`select 1 from post_versions v join posts p on p.id = v.post_id
@@ -745,12 +766,225 @@ export class Board {
     });
   }
 
-  async material(actor: Actor, materialId: string): Promise<Material> {
-    const [row] = await this.db.query("select * from materials where id = $1", [materialId]);
+  /** A file anyone of its space may see; a board chat's attachment only its person and the space's agents (spec 021 FR-044). */
+  async material(actor: Actor, materialId: string, db: Db = this.db): Promise<Material> {
+    const [row] = await db.query("select * from materials where id = $1", [materialId]);
     if (row === undefined) throw new ContentError("CONTENT_NOT_FOUND");
     const material = toMaterial(row);
-    await this.need(material.spaceId, actor);
+    await this.need(material.spaceId, actor, db);
+    if (material.chatId !== null && actor.kind === "person") {
+      const [chat] = await db.query<{ person: string }>("select person from board_chats where id = $1", [material.chatId]);
+      if (chat?.person !== actor.email) throw new ContentError("CONTENT_NOT_FOUND");
+    }
     return material;
+  }
+
+  // ---- files of elephants, the space's shelf and board chats (spec 021) -------------------------------------
+
+  /**
+   * Records a stored file of an elephant, of the space's shelf (`library`) or of a person's board chat (`chatId`). The
+   * same content twice in one elephant or on the shelf is kept once: the existing file comes back with `existing`.
+   */
+  async addFile(actor: Actor, input: {
+    spaceId: string; elephantId?: string | undefined; library?: boolean | undefined; chatId?: string | undefined;
+    name: string; mime: string; kind: Material["kind"]; bytes: number; sha256: string; file: string;
+    shape?: VideoShape | undefined; source?: string | undefined;
+  }): Promise<{ material: Material; existing: boolean }> {
+    return this.db.tx(async (db) => {
+      await this.need(input.spaceId, actor, db);
+      const owners = [input.elephantId !== undefined, input.library === true, input.chatId !== undefined].filter(Boolean).length;
+      if (owners !== 1) throw new ContentError("CONTENT_BAD_INPUT", "elephant, library or chat");
+      if (input.elephantId !== undefined && (await this.elephantRow(input.elephantId, db)).spaceId !== input.spaceId) {
+        throw new ContentError("CONTENT_ELEPHANT_UNKNOWN");
+      }
+      if (input.chatId !== undefined) {
+        const [chat] = await db.query<{ space_id: string }>("select space_id from board_chats where id = $1", [input.chatId]);
+        if (chat?.space_id !== input.spaceId) throw new ContentError("CONTENT_NOT_FOUND");
+      }
+      if (input.chatId === undefined) {
+        const [same] = await db.query(`select * from materials where space_id = $1 and sha256 = $2 and freed_at is null
+          and (($3::text is not null and elephant_id = $3) or ($3::text is null and library)) limit 1`,
+        [input.spaceId, input.sha256, input.elephantId ?? null]);
+        if (same !== undefined) return { material: toMaterial(same), existing: true };
+      }
+      const materialId = id("m");
+      await db.query(`insert into materials (id, space_id, idea_id, elephant_id, library, chat_id, source, name, mime, kind, bytes, sha256, file,
+        added_by, created_at, width, height, duration) values ($1, $2, null, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+      [materialId, input.spaceId, input.elephantId ?? null, input.library === true, input.chatId ?? null, cleanSource(input.source ?? ""),
+        safeLabel(input.name), input.mime, input.kind, input.bytes, input.sha256, input.file, actorId(actor), this.now(),
+        input.shape?.width ?? null, input.shape?.height ?? null, input.shape?.duration ?? null]);
+      const [row] = await db.query("select * from materials where id = $1", [materialId]);
+      return { material: toMaterial(row as Row), existing: false };
+    });
+  }
+
+  /** Files of an elephant or of the space's shelf, newest first; freed ones included. */
+  async filesOf(actor: Actor, spaceId: string, owner: { elephantId: string } | { library: true }): Promise<Material[]> {
+    await this.need(spaceId, actor);
+    const rows = "elephantId" in owner
+      ? await this.db.query("select * from materials where space_id = $1 and elephant_id = $2 order by created_at desc", [spaceId, owner.elephantId])
+      : await this.db.query("select * from materials where space_id = $1 and library order by created_at desc", [spaceId]);
+    return rows.map(toMaterial);
+  }
+
+  /** Every file of a space's elephants and shelf, for agents (FR-020). */
+  async spaceFiles(spaceId: string): Promise<Material[]> {
+    return (await this.db.query("select * from materials where space_id = $1 and (elephant_id is not null or library) order by created_at desc",
+      [spaceId])).map(toMaterial);
+  }
+
+  /** An elephant's or the shelf's file, for changing it; never an idea's material or a chat attachment. */
+  private async ownFile(actor: Actor, materialId: string, db: Db): Promise<Material> {
+    const [row] = await db.query("select * from materials where id = $1", [materialId]);
+    if (row === undefined) throw new ContentError("CONTENT_NOT_FOUND");
+    const material = toMaterial(row);
+    if (material.elephantId === null && !material.library) throw new ContentError("CONTENT_NOT_FOUND");
+    await this.need(material.spaceId, actor, db);
+    return material;
+  }
+
+  /** Renames a file or sets, changes or clears its source (FR-005); "" clears the source. */
+  async updateFile(actor: Actor, materialId: string, input: { name?: string | undefined; source?: string | undefined }): Promise<Material> {
+    return this.db.tx(async (db) => {
+      const material = await this.ownFile(actor, materialId, db);
+      if (input.name !== undefined && input.name.trim() !== "") {
+        await db.query("update materials set name = $2 where id = $1", [material.id, safeLabel(input.name)]);
+      }
+      if (input.source !== undefined) await db.query("update materials set source = $2 where id = $1", [material.id, cleanSource(input.source)]);
+      const [row] = await db.query("select * from materials where id = $1", [material.id]);
+      return toMaterial(row as Row);
+    });
+  }
+
+  /** Deletes an elephant's or the shelf's file; returns its stored file for the store to remove when nothing else uses it. */
+  async deleteFile(actor: Actor, materialId: string): Promise<string> {
+    return this.db.tx(async (db) => {
+      const material = await this.ownFile(actor, materialId, db);
+      await db.query("delete from materials where id = $1", [material.id]);
+      return material.file;
+    });
+  }
+
+  /**
+   * Puts a file of an elephant, of the shelf or of a chat into an idea as its material (FR-021, FR-060), sharing the stored
+   * file: no copy on disk. The idea's own material with the same content is reused.
+   */
+  async useFile(actor: Actor, materialId: string, ideaId: string): Promise<Material> {
+    return this.db.tx(async (db) => {
+      const from = await this.material(actor, materialId, db);
+      if (from.freedAt !== null) throw new ContentError("CONTENT_FILE_FREED");
+      const idea = await this.ideaRow(ideaId, db);
+      if (idea.spaceId !== from.spaceId) throw new ContentError("CONTENT_NOT_FOUND");
+      await this.need(idea.spaceId, actor, db);
+      if (from.ideaId === idea.id) return from;
+      const [same] = await db.query("select * from materials where idea_id = $1 and sha256 = $2 and freed_at is null limit 1", [idea.id, from.sha256]);
+      if (same !== undefined) return toMaterial(same);
+      const added = id("m");
+      await db.query(`insert into materials (id, space_id, idea_id, source, name, mime, kind, bytes, sha256, file, added_by, created_at, width, height, duration)
+        select $1, space_id, $2, source, name, mime, kind, bytes, sha256, file, $3, $4, width, height, duration from materials where id = $5`,
+      [added, idea.id, actorId(actor), this.now(), from.id]);
+      const [row] = await db.query("select * from materials where id = $1", [added]);
+      return toMaterial(row as Row);
+    });
+  }
+
+  /** Keeps (or stops keeping) an idea's files after its posts are done (User Story 6, «Залишити файли»). */
+  async keepFiles(actor: Actor, ideaId: string, keep: boolean): Promise<Idea> {
+    return this.db.tx(async (db) => {
+      const idea = await this.ideaRow(ideaId, db);
+      await this.need(idea.spaceId, actor, db);
+      await db.query("update ideas set keep_files = $2 where id = $1", [idea.id, keep]);
+      return this.ideaRow(idea.id, db);
+    });
+  }
+
+  /** Of `files`, those no file record uses any more (freed records do not count): the store may remove them. */
+  async unusedFiles(files: readonly string[]): Promise<string[]> {
+    if (files.length === 0) return [];
+    const used = new Set((await this.db.query<{ file: string }>("select distinct file from materials where file = any($1) and freed_at is null",
+      [[...new Set(files)]])).map((row) => row.file));
+    return [...new Set(files)].filter((file) => !used.has(file));
+  }
+
+  /** A stored file of the space with this content, to keep one copy on disk (FR-061); undefined when there is none. */
+  async storedWith(spaceId: string, sha256: string): Promise<string | undefined> {
+    const [row] = await this.db.query<{ file: string }>("select file from materials where space_id = $1 and sha256 = $2 and freed_at is null limit 1",
+      [spaceId, sha256]);
+    return row?.file;
+  }
+
+  /** Marks a file used now, for freeing the least recently used first (FR-084). */
+  async touchFile(materialId: string): Promise<void> {
+    await this.db.query("update materials set used_at = $2 where id = $1", [materialId, this.now()]);
+  }
+
+  /** Frees a file with a source (FR-083): its content may leave the disk; the record, name and source stay. Returns its stored file. */
+  async freeFile(actor: Actor | null, materialId: string): Promise<string> {
+    return this.db.tx(async (db) => {
+      const material = actor === null ? await this.fileRow(materialId, db) : await this.ownFile(actor, materialId, db);
+      if (material.elephantId === null || material.source === "") throw new ContentError("CONTENT_FILE_NO_SOURCE");
+      if (material.freedAt === null) await db.query("update materials set freed_at = $2 where id = $1", [material.id, this.now()]);
+      return material.file;
+    });
+  }
+
+  /** A freed file downloaded again from its source (FR-085). */
+  async fileBack(materialId: string, stored: { file: string; bytes: number; sha256: string; mime: string }): Promise<Material> {
+    await this.db.query("update materials set file = $2, bytes = $3, sha256 = $4, mime = $5, freed_at = null, used_at = $6 where id = $1",
+      [materialId, stored.file, stored.bytes, stored.sha256, stored.mime, this.now()]);
+    return this.fileRow(materialId);
+  }
+
+  async fileRow(materialId: string, db: Db = this.db): Promise<Material> {
+    const [row] = await db.query("select * from materials where id = $1", [materialId]);
+    if (row === undefined) throw new ContentError("CONTENT_NOT_FOUND");
+    return toMaterial(row);
+  }
+
+  /**
+   * Ideas whose files are due to go (FR-080): every post is Published and was done before `cutoff`, nobody pressed
+   * «Залишити файли», the idea is not set aside, and some of its files are still on disk.
+   */
+  async doneIdeas(cutoff: number, spaceId?: string): Promise<{ id: string; spaceId: string; doneAt: number }[]> {
+    const rows = await this.db.query<{ id: string; space_id: string; done: number }>(`select i.id, i.space_id, max(p.done_at) as done from ideas i
+      join posts p on p.idea_id = i.id where not i.keep_files and i.state <> 'set_aside' and ($2::text is null or i.space_id = $2)
+        and exists (select 1 from materials m where m.idea_id = i.id and m.freed_at is null)
+      group by i.id, i.space_id having bool_and(p.col = 'published' and p.done_at is not null) and max(p.done_at) <= $1`, [cutoff, spaceId ?? null]);
+    return rows.map((row) => ({ id: row.id, spaceId: row.space_id, doneAt: num(row.done) }));
+  }
+
+  /** Frees every file of an idea (a done post's files, FR-080); returns the stored files for the store to remove if unused. */
+  async clearIdeaFiles(ideaId: string): Promise<string[]> {
+    const rows = await this.db.query<{ file: string }>("update materials set freed_at = $2 where idea_id = $1 and freed_at is null returning file",
+      [ideaId, this.now()]);
+    return rows.map((row) => row.file);
+  }
+
+  /**
+   * Board chat attachments nobody kept (FR-043, User Story 6 scenario 5): of an earlier session than the chat's current
+   * one, or older than `cutoff`. They are deleted; returns their stored files.
+   */
+  async staleChatFiles(cutoff: number): Promise<string[]> {
+    const rows = await this.db.query<{ file: string }>(`delete from materials m using board_chats c where m.chat_id = c.id and (m.created_at < $1
+      or not exists (select 1 from board_messages b where b.chat_id = c.id and b.session = c.session and b.attachments @> to_jsonb(array[m.id]))
+        and m.created_at < $2) returning m.file`, [cutoff, this.now() - 3_600_000]);
+    return rows.map((row) => row.file);
+  }
+
+  /** Elephant files with a source still on disk, least recently used first: what may be freed when the disk is low (FR-084). */
+  async freeable(): Promise<Material[]> {
+    return (await this.db.query(`select * from materials where elephant_id is not null and source <> '' and freed_at is null
+      order by coalesce(used_at, created_at)`)).map(toMaterial);
+  }
+
+  /** Every file record of a space still on disk, with what it belongs to, for «Сховище» (FR-083). */
+  async storedFiles(spaceId: string): Promise<(Material & { ideaTitle: string | null; elephantName: string | null; ideaDone: number | null; keep: boolean })[]> {
+    const rows = await this.db.query(`select m.*, i.title as idea_title, e.name as elephant_name, i.keep_files as keep,
+        (select max(p.done_at) from posts p where p.idea_id = m.idea_id having bool_and(p.col = 'published' and p.done_at is not null)) as idea_done
+      from materials m left join ideas i on i.id = m.idea_id left join elephants e on e.id = m.elephant_id
+      where m.space_id = $1 order by m.bytes desc`, [spaceId]);
+    return rows.map((row) => ({ ...toMaterial(row), ideaTitle: (row.idea_title ?? null) as string | null, elephantName: (row.elephant_name ?? null) as string | null,
+      ideaDone: numOrNull(row.idea_done), keep: Boolean(row.keep) }));
   }
 
   // ---- posts -------------------------------------------------------------------------------------------------
@@ -1100,10 +1334,10 @@ export class Board {
     return this.postRow(post.id, db);
   }
 
-  private async comment(db: Db, actor: Actor, post: Post, text: string, forAgent = false): Promise<Comment> {
+  private async comment(db: Db, actor: Actor, post: Post, text: string, forAgent = false, attachments: readonly string[] = []): Promise<Comment> {
     const commentId = id("c");
-    await db.query("insert into comments (id, post_id, idea_id, author, text, for_agent, created_at) values ($1, $2, $3, $4, $5, $6, $7)",
-      [commentId, post.id, post.ideaId, actorId(actor), text, forAgent, this.now()]);
+    await db.query("insert into comments (id, post_id, idea_id, author, text, for_agent, created_at, attachments) values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)",
+      [commentId, post.id, post.ideaId, actorId(actor), text, forAgent, this.now(), json(attachments)]);
     const [row] = await db.query("select * from comments where id = $1", [commentId]);
     return toComment(row as Row);
   }
@@ -1341,7 +1575,8 @@ export class Board {
       }
       return this.postRow(post.id, db);
     }
-    await db.query("update posts set col = 'published', code = null, published_at = coalesce(published_at, $2), updated_at = $2 where id = $1", [post.id, at]);
+    await db.query("update posts set col = 'published', code = null, published_at = coalesce(published_at, $2), updated_at = $2, done_at = $2 where id = $1",
+      [post.id, at]);
     const [left] = await db.query<{ n: number }>("select count(*) as n from posts where idea_id = $1 and col <> 'published'", [post.ideaId]);
     if (Number(left?.n ?? 0) === 0) await db.query("update ideas set state = 'done', updated_at = $2 where id = $1", [post.ideaId, at]);
     return this.postRow(post.id, db);
@@ -1447,11 +1682,16 @@ export class Board {
     });
   }
 
-  async addComment(actor: Actor, postId: string, text: string, forAgent: boolean, screen?: Screen): Promise<Comment> {
+  /** `attachments` (spec 021 FR-045): materials of the post's idea sent with the message. */
+  async addComment(actor: Actor, postId: string, text: string, forAgent: boolean, screen?: Screen, attachments: readonly string[] = []): Promise<Comment> {
     return this.db.tx(async (db) => {
       const post = await this.postRow(postId, db);
       await this.need(post.spaceId, actor, db);
-      const comment = await this.comment(db, actor, post, text, forAgent && actor.kind === "person");
+      if (attachments.length > 0) {
+        const rows = await db.query<{ id: string }>("select id from materials where idea_id = $1 and id = any($2)", [post.ideaId, [...attachments]]);
+        if (rows.length !== new Set(attachments).size) throw new ContentError("CONTENT_NOT_FOUND", "attachment");
+      }
+      const comment = await this.comment(db, actor, post, text, forAgent && actor.kind === "person", [...new Set(attachments)]);
       if (comment.forAgent && actor.kind === "person") this.hooks.commentForAgents(await this.space(post.spaceId, db), post, comment, actor, screen);
       return comment;
     });
@@ -1522,17 +1762,23 @@ export class Board {
     const chat = { id: String(row!.id), spaceId, person: actor.email, session: num(row!.session) };
     const messages = await this.db.query("select * from board_messages where chat_id = $1 and session = $2 order by created_at, id",
       [chat.id, chat.session]);
-    return { chat, messages: messages.map((m) => ({ id: String(m.id), author: String(m.author), text: String(m.text), createdAt: num(m.created_at) })) };
+    return { chat, messages: messages.map((m) => ({ id: String(m.id), author: String(m.author), text: String(m.text), createdAt: num(m.created_at),
+      attachments: parsed<string[] | null>(m.attachments) ?? [] })) };
   }
 
   /** One message of a board chat's session; nothing when the chat is gone with its space. */
-  async boardMessage(chatId: string, session: number, author: string, text: string): Promise<void> {
+  /** `attachments` (spec 021 FR-040): the chat's own files sent with the message. */
+  async boardMessage(chatId: string, session: number, author: string, text: string, attachments: readonly string[] = []): Promise<void> {
     const [row] = await this.db.query("select 1 from board_chats where id = $1", [chatId]);
     if (row === undefined) return;
+    if (attachments.length > 0) {
+      const rows = await this.db.query<{ id: string }>("select id from materials where chat_id = $1 and id = any($2)", [chatId, [...attachments]]);
+      if (rows.length !== new Set(attachments).size) throw new ContentError("CONTENT_NOT_FOUND", "attachment");
+    }
     // Strictly after the chat's last message, so an answer in the same millisecond never sorts before its question.
-    await this.db.query(`insert into board_messages (id, chat_id, session, author, text, created_at)
-      select $1, $2, $3, $4, $5, greatest($6::bigint, coalesce(max(created_at) + 1, 0)) from board_messages where chat_id = $2`,
-      [id("bm"), chatId, session, author, text.slice(0, 20_000), this.now()]);
+    await this.db.query(`insert into board_messages (id, chat_id, session, author, text, created_at, attachments)
+      select $1, $2, $3, $4, $5, greatest($6::bigint, coalesce(max(created_at) + 1, 0)), $7::jsonb from board_messages where chat_id = $2`,
+      [id("bm"), chatId, session, author, text.slice(0, 20_000), this.now(), json([...new Set(attachments)])]);
   }
 
   /** The chat's current session; undefined when the chat is gone with its space. */

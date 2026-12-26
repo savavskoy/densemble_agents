@@ -7,6 +7,7 @@ import type { Board, VideoShape } from "../core/board.js";
 import { exportSpace } from "../core/export.js";
 import type { FileStore } from "../core/files.js";
 import type { Publisher } from "../core/publisher.js";
+import type { Storage } from "../core/storage.js";
 import type { Views } from "../core/views.js";
 import type { Db } from "../db/db.js";
 import { ContentError, describe } from "../model/reasons.js";
@@ -25,6 +26,7 @@ const STATUS: Readonly<Record<string, number>> = {
   CONTENT_ELEPHANT_UNKNOWN: 404,
   CONTENT_CONFLICT: 409, CONTENT_EMPTY_POST: 409, CONTENT_MISSING_MATERIALS: 409, CONTENT_WRONG_COLUMN: 409, CONTENT_FILE_TOO_LARGE: 413,
   CONTENT_VIDEO_MISSING: 409, CONTENT_TITLE_MISSING: 409, CONTENT_TEXT_TOO_LONG: 409, CONTENT_MATERIAL_IN_USE: 409, CONTENT_REELS_UNAVAILABLE: 503,
+  CONTENT_FILE_FREED: 410, CONTENT_FILE_GONE: 410, CONTENT_FILE_NO_SOURCE: 409, CONTENT_FETCH_UNAVAILABLE: 503,
 };
 
 const time = z.union([z.number(), z.string().trim().min(10).max(40)]).transform((value, ctx) => {
@@ -65,15 +67,18 @@ const schemas = {
     version: z.number().int().min(1).optional(), force: z.boolean().optional(), comment: text(5_000).optional(),
     at: time.optional(), url: z.string().url().max(2_000).optional(), account: z.string().max(32).optional(),
   }).strict(),
-  comment: z.object({ text: text(5_000).min(1), forAgent: z.boolean(), screen: z.object({
+  comment: z.object({ text: text(5_000).min(1), forAgent: z.boolean(), attachments: z.array(z.string().max(40)).max(20).optional(), screen: z.object({
     network: z.string().max(32).optional(), unsaved: z.record(z.string().max(32), text(100_000)).optional(),
     review: z.object({ position: z.number().int().min(1), total: z.number().int().min(1) }).strict().optional(),
     script: text(20_000).optional(), titles: z.record(z.string().max(32), text(1_000)).optional(),
   }).strict().optional() }).strict(),
   ask: z.object({ text: text(5_000).min(1).optional() }).strict(),
-  boardChat: z.object({ text: z.string().trim().min(1).max(5_000), screen: z.object({
+  boardChat: z.object({ text: z.string().trim().max(5_000), attachments: z.array(z.string().max(40)).max(20).optional(), screen: z.object({
     view: z.enum(["board", "mine", "calendar"]).optional(), filter: z.string().max(60).optional(),
-  }).strict().optional() }).strict(),
+  }).strict().optional() }).strict().refine((input) => input.text !== "" || (input.attachments?.length ?? 0) > 0),
+  file: z.object({ name: text(200).optional(), source: text(2_000).optional() }).strict(),
+  use: z.object({ idea: z.string().max(40) }).strict(),
+  keep: z.object({ keep: z.boolean() }).strict(),
   model: z.object({ model: z.string().trim().min(1).max(200) }).strict(),
   space: z.object({ name: text(80).min(1), kind: z.enum(["simple", "team"]) }).strict(),
   spaceUpdate: z.object({ name: text(80).min(1).optional() }).strict(),
@@ -126,6 +131,8 @@ export interface WebOptions {
   cancelEdits?(postId: string): number;
   /** Spec 018: size and length of a stored video, when `reels` can tell. */
   probe?(file: string): Promise<VideoShape | undefined>;
+  /** Spec 021: one stored copy per content, removing files nothing uses, freeing and fetching back, «Сховище». */
+  storage?: Storage | undefined;
   /** Spec 019: a person's chat with the space's agent about the board; absent: the board has no chat. */
   boardChat?: Pick<BoardChat, "ask" | "thinking" | "stop" | "newSession" | "model" | "setModel"> | undefined;
 }
@@ -354,8 +361,11 @@ export class WebServer {
     const { board, views } = this.options;
     const space = await board.space(spaceId);
     const { chat, messages } = await board.boardChat(person, space.id);
+    const files = new Map((await board.materialsOf(messages.flatMap((message) => message.attachments))).map((material) => [material.id, material]));
     return { ok: true, ...(space.agents[0] === undefined ? {} : { agentId: space.agents[0] }),
-      messages: messages.map((message) => ({ ...message, authorName: views.nameOf(message.author, space) })),
+      messages: messages.map((message) => ({ ...message, authorName: views.nameOf(message.author, space),
+        attachments: message.attachments.flatMap((materialId) => { const material = files.get(materialId);
+          return material === undefined ? [] : [views.material(material, space)]; }) })),
       thinking: this.options.boardChat?.thinking(chat.id) === true, ...(notice === undefined ? {} : { notice }) };
   }
 
@@ -440,7 +450,7 @@ export class WebServer {
       if (itemId !== undefined) throw new HttpError(404, "CONTENT_NOT_FOUND");
       if (get) return send(response, 200, await this.boardChatView(actor, spaceParam));
       const input = await this.body(request, schemas.boardChat);
-      const command = /^\/(stop|model|new)(?:@\S+)?(?:\s+([\s\S]*))?$/i.exec(input.text.trim());
+      const command = (input.attachments?.length ?? 0) > 0 ? null : /^\/(stop|model|new)(?:@\S+)?(?:\s+([\s\S]*))?$/i.exec(input.text.trim());
       if (command?.[1]?.toLowerCase() === "new") {
         const space = await board.space(spaceParam);
         await chats.newSession(space, (await board.boardChat(actor, space.id)).chat);
@@ -452,7 +462,7 @@ export class WebServer {
       }
       const space = await board.space(spaceParam);
       const { chat } = await board.boardChat(actor, space.id);
-      await chats.ask(space, chat, actor, input.text.trim(), input.screen);
+      await chats.ask(space, chat, actor, input.text.trim(), input.screen, input.attachments ?? []);
       return send(response, 200, await this.boardChatView(actor, spaceParam));
     }
     if (get && kind === "board") return send(response, 200, { ok: true, ...(await views.board_(spaceParam, actor)) });
@@ -510,8 +520,12 @@ export class WebServer {
         const posts = (await board.idea(actor, itemId)).posts;
         const files = await board.deleteIdea(actor, itemId);
         for (const item of posts) this.options.cancelEdits?.(item.id);
-        for (const file of files) await this.options.files.remove(file).catch(() => undefined);
+        await this.release(files);
         return send(response, 200, { ok: true, deleted: true });
+      }
+      if (post && sub === "keep") {
+        const idea = await board.keepFiles(actor, itemId, (await this.body(request, schemas.keep)).keep);
+        return send(response, 200, { ok: true, idea: await views.idea(idea, await board.space(idea.spaceId)) });
       }
       if (post && sub === "ask") {
         const input = await this.body(request, schemas.ask);
@@ -535,6 +549,17 @@ export class WebServer {
       return send(response, 200, { ok: true });
     }
     if (kind === "upload" && post) return this.upload(request, response, url, actor);
+    if (kind === "files" && get && itemId === undefined) {
+      const { space } = await board.readSpace(spaceParam, actor);
+      const elephant = url.searchParams.get("elephant");
+      const list = await board.filesOf(actor, space.id, elephant === null ? { library: true } : { elephantId: elephant });
+      return send(response, 200, { ok: true, files: list.map((material) => views.material(material, space)) });
+    }
+    if (kind === "files" && post && itemId !== undefined) return this.fileAction(request, response, actor, itemId, sub);
+    if (kind === "storage" && get) {
+      if (this.options.storage === undefined) throw new HttpError(404, "CONTENT_NOT_FOUND");
+      return send(response, 200, { ok: true, ...(await this.options.storage.stats(actor, spaceParam)) });
+    }
 
     if (kind === "posts" && post && itemId === undefined) {
       const input = await this.body(request, schemas.start);
@@ -576,7 +601,7 @@ export class WebServer {
           const notice = await this.command(actor, await this.postTarget(actor, itemId), command[1]!.toLowerCase(), (command[2] ?? "").trim());
           return send(response, 200, { ok: true, ...(await this.postView(itemId, actor)), notice });
         }
-        await board.addComment(actor, itemId, input.text, input.forAgent, input.screen);
+        await board.addComment(actor, itemId, input.text, input.forAgent, input.screen, input.attachments ?? []);
         return send(response, 200, { ok: true, ...(await this.postView(itemId, actor)) });
       }
       if (post && sub === "action") {
@@ -628,7 +653,7 @@ export class WebServer {
           favourite: input.favourite })).spaceId;
       } else if (sub === "delete") {
         spaceId = (await board.elephantSpace(itemId));
-        await board.deleteElephant(actor, itemId);
+        await this.release(await board.deleteElephant(actor, itemId));
       } else throw new HttpError(404, "CONTENT_NOT_FOUND");
       return send(response, 200, { ok: true, ...views.zoo(await board.zoo(spaceId)) });
     }
@@ -673,26 +698,82 @@ export class WebServer {
     return this.options.views.post(postId, actor);
   }
 
+  /** Removes stored files nothing uses any more (spec 021: files are shared by every record of the same content). */
+  private async release(files: readonly string[]): Promise<void> {
+    if (this.options.storage !== undefined) { await this.options.storage.release(files); return; }
+    for (const file of await this.options.board.unusedFiles(files)) await this.options.files.remove(file).catch(() => undefined);
+  }
+
+  /**
+   * `POST /api/upload?name=…` with one of: `idea` (a material; `item` covers a checklist item; `attach=1` sent in the
+   * post's chat), `elephant` (its files), `library=<space>` (the space's shelf) or `chat=<space>` (an attachment of the
+   * person's board chat). Spec 021: content stored already in the space is kept once.
+   */
   private async upload(request: IncomingMessage, response: ServerResponse, url: URL, actor: Actor): Promise<void> {
     const { board, files, views } = this.options;
-    const ideaId = url.searchParams.get("idea") ?? "";
-    const itemId = url.searchParams.get("item") ?? undefined;
-    const name = url.searchParams.get("name") ?? "file";
-    const found = await board.idea(actor, ideaId);
-    const stored = await files.write(found.idea.spaceId, name, request);
+    const q = (key: string) => url.searchParams.get(key) ?? undefined;
+    const name = q("name") ?? "file";
+    const elephantId = q("elephant");
+    const library = q("library");
+    const chatSpace = q("chat");
+    let spaceId: string;
+    let chatId: string | undefined;
+    if (elephantId !== undefined) spaceId = await board.elephantSpace(elephantId);
+    else if (library !== undefined || chatSpace !== undefined) spaceId = (await board.readSpace(library ?? chatSpace ?? "", actor)).space.id;
+    else spaceId = (await board.idea(actor, q("idea") ?? "")).idea.spaceId;
+    if (chatSpace !== undefined) {
+      if (actor.kind !== "person") throw new ContentError("CONTENT_ROLE_REQUIRED");
+      chatId = (await board.boardChat(actor, spaceId)).chat.id;
+    }
+    await board.readSpace(spaceId, actor);
+    const written = await files.write(spaceId, name, request);
+    const stored = this.options.storage === undefined ? written : await this.options.storage.keepOne(spaceId, written);
     let material;
+    let existing = false;
     try {
       const shape = stored.kind === "video" ? await this.options.probe?.(stored.file) : undefined;
-      material = await board.addMaterial(actor, { ideaId, itemId: itemId === "" ? undefined : itemId, ...stored, ...(shape === undefined ? {} : { shape }) });
+      const extra = shape === undefined ? {} : { shape };
+      if (elephantId !== undefined || library !== undefined || chatId !== undefined) {
+        ({ material, existing } = await board.addFile(actor, { spaceId, elephantId, library: library !== undefined, chatId, ...stored, ...extra }));
+        if (existing) await this.release([stored.file]);
+      } else {
+        const itemId = q("item");
+        material = await board.addMaterial(actor, { ideaId: q("idea") ?? "", itemId: itemId === "" ? undefined : itemId, attachment: q("attach") === "1",
+          ...stored, ...extra });
+      }
     } catch (caught) {
-      await rm(files.path(stored.file), { force: true });
+      if (stored.file === written.file) await rm(files.path(stored.file), { force: true });
       throw caught;
     }
-    send(response, 200, { ok: true, material: views.material(material, await board.space(found.idea.spaceId)) });
+    send(response, 200, { ok: true, material: views.material(material, await board.space(spaceId)), ...(existing ? { existing: true } : {}) });
+  }
+
+  /** `POST /api/files/<id>[/delete|/free|/fetch|/use]` (spec 021): an elephant's or the shelf's file. */
+  private async fileAction(request: IncomingMessage, response: ServerResponse, actor: Actor, materialId: string, action: string | undefined): Promise<void> {
+    const { board, views, storage } = this.options;
+    if (action === "use") {
+      const material = await board.useFile(actor, materialId, (await this.body(request, schemas.use)).idea);
+      return send(response, 200, { ok: true, material: views.material(material, await board.space(material.spaceId)) });
+    }
+    if (action === "delete") {
+      await this.release([await board.deleteFile(actor, materialId)]);
+      return send(response, 200, { ok: true, deleted: true });
+    }
+    if (action === "free" || action === "fetch") {
+      if (storage === undefined) throw new HttpError(404, "CONTENT_NOT_FOUND");
+      if (action === "free") await storage.free(actor, materialId); else await storage.fetchBack(actor, materialId);
+    } else if (action === undefined) {
+      const input = await this.body(request, schemas.file);
+      await board.updateFile(actor, materialId, input);
+    } else throw new HttpError(404, "CONTENT_NOT_FOUND");
+    const material = await board.material(actor, materialId);
+    send(response, 200, { ok: true, material: views.material(material, await board.space(material.spaceId)) });
   }
 
   private async file(request: IncomingMessage, response: ServerResponse, actor: Actor, materialId: string, download: boolean): Promise<void> {
     const material = await this.options.board.material(actor, materialId);
+    if (material.freedAt !== null) throw new ContentError(material.elephantId !== null && material.source !== "" ? "CONTENT_FILE_FREED" : "CONTENT_FILE_GONE");
+    if (material.elephantId !== null && request.headers.range === undefined) await this.options.board.touchFile(material.id);
     const path = this.options.files.path(material.file);
     const size = (await stat(path)).size;
     const headers: Record<string, string> = {
