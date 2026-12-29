@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { access, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { basename, extname, isAbsolute, join } from "node:path";
+import { basename, join } from "node:path";
 import { z } from "zod";
 import {
   checkedPath, createJobQueue, errorCode, isWithin, ModuleError, runManagedProcess, withActivity,
@@ -9,15 +9,14 @@ import {
 } from "../core-api.js";
 import { findPauses, readTimedTranscript, type RecordingsApi } from "../recordings/api.js";
 import { builtinEditors } from "./connectors/builtin.js";
-import type { EditorConnector } from "./connectors/contract.js";
-import { fillGaps } from "./gaps.js";
+import type { EditorConnector, TimelineClip, TimelineRange } from "./connectors/contract.js";
+import { fillGaps, type Word } from "./gaps.js";
 import { createPipeline, pipelineDirectory, type Answers, type Pauses, type Pending } from "./pipeline.js";
 import { prepareVideoEditor, videoEditorSchema, type VideoEditorConfig } from "./settings.js";
+import { timelineSound } from "./sound.js";
 
 /** Quieter than this for at least this long is a pause; `SILENCE_MIN` in `pipeline/edl_policy.py` is the same. */
 const PAUSE = Object.freeze({ thresholdDb: -35, minSeconds: 0.3 });
-/** The video and the clip in the project may differ by a frame or two. */
-const SAME_LENGTH_SECONDS = 0.5;
 const MAX_PENDING_CHARS = 40_000;
 const settingsFix = "Виправте modules.video-editor.settings у config.local.json і виконайте make restart.";
 
@@ -27,7 +26,7 @@ const phraseId = z.number().int().nonnegative();
 const range = z.object({ job: jobInput, start: z.number().nonnegative(), end: z.number().positive() }).strict();
 
 /**
- * First cut of a talking-head video in the owner's editing program: transcription by `recordings`, retakes and pauses
+ * First cut of a talking-head timeline in the owner's editing program: transcription by `recordings`, retakes and pauses
  * by `pipeline/`, the timeline by a connector (`connectors/`, CapCut for now).
  */
 export const module: ModuleDefinition<VideoEditorConfig> = {
@@ -36,11 +35,11 @@ export const module: ModuleDefinition<VideoEditorConfig> = {
   requires: ["recordings"],
   settings: videoEditorSchema,
   abilities: withActivity([
-    { name: "video-editor_rough_cut", description: "Rough-cut a talking-head video inside an existing project of the owner's editing " +
-      "program (CapCut): transcribe, remove retakes, shorten pauses, write the timeline. Runs in the background; you are woken with the report.",
-    input: z.object({ project: z.string().trim().min(1).max(200), video: z.string().trim().min(1).max(2_000).optional(),
+    { name: "video-editor_rough_cut", description: "Rough-cut the timeline of an existing project in the owner's editing program " +
+      "(CapCut), any number of talking-head clips: transcribe, remove retakes (also between clips), shorten pauses. Runs in the background; you are woken with the report.",
+    input: z.object({ project: z.string().trim().min(1).max(200),
       editor: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/).optional(), pauses: z.enum(["trim", "keep"]).optional(),
-      fresh: z.boolean().optional(), replace: z.boolean().optional() }).strict() },
+      fresh: z.boolean().optional() }).strict() },
     { name: "video-editor_pending", description: "Read what a rough cut could not decide alone: transcript windows and possible whole-take " +
       "retakes that wait for your answer.",
     input: z.object({ job: jobInput }).strict(), readOnly: true },
@@ -52,8 +51,8 @@ export const module: ModuleDefinition<VideoEditorConfig> = {
           z.object({ abandoned_start: quote, abandoned_end: quote, kept_start: quote }).strict()])).max(50) }).strict()).max(100).optional(),
       candidates: z.array(z.object({ id: z.string().max(20), text_hash: z.string().max(80), action: z.enum(["accept", "reject"]),
         from_id: phraseId.optional(), to_id: phraseId.optional() }).strict()).max(200).optional() }).strict() },
-    { name: "video-editor_drop", description: "Cut out one more time range of the source (seconds, snapped to words) and write the project again.", input: range },
-    { name: "video-editor_restore", description: "Put a time range of the source (seconds, snapped to words) back and write the project again.", input: range },
+    { name: "video-editor_drop", description: "Cut out one more time range of the original timeline (seconds, snapped to words) and write the project again.", input: range },
+    { name: "video-editor_restore", description: "Put a time range of the original timeline (seconds, snapped to words) back and write the project again.", input: range },
     { name: "video-editor_status", description: "Rough-cut jobs (stage, percent, time left, failures) and the projects that can be cut.",
       input: z.object({ job: jobInput.optional() }).strict(), readOnly: true },
   ], {
@@ -79,23 +78,23 @@ export const module: ModuleDefinition<VideoEditorConfig> = {
 const MESSAGES: Record<string, string> = {
   VIDEO_EDITOR_OWNER_ONLY: "Video editing works only for the owner.",
   VIDEO_EDITOR_EDITOR_UNKNOWN: "This editing program is not configured; video-editor_status lists the configured ones.",
-  VIDEO_EDITOR_VIDEO_OUTSIDE: "The video is outside the owner's workspaces, the configured source folders and the program's own folder.",
-  VIDEO_EDITOR_VIDEO_MISSING: "The video file was not found.",
-  VIDEO_EDITOR_VIDEO_INVALID: "The file is not a readable video.",
-  VIDEO_EDITOR_VIDEO_MISMATCH: "The video in the project is not the given one: their lengths differ.",
-  VIDEO_EDITOR_VIDEO_CHANGED: "The project now holds another video; start video-editor_rough_cut again.",
+  VIDEO_EDITOR_VIDEO_OUTSIDE: "A clip's file is outside the owner's workspaces, the configured source folders and the program's own folder; " +
+    "the owner can add its folder to modules.video-editor.settings.sourceRoots.",
+  VIDEO_EDITOR_VIDEO_MISSING: "The file of a clip on the timeline was not found.",
+  VIDEO_EDITOR_VIDEO_INVALID: "The sound of a clip could not be read.",
   VIDEO_EDITOR_PROJECT_UNKNOWN: "There is no project with this name; video-editor_status lists the projects.",
   VIDEO_EDITOR_PROJECT_INVALID: "The project's timeline could not be read.",
-  VIDEO_EDITOR_PROJECT_NOT_CLEAN: "The project must hold exactly one whole, uncut video and nothing else (no music, titles or second " +
-    "clip), because the timeline is replaced. The owner can make a new project with only the source video.",
-  VIDEO_EDITOR_PROJECT_EDITED: "The owner changed the timeline after the last rough cut; writing it again would discard those edits. " +
-    "Only if the owner agrees, call video-editor_rough_cut with replace: true.",
+  VIDEO_EDITOR_PROJECT_EMPTY: "There is nothing on the project's timeline.",
+  VIDEO_EDITOR_PROJECT_TRACKS: "Besides the main video track the project has music, titles or a second picture; cutting would shift them. " +
+    "The owner can add them after the rough cut.",
+  VIDEO_EDITOR_CLIP_SPEED: "A clip on the timeline is reversed or has a speed curve; only an even speed can be cut.",
+  VIDEO_EDITOR_TIMELINE_CHANGED: "The timeline changed after this rough cut; start video-editor_rough_cut again, it works with what is on the timeline now.",
   VIDEO_EDITOR_PROJECT_OPEN: "The project looks open in the editing program; the owner must close the program first.",
-  VIDEO_EDITOR_BUSY: "A job for this video is already queued or running; check video-editor_status.",
+  VIDEO_EDITOR_BUSY: "A job for this timeline is already queued or running; check video-editor_status.",
   VIDEO_EDITOR_JOB_UNKNOWN: "There is no finished rough cut with this job id; check video-editor_status.",
   VIDEO_EDITOR_RANGE: "The end time must be after the start time.",
   VIDEO_EDITOR_ANSWERS_REJECTED: "None of the answers was accepted.",
-  VIDEO_EDITOR_NO_SPEECH: "No speech was recognised in the video.",
+  VIDEO_EDITOR_NO_SPEECH: "No speech was recognised on the timeline.",
   VIDEO_EDITOR_NOTHING_LEFT: "Nothing would be left on the timeline; the project was not changed.",
   VIDEO_EDITOR_PYTHON_MISSING: "Python was not found; the owner can set modules.video-editor.settings.pythonPath.",
   VIDEO_EDITOR_STEP_FAILED: "A step of the rough cut failed.",
@@ -124,14 +123,31 @@ export async function videoEditorDoctor(settings: VideoEditorConfig): Promise<Mo
 
 type Kind = "rough-cut" | "decide" | "drop" | "restore";
 type Stage = "transcribing" | "retakes" | "cutting" | "writing";
-/** `job.json` of a job folder: the video and how its project was cut last. */
-interface JobRecord { video: string; durationSeconds: number; editor: string; project: string; pauses: Pauses }
+/** `job.json` of a job folder. */
+interface JobRecord { editor: string; project: string; pauses: Pauses }
 
-/** Stable for the same file, different for another file with the same name. */
-async function jobIdOf(video: string): Promise<string> {
-  const { size, mtimeMs } = await stat(video);
-  const name = basename(video, extname(video)).replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "video";
-  return `${name}-${createHash("sha256").update(`${video}\0${size}\0${mtimeMs}`).digest("hex").slice(0, 8)}`;
+/** Stable for the same timeline of a project, different once its clips or their files change. */
+async function jobIdOf(editor: string, project: string, clips: readonly TimelineClip[]): Promise<string> {
+  const files = await Promise.all(clips.map(async ({ media }) => {
+    if (!media) return "";
+    const { size, mtimeMs } = await stat(media);
+    return `${media}\0${size}\0${mtimeMs}`;
+  }));
+  const name = project.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "project";
+  return `${name}-${createHash("sha256").update(JSON.stringify([editor, project, clips, files])).digest("hex").slice(0, 8)}`;
+}
+
+/** Clips without a word (a picture, b-roll) have nothing to judge by, so they stay whole. */
+export function withSilentClips(ranges: readonly TimelineRange[], clips: readonly TimelineClip[], words: readonly Word[]): { ranges: TimelineRange[]; kept: number } {
+  const silent = clips.filter((clip) => !words.some((word) => word.start < clip.at + clip.length && word.end > clip.at));
+  const all = [...ranges, ...silent.map((clip) => ({ from: clip.at, to: clip.at + clip.length }))].sort((a, b) => a.from - b.from);
+  const merged: TimelineRange[] = [];
+  for (const { from, to } of all) {
+    const last = merged.at(-1);
+    if (last && from < last.to) last.to = Math.max(last.to, to);
+    else merged.push({ from, to });
+  }
+  return { ranges: merged, kept: silent.length };
 }
 
 async function startVideoEditor(ctx: ModuleContext<VideoEditorConfig>): Promise<ModuleInstance> {
@@ -169,23 +185,17 @@ async function startVideoEditor(ctx: ModuleContext<VideoEditorConfig>): Promise<
     await rename(`${path}.tmp`, path);
   }
 
-  function sourceVideo(raw: string, call: AbilityCall, editor: EditorConnector): string {
-    let file: string;
-    try { file = checkedPath(isAbsolute(raw) ? raw : join(call.workspace, raw), "file"); }
-    catch { throw new ModuleError("VIDEO_EDITOR_VIDEO_MISSING"); }
-    if (![...core.ownerWorkspaces, ...settings.sourceRoots ?? [], ...editor.mediaRoots].some((folder) => isWithin(folder, file))) {
-      throw new ModuleError("VIDEO_EDITOR_VIDEO_OUTSIDE");
+  /** The timeline to cut and its job id; every file must be there and allowed. */
+  async function timeline(editor: EditorConnector, project: string): Promise<{ job: string; clips: TimelineClip[] }> {
+    const clips = await editor.open(project);
+    const roots = [...core.ownerWorkspaces, ...settings.sourceRoots ?? [], ...editor.mediaRoots];
+    for (const { media } of clips) {
+      if (!media) throw new ModuleError("VIDEO_EDITOR_VIDEO_MISSING");
+      let file: string;
+      try { file = checkedPath(media, "file"); } catch { throw new ModuleError("VIDEO_EDITOR_VIDEO_MISSING"); }
+      if (!roots.some((root) => isWithin(root, file))) throw new ModuleError("VIDEO_EDITOR_VIDEO_OUTSIDE");
     }
-    return file;
-  }
-  async function durationOf(video: string): Promise<number> {
-    try {
-      const { stdout } = await runner(core.audio.ffprobePath, ["-v", "error", "-protocol_whitelist", "file", "-show_entries", "format=duration",
-        "-of", "default=nw=1:nk=1", "-i", video], { signal: ctx.signal, timeoutMs: 30_000 });
-      const seconds = Number(stdout.trim());
-      if (seconds > 0) return seconds;
-    } catch { /* reported below */ }
-    throw new ModuleError("VIDEO_EDITOR_VIDEO_INVALID");
+    return { job: await jobIdOf(editor.editor, project, clips), clips };
   }
 
   /** Queues `work` for a job; its report or failure wakes the chat. */
@@ -211,73 +221,80 @@ async function startVideoEditor(ctx: ModuleContext<VideoEditorConfig>): Promise<
   }
 
   /** Decided cuts → cut list → the program's timeline; the note for the agent. */
-  async function cut(item: QueuedJob, record: JobRecord, replace: boolean): Promise<string> {
+  async function cut(item: QueuedJob, record: JobRecord, clips: readonly TimelineClip[]): Promise<string> {
     queue.stage(item, "cutting");
-    const result = await pipeline.build(folderOf(item.job), record.pauses);
+    const folder = folderOf(item.job);
+    const result = await pipeline.build(folder, record.pauses);
+    const { words } = JSON.parse(await readFile(join(folder, "words.json"), "utf8")) as { words: Word[] };
+    const { ranges, kept } = withSilentClips(result.segments, clips, words);
     queue.stage(item, "writing");
-    const written = await editors.get(record.editor).write(record.project, result.segments, { replace });
+    const editor = editors.get(record.editor);
+    // Transcription takes minutes; the owner may have edited the project meanwhile.
+    if ((await timeline(editor, record.project)).job !== item.job) throw new ModuleError("VIDEO_EDITOR_TIMELINE_CHANGED");
+    const written = await editor.write(record.project, ranges);
     const waiting = result.pending.windows + result.pending.candidates;
-    return `Job ${item.job}: the rough cut is written to ${record.editor} project "${record.project}", ${written.clips} clips.\n` +
+    return `Job ${item.job}: the rough cut is written to ${record.editor} project "${record.project}": ${clips.length} clips became ` +
+      `${written.clips} pieces, ${written.durationSeconds.toFixed(1)} s. Times below are of the timeline before the cut.\n` +
+      `${kept ? `Clips without speech, left whole: ${kept}.\n` : ""}` +
       `${waiting ? `Waiting for your answers: ${result.pending.windows} transcript windows and ${result.pending.candidates} possible retakes ` +
         "(video-editor_pending, video-editor_decide).\n" : ""}\n${result.report.trim()}`;
   }
 
-  async function roughCut(args: { project: string; video?: string; editor?: string; pauses?: Pauses; fresh?: boolean; replace?: boolean }, call: AbilityCall): Promise<AbilityResult> {
+  async function roughCut(args: { project: string; editor?: string; pauses?: Pauses; fresh?: boolean }, call: AbilityCall): Promise<AbilityResult> {
     const editor = editors.get(args.editor);
-    const replace = args.replace === true;
-    const project = await editor.open(args.project, { replace });
-    const named = args.video ?? project.media;
-    if (!named) throw new ModuleError("VIDEO_EDITOR_VIDEO_MISSING");
-    const video = sourceVideo(named, call, editor);
-    const durationSeconds = await durationOf(video);
-    if (Math.abs(durationSeconds - project.durationSeconds) > SAME_LENGTH_SECONDS) throw new ModuleError("VIDEO_EDITOR_VIDEO_MISMATCH");
-    const record: JobRecord = { video, durationSeconds, editor: editor.editor, project: args.project, pauses: args.pauses ?? "trim" };
-    const job = await jobIdOf(video);
+    const { job, clips } = await timeline(editor, args.project);
+    const record: JobRecord = { editor: editor.editor, project: args.project, pauses: args.pauses ?? "trim" };
     return enqueue("rough-cut", job, call, async (item) => {
       const folder = folderOf(job);
       await mkdir(folder, { recursive: true, mode: 0o700 });
       const words = join(folder, "words.json");
-      const transcript = join(folder, "transcript.words.json");
-      if (args.fresh) for (const old of [words, transcript]) await rm(old, { force: true });
       queue.stage(item, "transcribing");
-      if (!await exists(transcript)) {
-        await recordings.transcribeMedia({ media: video, outputDirectory: folder, key: "transcript", durationSeconds, signal: ctx.signal,
-          onProgress: (percent) => { queue.progress(item, percent); } });
-      }
+      if (args.fresh || !await exists(words)) await listen(item, folder, words, clips);
       queue.stage(item, "retakes");
-      const paused = pausable();
-      try {
-        const spans = await findPauses({ runner, ffmpegPath: core.audio.ffmpegPath, media: video, durationSeconds, ...PAUSE, signal: ctx.signal, onSpawn: paused.spawned });
-        await writeJson(join(folder, "silences.json"), { duration: durationSeconds, spans });
-        if (!await exists(words)) {
-          const timed = await readTimedTranscript(transcript);
-          await writeJson(words, { words: await fillGaps({ words: timed?.phrases.flatMap((phrase) => phrase.words) ?? [], pauses: spans, media: video,
-            durationSeconds, folder, recordings, runner, ffmpegPath: core.audio.ffmpegPath, signal: ctx.signal, onSpawn: paused.spawned,
-            onProgress: (percent) => { queue.progress(item, percent); } }) });
-        }
-      } finally { paused.done(); }
       await pipeline.detect(folder);
       await writeJson(join(folder, "job.json"), record);
-      return cut(item, record, replace);
+      return cut(item, record, clips);
     });
   }
 
-  /** The record of a job whose project still holds its video and may be written now. */
-  async function editable(job: string): Promise<JobRecord> {
+  /** The timeline's sound → `silences.json` and `words.json`. */
+  async function listen(item: QueuedJob, folder: string, target: string, clips: TimelineClip[]): Promise<void> {
+    const paused = pausable();
+    const media = join(folder, "timeline.wav");
+    const durationSeconds = Math.max(...clips.map((clip) => clip.at + clip.length));
+    const tools = { runner, ffmpegPath: core.audio.ffmpegPath, signal: ctx.signal, onSpawn: paused.spawned };
+    try {
+      await timelineSound({ ...tools, clips, target: media, ffprobePath: core.audio.ffprobePath });
+      const pauses = await findPauses({ ...tools, media, durationSeconds, ...PAUSE });
+      const result = await recordings.transcribeMedia({ media, outputDirectory: folder, key: "transcript", durationSeconds, signal: ctx.signal,
+        onProgress: (percent) => { queue.progress(item, percent * 0.9); } });
+      const timed = await readTimedTranscript(result.words);
+      const words = await fillGaps({ ...tools, words: timed?.phrases.flatMap((phrase) => phrase.words) ?? [], pauses, media, durationSeconds,
+        folder, recordings, onProgress: (percent) => { queue.progress(item, 90 + percent * 0.1); } });
+      await writeJson(join(folder, "silences.json"), { duration: durationSeconds, spans: pauses });
+      await writeJson(target, { words });
+    } finally {
+      paused.done();
+      await rm(media, { force: true });
+    }
+  }
+
+  /** A finished job whose timeline is still the one it cut. */
+  async function editable(job: string): Promise<{ record: JobRecord; clips: TimelineClip[] }> {
     const record = await readRecord(job);
     if (busy(job)) throw new ModuleError("VIDEO_EDITOR_BUSY");
-    const project = await editors.get(record.editor).open(record.project, { replace: false });
-    if (Math.abs(project.durationSeconds - record.durationSeconds) > SAME_LENGTH_SECONDS) throw new ModuleError("VIDEO_EDITOR_VIDEO_CHANGED");
-    return record;
+    const current = await timeline(editors.get(record.editor), record.project);
+    if (current.job !== job) throw new ModuleError("VIDEO_EDITOR_TIMELINE_CHANGED");
+    return { record, clips: current.clips };
   }
 
   async function adjust(kind: "drop" | "restore", args: z.infer<typeof range>, call: AbilityCall): Promise<AbilityResult> {
     if (args.end <= args.start) return refuse("VIDEO_EDITOR_RANGE");
-    const record = await editable(args.job);
+    const { record, clips } = await editable(args.job);
     return enqueue(kind, args.job, call, async (item) => {
       queue.stage(item, "cutting");
       const done = await pipeline.range(folderOf(args.job), kind, args.start, args.end);
-      return `${kind === "drop" ? "Cut out" : "Put back"} ${done.start.toFixed(1)}–${done.end.toFixed(1)} s.\n${await cut(item, record, false)}`;
+      return `${kind === "drop" ? "Cut out" : "Put back"} ${done.start.toFixed(1)}–${done.end.toFixed(1)} s.\n${await cut(item, record, clips)}`;
     });
   }
 
@@ -301,14 +318,14 @@ async function startVideoEditor(ctx: ModuleContext<VideoEditorConfig>): Promise<
   }
 
   async function decide(args: { job: string; apply?: boolean } & Answers, call: AbilityCall): Promise<AbilityResult> {
-    const record = await editable(args.job);
+    const { record, clips } = await editable(args.job);
     const outcome = await pipeline.decide(folderOf(args.job), { windows: args.windows, candidates: args.candidates });
     if (!outcome.accepted && !args.apply) return refuse("VIDEO_EDITOR_ANSWERS_REJECTED", outcome.problems.length ? ` ${outcome.problems.join("; ")}.` : "");
     const left = await pipeline.pending(folderOf(args.job));
     const waiting = left.windows.length + left.candidates.length;
     const details = { accepted: outcome.accepted, waiting, ...(outcome.problems.length ? { problems: outcome.problems } : {}) };
     if (waiting && !args.apply) return { ok: true, job: args.job, state: "waiting", ...details, message: "Saved. The project is cut again when nothing is left to answer, or at once with apply: true." };
-    const started = enqueue("decide", args.job, call, (item) => cut(item, record, false));
+    const started = enqueue("decide", args.job, call, (item) => cut(item, record, clips));
     return started.ok ? { ...started, ...details } : started;
   }
 

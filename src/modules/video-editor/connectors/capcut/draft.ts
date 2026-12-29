@@ -1,16 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { ModuleError } from "../../../core-api.js";
-import type { TimelineRange } from "../contract.js";
+import type { TimelineClip, TimelineRange } from "../contract.js";
 
 const MICROSECONDS = 1_000_000;
 const MIN_CLIP = 50_000;
 
 interface TimeRange { start: number; duration: number }
-interface Segment { id: string; material_id: string; source_timerange: TimeRange; target_timerange: TimeRange; [key: string]: unknown }
+interface Segment { id: string; material_id: string; source_timerange: TimeRange; target_timerange: TimeRange; reverse?: boolean; extra_material_refs?: string[]; [key: string]: unknown }
 interface Track { type: string; segments?: Segment[]; [key: string]: unknown }
 interface VideoMaterial { id: string; duration: number; path?: string; type?: string; [key: string]: unknown }
 /** The parts of `draft_info.json` the module reads; everything else is kept as it is. */
-export interface Draft { duration: number; tracks: Track[]; materials: { videos?: VideoMaterial[]; [key: string]: unknown }; [key: string]: unknown }
+export interface Draft { duration: number; fps?: unknown; tracks: Track[]; materials: { videos?: VideoMaterial[]; [key: string]: unknown }; [key: string]: unknown }
 
 const id = () => randomUUID().toUpperCase();
 
@@ -42,41 +42,66 @@ export function parseDraft(text: string): Draft {
 /** Tracks with something on them. */
 const used = (draft: Draft) => draft.tracks.filter((track) => track.segments?.length);
 
-/** The one untouched clip of a project the module may cut; undefined when there is more or less than that. */
-export function wholeSource(draft: Draft): { track: Track; segment: Segment; material: VideoMaterial } | undefined {
+interface Extra { id?: string; curve_speed?: unknown }
+const extras = (draft: Draft, kind: string) => (draft.materials[kind] as Extra[] | undefined) ?? [];
+
+/** The clips of the only used track. Cutting under music, titles or a second picture would shift them, so those are refused. */
+export function clipsOf(draft: Draft): { track: Track; clips: (Omit<TimelineClip, "media"> & { segment: Segment; path?: string })[] } {
   const tracks = used(draft);
   const track = tracks[0];
-  const segment = track?.segments?.[0];
-  if (tracks.length !== 1 || track?.type !== "video" || track.segments!.length !== 1 || !segment) return undefined;
-  const material = draft.materials.videos?.find((video) => video.id === segment.material_id);
-  if (!material || !(material.duration > 0) || material.type === "photo") return undefined;
-  // One frame of tolerance: CapCut rounds a clip to whole frames.
-  const whole = segment.source_timerange?.start === 0 && Math.abs(segment.source_timerange.duration - material.duration) <= MICROSECONDS / 10;
-  return whole ? { track, segment, material } : undefined;
+  if (!track) throw new ModuleError("VIDEO_EDITOR_PROJECT_EMPTY");
+  if (tracks.length !== 1 || track.type !== "video") throw new ModuleError("VIDEO_EDITOR_PROJECT_TRACKS");
+  const curved = new Set(extras(draft, "speeds").filter((speed) => speed.curve_speed).map((speed) => speed.id));
+  const clips = track.segments!.map((segment) => {
+    const material = draft.materials.videos?.find((video) => video.id === segment.material_id);
+    const source = segment.source_timerange;
+    const target = segment.target_timerange;
+    if (!material || !(source?.duration > 0) || !(target?.duration > 0)) throw new ModuleError("VIDEO_EDITOR_PROJECT_INVALID");
+    if (segment.reverse || segment.extra_material_refs?.some((ref) => curved.has(ref))) throw new ModuleError("VIDEO_EDITOR_CLIP_SPEED");
+    return { segment, ...(material.path ? { path: material.path } : {}), still: material.type === "photo", at: target.start / MICROSECONDS,
+      length: target.duration / MICROSECONDS, from: source.start / MICROSECONDS, speed: source.duration / target.duration };
+  });
+  return { track, clips: clips.sort((a, b) => a.at - b.at) };
 }
 
-/** What is on the timeline, without what CapCut rewrites by itself when it opens or saves a project. */
-export function timelineSignature(draft: Draft): string {
-  return JSON.stringify(used(draft).map((track) => [track.type, track.segments!.map((segment) =>
-    [segment.source_timerange?.start ?? null, segment.source_timerange?.duration ?? null, segment.target_timerange?.start ?? null, segment.target_timerange?.duration ?? null])]));
+/** What is on the timeline, for `sameTimeline`. */
+export type TimelineMark = [track: string, material: string, start: number, duration: number][];
+export function markTimeline(draft: Draft): TimelineMark {
+  return used(draft).flatMap((track) => track.segments!.map((segment): TimelineMark[number] =>
+    [track.type, segment.material_id, segment.source_timerange?.start ?? 0, segment.source_timerange?.duration ?? 0]));
+}
+/** CapCut may move edges to whole frames when it saves a project; that is not the owner's edit. */
+export function sameTimeline(a: TimelineMark, b: TimelineMark): boolean {
+  const near = (left: number, right: number) => Math.abs(left - right) <= 60_000;
+  return a.length === b.length && a.every(([track, material, start, duration], index) =>
+    track === b[index]![0] && material === b[index]![1] && near(start, b[index]![2]) && near(duration, b[index]![3]));
 }
 
-/** A copy of the untouched project with only `ranges` of its clip, back to back; the clip's own look and volume stay. */
+/** A copy of the project with only `ranges` of its timeline, back to back; every clip keeps its look, speed and volume. */
 export function cutDraft(original: Draft, ranges: readonly TimelineRange[]): Draft {
   const draft = copy(original);
-  const source = wholeSource(draft);
-  if (!source) throw new ModuleError("VIDEO_EDITOR_PROJECT_NOT_CLEAN");
-  let cursor = 0;
+  const { track, clips } = clipsOf(draft);
+  const frame = MICROSECONDS / (Number(JSON.stringify(draft.fps)) || 30);
+  const transitions = new Set(extras(draft, "transitions").map((transition) => transition.id));
   const segments: Segment[] = [];
-  for (const range of ranges) {
-    const start = Math.max(0, Math.round(range.from * MICROSECONDS));
-    const duration = Math.min(source.material.duration, Math.round(range.to * MICROSECONDS)) - start;
+  let cursor = 0;
+  for (const range of ranges) for (const clip of clips) {
+    const from = Math.max(range.from, clip.at);
+    const to = Math.min(range.to, clip.at + clip.length);
+    const whole = Math.round((to - from) * MICROSECONDS / frame) * frame;
+    const duration = Math.round(Math.min(whole, (clip.at + clip.length - from) * MICROSECONDS));
     if (duration < MIN_CLIP) continue;
-    segments.push({ ...copy(source.segment), id: id(), source_timerange: { start, duration }, target_timerange: { start: cursor, duration } });
+    const { segment } = clip;
+    const start = segment.source_timerange.start + Math.round((from - clip.at) * clip.speed * MICROSECONDS);
+    // A transition belongs to the join after the clip.
+    const joined = to >= clip.at + clip.length - frame / MICROSECONDS;
+    segments.push({ ...copy(segment), id: id(), source_timerange: { start, duration: Math.round(duration * clip.speed) },
+      target_timerange: { start: cursor, duration },
+      ...(segment.extra_material_refs && !joined ? { extra_material_refs: segment.extra_material_refs.filter((ref) => !transitions.has(ref)) } : {}) });
     cursor += duration;
   }
   if (!segments.length) throw new ModuleError("VIDEO_EDITOR_NOTHING_LEFT");
-  source.track.segments = segments;
+  track.segments = segments;
   draft.duration = cursor;
   return draft;
 }

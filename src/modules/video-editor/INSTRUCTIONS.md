@@ -1,9 +1,9 @@
-Video editor: the first rough cut of a talking-head video inside an existing project of the owner's editing program.
+Video editor: the first rough cut of the talking-head clips on the timeline of a project in the owner's editing program.
 Six abilities, usable in any order. The module finds retakes and pauses itself; what it is not sure about waits for your
 answer. Never edit project files yourself.
 
 `editor` is the program; only `capcut` exists now. `job` is the id `video-editor_rough_cut` returns; it stays the same
-for the same file. Times are seconds of the source video, not of the cut.
+while the project has the same clips. Times are seconds of the timeline before the cut, not of a file or of the result.
 
 Background notes arrive as your own new turn starting with `[Densemble module video-editor]`: the report of a finished
 job or the code of a failure.
@@ -12,17 +12,15 @@ job or the code of a failure.
 
 ### Purpose
 
-Transcribes the video, removes retakes, shortens pauses and replaces the project's timeline, in the background.
+Transcribes everything on the timeline, removes retakes (also when the takes are in different clips), shortens pauses and
+writes the timeline back, in the background.
 
 ### Inputs
 
 - `project` (required): the project's name as the program shows it (`video-editor_status` lists them).
-- `video` (optional): the source file, absolute or relative to the workspace; default the video in the project.
 - `editor` (optional): needed only when several programs are configured.
 - `pauses` (optional): `trim` (default) shortens pauses; `keep` leaves them, for a podcast or when the owner asks.
-- `fresh` (optional, default `false`): transcribe again even when this file was transcribed before.
-- `replace` (optional, default `false`): `true` discards what the owner changed on the timeline after the last rough
-  cut (a copy is kept). Only when the owner agreed.
+- `fresh` (optional, default `false`): transcribe again even when this timeline was transcribed before.
 
 ### Returns
 
@@ -32,18 +30,20 @@ check by hand, and how many windows and possible retakes wait for your answer.
 ### Limits
 
 - Owner only. One job at a time; the others wait.
-- The project must hold exactly one whole, uncut video and nothing else. Later runs start from that saved original.
-- The video must be in an owner workspace, a configured source folder or the program's own folder.
+- Any number of clips on the main track, whole or trimmed, at an even speed. Clips without speech stay whole. Music, titles
+  and a second picture are refused; the owner adds them after the rough cut.
+- A repeated run starts from the timeline before the cut. If the owner has edited the project since, it starts from what the
+  owner made.
+- Every file must be in an owner workspace, a configured source folder or the program's own folder.
 - One speaker and one language. With several people, a retake cut may remove a real reply: use `pauses: "keep"` and
   tell the owner to check the cuts.
 
 ### Errors
 
-`VIDEO_EDITOR_PROJECT_UNKNOWN`, `VIDEO_EDITOR_PROJECT_INVALID`, `VIDEO_EDITOR_PROJECT_NOT_CLEAN`,
-`VIDEO_EDITOR_PROJECT_EDITED` (ask the owner before `replace`), `VIDEO_EDITOR_PROJECT_OPEN` (the owner closes the
-program first), `VIDEO_EDITOR_VIDEO_MISSING`, `VIDEO_EDITOR_VIDEO_OUTSIDE`, `VIDEO_EDITOR_VIDEO_INVALID`,
-`VIDEO_EDITOR_VIDEO_MISMATCH`, `VIDEO_EDITOR_EDITOR_UNKNOWN`, `VIDEO_EDITOR_BUSY`, `VIDEO_EDITOR_OWNER_ONLY`. In the note
-also `VIDEO_EDITOR_NO_SPEECH`, `VIDEO_EDITOR_NOTHING_LEFT`, `VIDEO_EDITOR_PYTHON_MISSING`,
+`VIDEO_EDITOR_PROJECT_UNKNOWN`, `VIDEO_EDITOR_PROJECT_INVALID`, `VIDEO_EDITOR_PROJECT_EMPTY`, `VIDEO_EDITOR_PROJECT_TRACKS`,
+`VIDEO_EDITOR_PROJECT_OPEN` (the owner closes the program first), `VIDEO_EDITOR_CLIP_SPEED`, `VIDEO_EDITOR_VIDEO_MISSING`,
+`VIDEO_EDITOR_VIDEO_OUTSIDE`, `VIDEO_EDITOR_EDITOR_UNKNOWN`, `VIDEO_EDITOR_BUSY`, `VIDEO_EDITOR_OWNER_ONLY`. In the note
+also `VIDEO_EDITOR_TIMELINE_CHANGED` (edited meanwhile), `VIDEO_EDITOR_VIDEO_INVALID`, `VIDEO_EDITOR_NO_SPEECH`, `VIDEO_EDITOR_NOTHING_LEFT`, `VIDEO_EDITOR_PYTHON_MISSING`,
 `VIDEO_EDITOR_STEP_FAILED` and `RECORDING_*` codes of the transcription.
 
 ## video-editor_pending
@@ -103,19 +103,19 @@ leave out cuts nothing. Do not cut lines of different people: leave them and tel
 
 ### Errors
 
-`VIDEO_EDITOR_ANSWERS_REJECTED`, `VIDEO_EDITOR_JOB_UNKNOWN`, `VIDEO_EDITOR_BUSY`, `VIDEO_EDITOR_VIDEO_CHANGED`,
-`VIDEO_EDITOR_PROJECT_EDITED`, `VIDEO_EDITOR_PROJECT_OPEN`, `VIDEO_EDITOR_OWNER_ONLY`.
+`VIDEO_EDITOR_ANSWERS_REJECTED`, `VIDEO_EDITOR_JOB_UNKNOWN`, `VIDEO_EDITOR_BUSY`, `VIDEO_EDITOR_TIMELINE_CHANGED`,
+`VIDEO_EDITOR_PROJECT_OPEN`, `VIDEO_EDITOR_OWNER_ONLY`.
 
 ## video-editor_drop
 
 ### Purpose
 
-Cuts out one more range of the source and writes the project again.
+Cuts out one more range of the original timeline and writes the project again.
 
 ### Inputs
 
 - `job` (required).
-- `start`, `end` (required): seconds of the source; the range grows to whole words.
+- `start`, `end` (required): seconds of the original timeline; the range grows to whole words.
 
 ### Returns
 
@@ -123,18 +123,18 @@ Cuts out one more range of the source and writes the project again.
 
 ### Limits
 
-Owner only, for ranges the owner asked for. The range is remembered in later rough cuts of this file.
+Owner only, for ranges the owner asked for. The range is remembered in later rough cuts of this timeline.
 
 ### Errors
 
-`VIDEO_EDITOR_RANGE`, `VIDEO_EDITOR_JOB_UNKNOWN`, `VIDEO_EDITOR_BUSY`, `VIDEO_EDITOR_VIDEO_CHANGED`,
-`VIDEO_EDITOR_PROJECT_EDITED`, `VIDEO_EDITOR_PROJECT_OPEN`, `VIDEO_EDITOR_OWNER_ONLY`.
+`VIDEO_EDITOR_RANGE`, `VIDEO_EDITOR_JOB_UNKNOWN`, `VIDEO_EDITOR_BUSY`, `VIDEO_EDITOR_TIMELINE_CHANGED`,
+`VIDEO_EDITOR_PROJECT_OPEN`, `VIDEO_EDITOR_OWNER_ONLY`.
 
 ## video-editor_restore
 
 ### Purpose
 
-Puts a range of the source back, whatever cut it, and writes the project again.
+Puts a range of the original timeline back, whatever cut it, and writes the project again.
 
 ### Inputs
 

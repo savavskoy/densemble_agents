@@ -541,7 +541,7 @@ Finished videos arrive in the chat; nothing is published. Details:
 
 ### Video editor (`video-editor`)
 
-The person puts a whole recorded video into a CapCut project and asks Glim to rough-cut it; he removes failed takes and
+The person puts recorded clips on the timeline of a CapCut project and asks Glim to rough-cut it; he removes failed takes and
 long pauses, and they finish the video in CapCut. Only for the owner. Turn on [`recordings`](#recordings-recordings)
 first and see it ready. CapCut must be closed while the project is written.
 

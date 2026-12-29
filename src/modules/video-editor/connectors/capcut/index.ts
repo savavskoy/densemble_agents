@@ -3,14 +3,14 @@ import { constants } from "node:fs";
 import { access, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, isAbsolute, join } from "node:path";
 import { checkedPath, currentPlatform, ModuleError, type ProcessRunner } from "../../../core-api.js";
-import type { EditorConnector, EditorProject } from "../contract.js";
-import { cutDraft, parseDraft, parseExact, timelineSignature, wholeSource, type Draft } from "./draft.js";
+import type { EditorConnector } from "../contract.js";
+import { clipsOf, cutDraft, markTimeline, parseDraft, parseExact, sameTimeline, type Draft, type TimelineMark } from "./draft.js";
 
 const DRAFT = "draft_info.json";
 const META = "draft_meta_info.json";
-/** The project before the first cut. Our own name: CapCut keeps and rewrites `draft_info.json.bak` itself. */
+/** The timeline before our cut. Our own name: CapCut keeps and rewrites `draft_info.json.bak` itself. */
 const ORIGINAL = "densemble-original.json";
-/** Signature of the timeline written last, to notice the owner's later edits. */
+/** The timeline written last, to notice the owner's later edits. */
 const WRITTEN = "densemble-written.json";
 /** CapCut's stand-in for the project's own folder in media paths. */
 const OWN_FOLDER = /^##_draftpath_placeholder_[^#]*_##[\\/]/;
@@ -49,21 +49,14 @@ export function createCapCut(options: { projects: string; runner: ProcessRunner 
     } catch { return false; }
   }
 
-  /**
-   * The untouched project the cuts are made from. A project with one whole clip is its own original (also when the
-   * owner put another video in it); after our cut it is the saved copy, unless the owner has edited the timeline since.
-   */
-  async function originalOf(folder: string, replace: boolean): Promise<{ original: Draft; fresh: boolean }> {
+  /** The timeline to cut: ours from before the cut, or the current one when the owner has changed it since. */
+  async function originalOf(folder: string): Promise<{ original: Draft; ours: boolean }> {
     if (await openInCapCut(folder)) throw new ModuleError("VIDEO_EDITOR_PROJECT_OPEN");
     const current = await readDraft(join(folder, DRAFT));
-    if (wholeSource(current)) return { original: current, fresh: true };
-    if (!await exists(join(folder, ORIGINAL))) throw new ModuleError("VIDEO_EDITOR_PROJECT_NOT_CLEAN");
-    if (!replace) {
-      let written: string | undefined;
-      try { written = (JSON.parse(await readFile(join(folder, WRITTEN), "utf8")) as { timeline?: string }).timeline; } catch { /* unknown */ }
-      if (written !== timelineSignature(current)) throw new ModuleError("VIDEO_EDITOR_PROJECT_EDITED");
-    }
-    return { original: await readDraft(join(folder, ORIGINAL)), fresh: false };
+    let written: TimelineMark | undefined;
+    try { written = (JSON.parse(await readFile(join(folder, WRITTEN), "utf8")) as { timeline: TimelineMark }).timeline; } catch { /* not cut yet */ }
+    const ours = written !== undefined && sameTimeline(written, markTimeline(current)) && await exists(join(folder, ORIGINAL));
+    return { original: ours ? await readDraft(join(folder, ORIGINAL)) : current, ours };
   }
 
   async function mediaOf(folder: string, path: string | undefined): Promise<string | undefined> {
@@ -89,22 +82,26 @@ export function createCapCut(options: { projects: string; runner: ProcessRunner 
       }
       return found.sort((a, b) => b.changed - a.changed).map((item) => item.name);
     },
-    async open(project, { replace }): Promise<EditorProject> {
+    async open(project) {
       const folder = folderOf(project);
-      const { original } = await originalOf(folder, replace);
-      const source = wholeSource(original);
-      if (!source) throw new ModuleError("VIDEO_EDITOR_PROJECT_INVALID");
-      const media = await mediaOf(folder, source.material.path);
-      return { durationSeconds: source.material.duration / 1_000_000, ...(media ? { media } : {}) };
+      const { clips } = clipsOf((await originalOf(folder)).original);
+      return await Promise.all(clips.map(async ({ segment: _segment, path, ...clip }) => {
+        const media = await mediaOf(folder, path);
+        return { ...clip, ...(media ? { media } : {}) };
+      }));
     },
-    async write(project, ranges, { replace }) {
+    async write(project, ranges) {
       const folder = folderOf(project);
-      const { original, fresh } = await originalOf(folder, replace);
+      const { original, ours } = await originalOf(folder);
       const draft = cutDraft(original, ranges);
       const content = JSON.stringify(draft);
-      if (fresh) await replaceFile(join(folder, ORIGINAL), JSON.stringify(original));
-      else if (replace) await replaceFile(join(folder, `densemble-replaced-${Date.now()}.json`), await readFile(join(folder, DRAFT), "utf8"));
-      await replaceFile(join(folder, WRITTEN), JSON.stringify({ timeline: timelineSignature(draft) }));
+      if (!ours) {
+        // The owner's new timeline becomes the original; the earlier one is kept too.
+        const saved = join(folder, ORIGINAL);
+        if (await exists(saved)) await rename(saved, join(folder, `densemble-original-${Date.now()}.json`));
+        await replaceFile(saved, JSON.stringify(original));
+      }
+      await replaceFile(join(folder, WRITTEN), JSON.stringify({ timeline: markTimeline(draft) }));
       // Newer versions keep a second copy per timeline and read that one.
       let timelines: string[] = [];
       try { timelines = await readdir(join(folder, "Timelines")); } catch { /* one timeline */ }
