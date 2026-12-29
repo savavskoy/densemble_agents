@@ -7,17 +7,12 @@ export interface SilenceSpan { startSeconds: number; durationSeconds: number; /*
 const START = /silence_start:\s*(-?\d+(?:\.\d+)?)/;
 const END = /silence_end:\s*(-?\d+(?:\.\d+)?)/;
 
-/** Parses FFmpeg `silencedetect` lines; an unterminated last stretch runs to the end of the audio. */
-export function parseSilences(lines: readonly string[], durationSeconds: number, minSeconds: number): SilenceSpan[] {
-  const spans: SilenceSpan[] = [];
+/** Silent stretches in FFmpeg `silencedetect` lines, exact; an unterminated last one runs to the end of the audio. */
+export function silentSpans(lines: readonly string[], durationSeconds: number): { start: number; end: number }[] {
+  const spans: { start: number; end: number }[] = [];
   let start: number | undefined;
   const close = (end: number) => {
-    if (start === undefined) return;
-    const from = Math.max(0, start);
-    const duration = Math.max(0, end - from);
-    if (duration >= minSeconds) {
-      spans.push({ startSeconds: Math.round(from), durationSeconds: Math.round(duration), ...(end >= durationSeconds - 1 ? { toEnd: true as const } : {}) });
-    }
+    if (start !== undefined) spans.push({ start: Math.max(0, start), end: Math.max(0, start, end) });
     start = undefined;
   };
   for (const line of lines) {
@@ -30,21 +25,46 @@ export function parseSilences(lines: readonly string[], durationSeconds: number,
   return spans;
 }
 
-/** Runs `silencedetect` over the decoded WAV (fast: no decoding beyond reading PCM). Throws on process failure. */
+/** The stretches of at least `minSeconds`, rounded for people. */
+export function parseSilences(lines: readonly string[], durationSeconds: number, minSeconds: number): SilenceSpan[] {
+  return silentSpans(lines, durationSeconds).filter((span) => span.end - span.start >= minSeconds).map((span) => ({
+    startSeconds: Math.round(span.start), durationSeconds: Math.round(span.end - span.start),
+    ...(span.end >= durationSeconds - 1 ? { toEnd: true as const } : {}) }));
+}
+
+export interface SilenceRequest {
+  runner: ProcessRunner; ffmpegPath: string;
+  /** Any file with audio; the picture is not decoded. */
+  media: string;
+  durationSeconds: number; thresholdDb: number; minSeconds: number;
+  signal: AbortSignal; onSpawn?: ((control: ProcessControl) => void) | undefined;
+}
+
+/** Runs `silencedetect` over a file's audio; its lines. Throws on process failure. */
+async function silenceLines(request: SilenceRequest): Promise<string[]> {
+  const lines: string[] = [];
+  await request.runner(request.ffmpegPath, ["-nostdin", "-hide_banner", "-nostats", "-v", "info", "-threads", "1",
+    "-protocol_whitelist", "file", "-i", request.media, "-vn", "-af", `silencedetect=noise=${request.thresholdDb}dB:d=${request.minSeconds}`,
+    "-f", "null", "-"], {
+    signal: request.signal, timeoutMs: Math.max(5 * 60_000, request.durationSeconds * 100), discardStdout: true,
+    onStderrLine: (line) => { if (line.includes("silence_")) lines.push(line); },
+    ...(request.onSpawn ? { onSpawn: request.onSpawn } : {}),
+  });
+  return lines;
+}
+
+/** Exact pauses of a media file, for editing (module `video-editor`). */
+export async function findPauses(request: SilenceRequest): Promise<{ start: number; end: number }[]> {
+  return silentSpans(await silenceLines(request), request.durationSeconds);
+}
+
+/** Long silent stretches of the decoded WAV, for the transcript's note. */
 export async function detectSilences(options: {
   runner: ProcessRunner; ffmpegPath: string; wav: string; durationSeconds: number; settings: RecordingSilenceSettings;
   signal: AbortSignal; onSpawn?: ((control: ProcessControl) => void) | undefined;
 }): Promise<SilenceSpan[]> {
-  const lines: string[] = [];
-  const { thresholdDb, minSeconds } = options.settings;
-  await options.runner(options.ffmpegPath, ["-nostdin", "-hide_banner", "-nostats", "-v", "info", "-threads", "1",
-    "-protocol_whitelist", "file", "-i", options.wav, "-af", `silencedetect=noise=${thresholdDb}dB:d=${minSeconds}`,
-    "-f", "null", "-"], {
-    signal: options.signal, timeoutMs: Math.max(5 * 60_000, options.durationSeconds * 100), discardStdout: true,
-    onStderrLine: (line) => { if (line.includes("silence_")) lines.push(line); },
-    ...(options.onSpawn ? { onSpawn: options.onSpawn } : {}),
-  });
-  return parseSilences(lines, options.durationSeconds, minSeconds);
+  const { settings, wav, ...rest } = options;
+  return parseSilences(await silenceLines({ ...rest, media: wav, ...settings }), options.durationSeconds, settings.minSeconds);
 }
 
 /** "13:30" or "1:13:30". */

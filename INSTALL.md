@@ -339,9 +339,10 @@ entry under `modules` in `HOME_DIR/instance/config.json`.
 | [`social`](#social-networks-social) | agents preview, schedule and publish posts to Telegram channels, Threads, Instagram, LinkedIn | a bot or developer app for each network | Telegram: yes; the others need a login outside the container |
 | [`recordings`](#recordings-recordings) | calls, lectures and meetings put into a folder become text, recognised locally | about 2 GB of disk for models, about 2.6 GB of free memory | yes, on the processor only |
 | [`reels`](#reels-reels) | short vertical videos with subtitles, cut from their long ones | `recordings` | yes |
+| [`video-editor`](#video-editor-video-editor) | the first rough cut of a talking-head video in their CapCut project | `recordings`, CapCut for desktop | not useful: CapCut's projects are on the Mac |
 | [`git-sync`](#git-sync-git-sync) | a workspace kept in step with a GitHub repository | a repository, a deploy key | yes |
 
-How they fit together: `reels` does not work without `recordings`. `content` works alone; with
+How they fit together: `reels` and `video-editor` do not work without `recordings`. `content` works alone; with
 `social` it can publish the posts itself, with `reels` an agent can edit vertical videos on the board.
 
 **Offer, don't install everything.** Name the modules that fit what the person told you, one line
@@ -537,6 +538,20 @@ YouTube starts refusing downloads, update yt-dlp as in
 [platforms → Recordings and reels in Docker](docs/platforms.md#recordings-and-reels-in-docker).
 Finished videos arrive in the chat; nothing is published. Details:
 [module README](src/modules/reels/README.md).
+
+### Video editor (`video-editor`)
+
+The person puts recorded clips on the timeline of a CapCut project and asks Glim to rough-cut it; he removes failed takes and
+long pauses, and they finish the video in CapCut. Only for the owner. Turn on [`recordings`](#recordings-recordings)
+first and see it ready. CapCut must be closed while the project is written.
+
+```json
+"video-editor": { "agents": ["glim"], "settings": { "capcut": { "projects": "/Users/NAME/Movies/CapCut/User Data/Projects/com.lveditor.draft" } } }
+```
+
+Videos outside the workspace and CapCut's folder need their folder in `sourceRoots`. Check: `doctor` shows
+`VIDEO_EDITOR_CAPCUT_READY` and `VIDEO_EDITOR_PYTHON_READY`. The project's timeline is saved before the first cut.
+Details: [module README](src/modules/video-editor/README.md).
 
 ### Git sync (`git-sync`)
 

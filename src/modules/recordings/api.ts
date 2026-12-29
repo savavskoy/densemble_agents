@@ -9,6 +9,7 @@ import { parseTimedTranscript, type TimedTranscript } from "./timed.js";
 
 export { type Languages } from "./bilingual.js";
 export { foldKey, GLOSSARY_LIMITS, parseGlossary, soundKey, WHISPER_LANGUAGES, type Glossary, type GlossaryEntry } from "./glossary.js";
+export { findPauses } from "./silence.js";
 export { memoryCheck } from "./transcribe.js";
 export { formatStatus, readStatus, type RecordingStatus } from "./status.js";
 export { formatTranscript, NO_SPEECH, timecode, UNSEPARATED, type TimedTranscript, type TimedWord, type TranscriptPhrase } from "./timed.js";
