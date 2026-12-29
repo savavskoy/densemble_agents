@@ -7,6 +7,11 @@ INSTALL.md and install Densemble", or only gave you its GitHub link (then start 
 automated: create a Telegram bot, paste its token into a file, give the users' Telegram IDs, log in
 to their AI subscription in a browser.
 
+The base install (steps 0–5) gives them Glim in Telegram. Everything else is an optional
+[module](#modules): a content board, publishing to social networks, transcripts of recordings,
+short videos, Git sync. If the person asked for one at the start (e.g. "install Densemble and turn
+on the content board"), remember it, finish steps 0–5, then go straight to that module.
+
 Densemble runs in **Docker**, isolated from the person's computer. A native setup exists for
 advanced users: [docs/native-setup.md](docs/native-setup.md). Do not switch to it unless the
 person asks.
@@ -51,12 +56,12 @@ Skip this if your working directory is already this repository (it contains `INS
 `scripts/den.mjs`).
 
 Otherwise the person gave you only the link. Propose a place for the code in one line: "I'll put
-the Densemble code in `~/Densemble` — OK?" (on Windows `%USERPROFILE%\Densemble`). Wait for a yes
+the Densemble code in `~/densemble_agents` — OK?" (on Windows `%USERPROFILE%\densemble_agents`). Wait for a yes
 or another folder. If that folder already holds a clone of this repository, use it as it is; do
 not pull or reset it. Otherwise:
 
 ```sh
-git clone https://github.com/savavskoy/Densemble.git "<chosen folder>"
+git clone https://github.com/savavskoy/densemble_agents.git "<chosen folder>"
 ```
 
 If `git` is missing, **Ask the person** to install it (on macOS `xcode-select --install`). Then
@@ -120,7 +125,7 @@ densemble-home/
      share the knowledge with others while keeping the agents separate (or the other way round),
      or to reuse the agents for several knowledge bases.
 5. What to call this first workspace? There is no default: let them choose (e.g. *Personal*,
-   *Family*, *Work*). The folder name must be Latin letters, digits and dashes; if their name is
+   *Family*, *Work*). The folder name must be lowercase Latin letters, digits and dashes; if their name is
    not, propose a short version (`Мої нотатки` → `my-notes`) and wait for a "yes". Below, `NAME`
    is the folder name.
 6. Voice messages? Default: **yes**. It needs a speech model of about 470 MB, downloaded once;
@@ -245,7 +250,9 @@ and write `HOME_DIR/instance/config.json` with these changes; keep the `/state/�
 - `quietHours.timezone`: the person's IANA time zone (e.g. `Europe/Berlin`); take it from the
   computer's settings or ask;
 - `coordinatorAgentId`: `"glim"`;
-- leave `permissionMode`, `proactivity`, `claudeCode`, `mcp` and `audio` as in the example.
+- leave `permissionMode`, `proactivity`, `claudeCode`, `mcp` and `audio` as in the example;
+- remove the whole `modules` block: it shows modules that need models and an agent this install does
+  not have. [Modules](#modules) are added one by one after step 5.
 
 Check: the file is valid JSON, and there is no token in it.
 
@@ -308,11 +315,259 @@ is theirs now, and from here on Glim lives in Telegram. Then give them the short
 - Everything Densemble knows lives in `WORKSPACES/NAME`, as plain Markdown; its own state lives in
   `HOME_DIR`. Back up both; this repository can always be cloned again.
 
+If they asked for a module at the start, continue with it now. Otherwise mention in one or two lines
+that there are optional [modules](#modules), name the one or two that fit what they told you, and
+leave the choice to them; "later" is a fine answer.
+
+## Modules
+
+Optional features, all part of this repository and already in the image. Each is off until it has an
+entry under `modules` in `HOME_DIR/instance/config.json`.
+
+| Module | What it gives the person | What it needs | In Docker |
+|---|---|---|---|
+| [`content`](#content-board-content) | a board in the browser from ideas to scheduled posts, shared with their agents | nothing extra | yes; one more compose file |
+| [`social`](#social-networks-social) | agents preview, schedule and publish posts to Telegram channels, Threads, Instagram, LinkedIn | a bot or developer app for each network | Telegram: yes; the others need a login outside the container |
+| [`recordings`](#recordings-recordings) | calls, lectures and meetings put into a folder become text, recognised locally | about 2 GB of disk for models, about 2.6 GB of free memory | yes, on the processor only |
+| [`reels`](#reels-reels) | short vertical videos with subtitles, cut from their long ones | `recordings` | yes |
+| [`git-sync`](#git-sync-git-sync) | a workspace kept in step with a GitHub repository | a repository, a deploy key | yes |
+
+How they fit together: `reels` does not work without `recordings`. `content` works alone; with
+`social` it can publish the posts itself, with `reels` an agent can edit vertical videos on the board.
+
+**Offer, don't install everything.** Name the modules that fit what the person told you, one line
+each with what it costs them (accounts, disk, time), recommend at most one to start with, and wait
+for a "yes". If they already asked for a module, do not ask again: turn it on.
+
+The modules' status messages and the board's page are in Ukrainian for now; translate them for the
+person when needed. Module docs are written for a native setup. In Docker read them like this:
+
+| In the module docs | Here |
+|---|---|
+| `config.local.json`, `secrets.local.json` | `HOME_DIR/instance/config.json`, `HOME_DIR/instance/secrets.local.json` |
+| `make restart` | steps 3–4 of [Turning a module on](#turning-a-module-on) |
+| `make modules-status` | step 5 of [Turning a module on](#turning-a-module-on) |
+| `models/<file>` or `./models/<file>` | `HOME_DIR/voice-models/<file>` on the computer, `/models/<file>` in the configuration |
+| a path in the workspace | `/workspaces/NAME/…` in the configuration |
+
+### Turning a module on
+
+1. Do what the module's section below asks for first (folders, models, keys).
+2. Merge its entry into `modules` in `HOME_DIR/instance/config.json` (create `"modules": {}` if there
+   is none). Keep everything else in the file, including other modules. `agents` lists who may use
+   the module: `["glim"]` unless the person has other agents. Check that the file is valid JSON.
+3. Stop and check; `doctor` works only while the bot is stopped:
+
+   ```sh
+   docker compose -f docker/compose.yaml down
+   docker compose -f docker/compose.yaml run --rm densemble doctor
+   ```
+
+   `module:<id>` → `MODULE_ENABLED`, and the module's own lines are ready (`git-sync:<id>` →
+   `GIT_SYNC_SERVICE_NOT_RUNNING` is expected while the bot is stopped).
+4. Start. **With the content board on, always use the second line**, here and for every later `up`;
+   without its second file the board does not open in the browser:
+
+   ```sh
+   docker compose -f docker/compose.yaml up -d
+   docker compose -f docker/compose.yaml -f docker/compose.content.yaml up -d
+   ```
+
+5. Check after about a minute:
+
+   ```sh
+   docker compose -f docker/compose.yaml exec densemble node /app/dist/main.js modules-status
+   ```
+
+   The module is `ready`. Otherwise the line names the cause and the fix.
+
+To turn a module off, set `"enabled": false` in its entry and repeat steps 3–4; its data stays.
+
+### Content board (`content`)
+
+A board in the browser: ideas, drafts, posts in work, a planning queue, scheduled and published. The
+person and their agents write and edit there together, and every post has its own chat with the agent.
+This setup is for the owner alone, on this computer: the board is not reachable from other devices.
+
+The entry; replace the time zone with the one from [step 3](#3-the-key):
+
+```json
+"content": {
+  "agents": ["glim"],
+  "settings": {
+    "web": { "host": "0.0.0.0", "port": 4710, "publicUrl": "http://localhost:4710" },
+    "timeZone": "Europe/Kyiv"
+  }
+}
+```
+
+Keep `web` exactly like this. `0.0.0.0` is inside the container only;
+[docker/compose.content.yaml](docker/compose.content.yaml) publishes the port on this computer's
+`127.0.0.1`, and the board answers only at the address in `publicUrl`.
+
+Turn it on with **both** compose files (step 4 above). Check: `modules-status` shows `content` ready
+and `curl -s -o /dev/null -w '%{http_code}\n' http://localhost:4710/` prints `200`.
+
+**Ask the person** to write to Glim in their own Telegram chat: "Give me the link to the content
+board", and to open it in a browser on this computer. The link carries a personal key: it is for them
+only, so they should not forward it or paste it to you. The board starts empty; they can tell Glim
+what they write about and where, e.g. "Set up a space for my blog, I post to Telegram and LinkedIn",
+and he prepares it.
+
+Say honestly what stays manual: without `social`, the person publishes each post by hand and marks it
+published. Vertical videos (Shorts, Reels, TikTok) are always published by hand.
+
+- Port 4710 is taken (`port is already allocated`): add `DENSEMBLE_CONTENT_PORT=4711` to `docker/.env`
+  and set `publicUrl` to `http://localhost:4711`; `port` stays 4710.
+- The page does not open: the last `up` missed the second compose file. An error with
+  `CONTENT_DENIED`: the address differs from `publicUrl` (use `localhost`, not `127.0.0.1`), or the
+  page was opened without the link from Glim.
+- A board for a team, with Google sign-in, needs a server and a domain:
+  [src/modules/content/DEPLOY.md](src/modules/content/DEPLOY.md).
+- Everything else, including backups: [module README](src/modules/content/README.md).
+
+### Social networks (`social`)
+
+Agents check, preview, schedule and publish posts, on the board or straight from the chat. Tell the
+person before they choose: every network needs its own access, and only the Telegram channel is quick.
+Publishing has offline tests, but the module's README still lists acceptance on real accounts as open,
+so start with a private test channel.
+
+**Telegram channel.** **Ask the person** to create one more bot with @BotFather (as in
+[step 2](#2-the-vestibule)), add it to their channel as an administrator who may post, and tell you
+the channel's `@username` (or its numeric ID, `-100…`, for a private one). Add a placeholder to
+`HOME_DIR/instance/secrets.local.json`, keeping what is already there, and ask them to paste the token
+into the file:
+
+```json
+{ "modules": { "social": { "tg-main_bot_token": "PASTE_THE_TOKEN_HERE" } } }
+```
+
+The key is the account's `id` plus `_bot_token`. The entry:
+
+```json
+"social": {
+  "agents": ["glim"],
+  "settings": {
+    "accounts": [
+      { "id": "tg-main", "network": "telegram", "displayName": "My channel",
+        "permittedAgents": ["glim"], "options": { "channel": "@my_channel" } }
+    ],
+    "timeZone": "Europe/Kyiv"
+  }
+}
+```
+
+Check: `modules-status` shows `social` ready; then the person asks Glim to check the social accounts
+(`social_health`) and the channel is ready for publishing. This gives publishing; the channel's history
+and statistics need a separate reader account
+([setup](src/modules/social/INSTRUCTIONS.md#telegram)).
+
+**Threads, Instagram, LinkedIn.** Each needs a developer app, and Threads and Instagram also a local
+HTTPS certificate; photos and videos for these two go through Cloudflare R2 storage. The login does
+not work inside the container: the secrets file is read-only there and the browser cannot reach the
+login's local address. The person runs it in their own terminal on macOS or Linux with Node 24, from
+this repository, after `npm ci` and `npm run build`, for example:
+
+```sh
+npm run social-setup -- linkedin <accountId> --port 8765 \
+  --config "HOME_DIR/instance/config.json" --secrets "HOME_DIR/instance/secrets.local.json"
+```
+
+Add the account to the entry first; restart (steps 3–4) after the login. Steps for each network:
+[social → Setup](src/modules/social/INSTRUCTIONS.md#setup). Every setting:
+[module README](src/modules/social/README.md).
+
+### Recordings (`recordings`)
+
+Audio and video files put into one folder of the workspace get a text file next to them, with
+timecodes and speakers. Nothing is sent anywhere. In Docker it runs on the processor only, so a long
+recording takes a while.
+
+1. Create the folder: `mkdir -p "WORKSPACES/NAME/raw/recordings"`.
+2. Download the two speech models (about 1.6 GB) and the speaker models (about 32 MB) with the commands
+   from the user guide, [Set up](docs/user-guide/recordings.md#set-up-once) and
+   [Speakers](docs/user-guide/recordings.md#speakers), into `HOME_DIR/voice-models/` instead of
+   `models/`. The small voice-message model is not used here.
+3. Transcription needs about 2.6 GB of free memory; in Docker Desktop check the limit in
+   Settings → Resources.
+
+```json
+"recordings": {
+  "agents": ["glim"],
+  "settings": {
+    "path": "/workspaces/NAME/raw/recordings",
+    "modelPath": "/models/ggml-large-v3-turbo.bin",
+    "vadModelPath": "/models/ggml-silero-v5.1.2.bin",
+    "speakers": {
+      "segmentationModelPath": "/models/speaker-segmentation.onnx",
+      "embeddingModelPath": "/models/speaker-embedding.onnx"
+    }
+  }
+}
+```
+
+Without the speaker models use `"speakers": { "enabled": false }`; the text is the same, without
+names. Check: `doctor` shows the `recordings-…` lines ready; then the person puts a short recording
+into the folder, and a `.txt` appears next to it some minutes later. Everyday use and all settings:
+[user guide](docs/user-guide/recordings.md).
+
+### Reels (`reels`)
+
+The person sends Glim a YouTube link or names a video file in the workspace; he prepares a
+transcript, they agree on the moments, and he cuts vertical videos with subtitles. Only for the owner. Turn on
+[`recordings`](#recordings-recordings) first and see it ready. Videos take disk space while they are
+being worked on.
+
+```json
+"reels": { "agents": ["glim"], "settings": { "folder": "/workspaces/NAME/raw/reels" } }
+```
+
+The folder is created at start. Check: `doctor` shows `reels-yt-dlp` → `REELS_YTDLP_READY`. When
+YouTube starts refusing downloads, update yt-dlp as in
+[platforms → Recordings and reels in Docker](docs/platforms.md#recordings-and-reels-in-docker).
+Finished videos arrive in the chat; nothing is published. Details:
+[module README](src/modules/reels/README.md).
+
+### Git sync (`git-sync`)
+
+Commits what agents change in a workspace, pulls people's changes and pushes, without ever forcing.
+Useful when several people edit the same knowledge on GitHub. Warn the person: everything in the
+folder except files that look like secrets reaches everyone who can read the repository, so it is not
+for personal notes.
+
+It needs admin rights on the repository, a deploy key and a protected branch (for private
+repositories GitHub offers that only on paid plans). Follow the
+[user guide](docs/user-guide/git-sync.md#set-up-once) with these differences for Docker:
+
+- the synced folder is a subfolder of `WORKSPACES`: either empty, or already a clone of that repository
+  on that branch. Glim's own workspace must be a clone before the start, because agents are read from it;
+- the key lives in `HOME_DIR/instance/state/keys/` (`chmod 700` the folder, `chmod 600` the key);
+  `keyPath` is `/state/keys/<file>`;
+- the workspace must be listed in `workspaces`, and its `id` there is the key in the settings. For a
+  person alone: `{ "id": "NAME", "name": "<workspace name>", "access": "private",
+  "ownerUserId": <ownerId>, "path": "/workspaces/NAME", "agentIds": ["glim"] }`.
+
+```json
+"git-sync": {
+  "agents": ["glim"],
+  "settings": {
+    "workspaces": {
+      "NAME": { "repository": "git@github.com:OWNER/REPO.git", "branch": "main", "keyPath": "/state/keys/NAME" }
+    }
+  }
+}
+```
+
+Check: `modules-status` shows `git-sync` ready, and a file changed on GitHub appears in the folder
+within five minutes. Problems and codes: [module README](src/modules/git-sync/README.md).
+
+
 ## Adding voice messages later
 
 If the person declined voice messages or the download failed, and later wants them: download the
-model with the command from [step 1](#1-the-path-to-the-door), then
-`docker compose -f docker/compose.yaml restart` and `doctor` again: `audio` → `MEDIA_AUDIO_READY`.
+model with the command from [step 1](#1-the-path-to-the-door), then stop, check and start as in
+[Turning a module on](#turning-a-module-on), steps 3–4: `audio` → `MEDIA_AUDIO_READY`.
 Speech is recognised inside the container; the audio itself is not sent anywhere.
 
 ## Adding people later
@@ -334,6 +589,9 @@ other person), then `docker compose -f docker/compose.yaml restart`. They can wr
 | `CLAUDE_LOGIN_REQUIRED` / `SERVICE_LOGIN_REQUIRED` | the Claude / Copilot login did not finish; run it again |
 | `AGENT_MODEL_UNAVAILABLE` (Copilot) | change `model:` in Glim's `AGENT.md` to an available model |
 | A config error code (e.g. `CANONICAL_WITHOUT_LAUNCHER`, `BINDING_…`) | look the code up in [docs/contracts.md](docs/contracts.md) and fix `config.json` or the workspace |
+| `SERVICE_ALREADY_RUNNING` from `doctor` or `login` | the bot is running: `down` first, `up -d` afterwards |
+| A module is `unavailable` or `failed` | `modules-status` ([Turning a module on](#turning-a-module-on), step 5) prints the cause and the fix |
+| The content board does not open | see the end of [Content board](#content-board-content) |
 | No reply in Telegram | `logs`: is the container running? is `chatId` the person's numeric ID? |
 
 More detail: [platforms and Docker](docs/platforms.md).

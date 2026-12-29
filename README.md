@@ -35,8 +35,10 @@ Telegram. The first one, **Glim**, is waiting at the door.
 - **Knowledge you own.** Everything the agents know and write is plain Markdown in a folder on
   your computer. Claude Code, Copilot, Cursor and Codex read the same files, so you can leave
   any time and keep everything.
-- **Private by design.** No web server, nothing exposed to the internet: Densemble only talks to
-  Telegram and your AI provider. In Docker, the agents see only the folder you give them.
+- **Private by design.** Out of the box there is no web server and nothing is exposed to the
+  internet: Densemble only talks to Telegram and your AI provider. In Docker, the agents see only the
+  folder you give them. Optional [modules](#modules) add their own connections, only when you turn
+  them on.
 - **Voice, files and more.** Voice messages (recognised locally), documents and photos,
   reminders, shared workspaces for family or a small team.
 
@@ -56,13 +58,13 @@ running; everything else the agent does.
 
 **Just the link.** Open Claude Code (or Copilot CLI, Codex) in any folder and say:
 
-> Install Densemble from https://github.com/savavskoy/Densemble — clone it and follow its INSTALL.md.
+> Install Densemble from https://github.com/savavskoy/densemble_agents — clone it and follow its INSTALL.md.
 
 **Or clone it yourself** and start the agent inside:
 
 ```sh
-git clone https://github.com/savavskoy/Densemble.git
-cd Densemble
+git clone https://github.com/savavskoy/densemble_agents.git
+cd densemble_agents
 claude        # or: copilot, codex
 ```
 
@@ -88,6 +90,23 @@ Your workspace starts from one of the examples:
   from raw sources through work in progress and proposals into a checked wiki.
 - [wiki-split-workspace](examples/wiki-split-workspace/README.md) — the same wiki, with the agents
   in a separate Git repository, e.g. to share the knowledge but not the agents.
+
+## Modules
+
+Optional features, all in this repository and all off until you turn them on:
+
+| Module | What it does for you | What it needs |
+|---|---|---|
+| [Content board](src/modules/content/README.md) (`content`) | a board in your browser from ideas to scheduled posts, where you and your agents write, edit and approve together | nothing extra on your own computer; a [server and Google sign-in](src/modules/content/DEPLOY.md) for a team |
+| [Social networks](src/modules/social/README.md) (`social`) | agents preview, schedule and publish posts to Telegram channels, Threads, Instagram and LinkedIn | a bot or developer app for each network |
+| [Recordings](docs/user-guide/recordings.md) (`recordings`) | calls, lectures and meetings saved into a folder become text on your computer | speech models, about 2 GB of disk |
+| [Reels](src/modules/reels/README.md) (`reels`) | cuts short vertical videos with subtitles from your long ones | the recordings module |
+| [Git sync](docs/user-guide/git-sync.md) (`git-sync`) | keeps a workspace in step with a GitHub repository, so people and agents edit the same files | a repository and a deploy key |
+
+Ask for one when you install ("…and turn on the content board") or any time later: open your AI
+coding agent in this folder and say "Turn on the content board, follow INSTALL.md". What each one
+takes to set up: [INSTALL.md → Modules](INSTALL.md#modules). The board's page and the modules' status
+messages are in Ukrainian for now. You can also [write your own module](src/modules/README.md).
 
 ## Documentation
 
