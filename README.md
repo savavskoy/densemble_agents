@@ -101,6 +101,7 @@ Optional features, all in this repository and all off until you turn them on:
 | [Social networks](src/modules/social/README.md) (`social`) | agents preview, schedule and publish posts to Telegram channels, Threads, Instagram and LinkedIn | a bot or developer app for each network |
 | [Recordings](docs/user-guide/recordings.md) (`recordings`) | calls, lectures and meetings saved into a folder become text on your computer | speech models, about 2 GB of disk |
 | [Reels](src/modules/reels/README.md) (`reels`) | cuts short vertical videos with subtitles from your long ones | the recordings module |
+| [Video editor](src/modules/video-editor/README.md) (`video-editor`) | makes the first rough cut of a talking-head video in your CapCut project: failed takes out, pauses shortened | the recordings module, CapCut on a Mac |
 | [Git sync](docs/user-guide/git-sync.md) (`git-sync`) | keeps a workspace in step with a GitHub repository, so people and agents edit the same files | a repository and a deploy key |
 
 Ask for one when you install ("…and turn on the content board") or any time later: open your AI

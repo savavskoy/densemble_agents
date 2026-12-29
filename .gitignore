@@ -58,3 +58,6 @@ coverage/
 /tests/unit/social/**/.scratch-*/
 /tests/unit/social/**/.fixture-*/
 /tests/unit/social/**/.fixtures-*/
+
+# Real transcripts and marked cuts for measuring the video-editor retake detector (never published)
+/src/modules/video-editor/pipeline/private/

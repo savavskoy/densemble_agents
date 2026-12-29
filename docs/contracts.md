@@ -765,6 +765,24 @@ runtimeDataPath/modules/reels/work/           overlay PNGs, removed at start and
   (`count`), `REELS_CUT_FAILED` (`code`), `REELS_JOBS_WRITE_FAILED`. Doctor: `reels-folder`,
   `reels-yt-dlp`.
 
+## Video editor
+
+The `video-editor` module (settings `modules.video-editor.settings`, `requires: ["recordings"]`, data
+`runtimeDataPath/modules/video-editor/`; [`README.md`](../src/modules/video-editor/README.md), agent reference
+[`INSTRUCTIONS.md`](../src/modules/video-editor/INSTRUCTIONS.md)) makes a rough cut inside a project of an editing program:
+`video-editor_rough_cut`, `_pending` (read-only), `_decide`, `_drop`, `_restore`, `_status` (read-only).
+
+- Transcription is `RecordingsApi.transcribeMedia`; pauses come from `findPauses` of the recordings API (FFmpeg
+  `silencedetect`, −35 dB, 0.3 s). `pipeline/run.py` (Python ≥ 3.9, standard library) turns them into a cut list.
+- `connectors/contract.ts` is the seam to a program: `projects`, `open`, `write(project, ranges)`. `capcut` is the only one.
+- CapCut: the project must hold one whole clip. `densemble-original.json` (timeline before the first cut),
+  `densemble-written.json` (signature of the last written one) and `densemble-replaced-<ms>.json` (owner's edits discarded with
+  `replace`) are in the project folder; every write is temp file → rename; numbers are kept as CapCut wrote them.
+- Diagnostics: `VIDEO_EDITOR_DONE`, `VIDEO_EDITOR_FAILED` (`code`), `VIDEO_EDITOR_JOBS_WRITE_FAILED`. Doctor:
+  `video-editor-capcut`, `video-editor-pipeline`, `video-editor-python`.
+
+Background jobs of `reels` and `video-editor` use one queue, `createJobQueue` of `core-api.ts`.
+
 ## Social
 
 The `social` module (spec 010; settings `modules.social.settings`, `optionalRequires:

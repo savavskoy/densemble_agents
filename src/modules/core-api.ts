@@ -13,6 +13,8 @@ export { readBounded } from "../media/paths.js";
 export { assertDisjoint, checkedPath, isWithin } from "../config/paths.js";
 /** The running platform (`os`: `darwin` | `linux`); throws `PLATFORM_UNSUPPORTED` elsewhere. */
 export { currentPlatform, type PlatformOs } from "../platform/index.js";
+/** Background jobs of a module: one at a time, kept over a restart. */
+export { createJobQueue, type QueuedView } from "./job-queue.js";
 export type { DiagnosticSink } from "../ports.js";
 export type { Json, Scope } from "../domain.js";
 export {
