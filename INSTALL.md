@@ -319,6 +319,15 @@ If they asked for a module at the start, continue with it now. Otherwise mention
 that there are optional [modules](#modules), name the one or two that fit what they told you, and
 leave the choice to them; "later" is a fine answer.
 
+**Ask the person**, once, at the end (after any module they asked for): Densemble sends no usage
+statistics, so its author learns that someone installed it only if they say so. If they like, they
+can star <https://github.com/savavskoy/densemble_agents> or
+[open an issue](https://github.com/savavskoy/densemble_agents/issues/new) saying what worked and
+what broke. Both need a GitHub account and are public. It is entirely optional: "no" or silence is
+fine, do not ask again. Never star or post on their behalf unless they ask; if they want help with
+an issue, show them the text first and leave out tokens, IDs, names, paths and raw logs. The same
+applies if the installation did not succeed: that report is the most useful one.
+
 ## Modules
 
 Optional features, all part of this repository and already in the image. Each is off until it has an
