@@ -285,10 +285,42 @@ const MIGRATIONS: readonly string[] = [
   alter table posts add column done_at bigint;
   update posts set done_at = (extract(epoch from now()) * 1000)::bigint where col = 'published';
   `,
+  // 2026-12-26: background tasks (spec 022): work that goes on after the agent's answer, the chat it was started from
+  // and the ticket it concerns. A task's card in a chat is a message with `task_id`; its text is only the fallback.
+  // The feature is postponed and nothing uses these yet, but boards that ran it have them as this very number.
+  `
+  create table tasks (
+    id text primary key,
+    space_id text not null references spaces(id) on delete cascade,
+    origin text not null unique,
+    kind text not null,
+    title text not null,
+    state text not null check (state in ('queued', 'running', 'done', 'failed', 'interrupted')),
+    stage text not null default '',
+    percent real,
+    eta_seconds int,
+    queue_position int,
+    started_at bigint not null,
+    updated_at bigint not null,
+    ended_at bigint,
+    failed_stage text,
+    reason text,
+    chat_id text references board_chats(id) on delete set null,
+    post_id text references posts(id) on delete set null,
+    idea_id text references ideas(id) on delete set null,
+    material_id text references materials(id) on delete set null,
+    subject text not null default ''
+  );
+  create index tasks_space on tasks(space_id, ended_at);
+  create index tasks_post on tasks(post_id);
+  create index tasks_idea on tasks(idea_id);
+  alter table comments add column task_id text references tasks(id) on delete set null;
+  alter table board_messages add column task_id text references tasks(id) on delete set null;
+  `,
   // 2026-12-31: voice messages in the chats. The message holds the text; the row holds the sound until it is swept, so
   // `comments.voice` and `board_messages.voice` may name a voice that is gone.
   `
-  create table voices (
+  create table if not exists voices (
     id text primary key,
     space_id text not null references spaces(id) on delete cascade,
     post_id text,
@@ -303,8 +335,8 @@ const MIGRATIONS: readonly string[] = [
     author text not null,
     created_at bigint not null
   );
-  alter table comments add column voice text;
-  alter table board_messages add column voice text;
+  alter table comments add column if not exists voice text;
+  alter table board_messages add column if not exists voice text;
   `,
 ];
 

@@ -7,6 +7,7 @@ import { FileStore } from "../../../src/modules/content/core/files.js";
 import { Storage } from "../../../src/modules/content/core/storage.js";
 import { Voices } from "../../../src/modules/content/core/voice.js";
 import { openEmbedded } from "../../../src/modules/content/db/db.js";
+import { migrate } from "../../../src/modules/content/db/schema.js";
 import type { Person } from "../../../src/modules/content/model/types.js";
 import { WebServer } from "../../../src/modules/content/web/server.js";
 import { MediaError } from "../../../src/modules/core-api.js";
@@ -246,5 +247,14 @@ describe("voice messages in the board's chats", () => {
     await storage.sweep();
     await expect(stat(h.files.path(voice.file))).rejects.toMatchObject({ code: "ENOENT" });
     expect((await messages(h, OWNER, youtube.id))[0]).toEqual(["person:owner@example.com", "Що застрягло?"]);
+  });
+
+  it("reaches a board that already ran the postponed background tasks as migration 12", async () => {
+    const db = await openEmbedded();
+    await migrate(db, 12);
+    expect(await db.query("select table_name from information_schema.tables where table_name in ('tasks', 'voices')")).toEqual([{ table_name: "tasks" }]);
+    await migrate(db);
+    expect(await db.query("select id from voices")).toEqual([]);
+    expect(await db.query("select voice, task_id from comments")).toEqual([]);
   });
 });
