@@ -45,7 +45,7 @@ Spec: `oleh/programming/projects/densemble/specs/021-elephant-files/spec.md` in 
 - The idea's own chat has no separate attachment box: its «Файли» section already holds files the
   agent reads with the idea.
 - `reels` still keeps its own cuts in its folder; only `content`'s files follow the lifecycle.
-- Backups (format `densemble-content-backup/6`) copy every stored file once; restoring older formats
+- Backups copy every stored file once; restoring older formats
   works.
 
 ## Code and tests

@@ -332,4 +332,20 @@ describe("real owned subprocess management", () => {
     await expect(pipeline.transcribe(voice, scope, signal())).resolves.toBe("Синтетична транскрипція");
     expect(audioFiles()).toEqual([]);
   }, 15_000);
+
+  it("recognises a browser's recording that does not say its length, and nothing but a recording", async () => {
+    const folder = join(root, "recording");
+    mkdirSync(folder);
+    const path = join(folder, "voice");
+    writeFileSync(path, Buffer.concat([Buffer.from("1a45dfa3", "hex"), Buffer.from("webm")]));
+    const usual = fakeRunner();
+    const silentProbe: ProcessRunner = async (executable, args, options) => executable === "ffprobe" && args.at(-1) === path
+      ? { stdout: JSON.stringify({ format: {}, streams: [{ codec_type: "audio" }] }), stderr: "" } : usual(executable, args, options);
+    pipeline = setup({ processRunner: silentProbe });
+    await expect(pipeline.transcribeRecording(path, signal())).resolves.toBe("Синтетична транскрипція");
+    rmSync(folder, { recursive: true });
+    mkdirSync(folder);
+    writeFileSync(path, "#EXTM3U\nfile:///etc/passwd");
+    await expect(pipeline.transcribeRecording(path, signal())).rejects.toMatchObject({ code: "MEDIA_UNSUPPORTED" });
+  });
 });

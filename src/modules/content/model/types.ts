@@ -127,10 +127,26 @@ export interface BoardScreen {
 
 export interface Approval { id: string; version: number; step: "team" | "owner"; by: string; via: string | null; at: number; clearedAt: number | null }
 
-/** `attachments`: material ids sent with the message (spec 021). */
+/** The longest voice message, as in Telegram (the core's recognition limit). */
+export const VOICE_SECONDS = 600;
+
+/**
+ * A voice message in a chat of the board: its sound (`file`, kept `CHAT_FILES_DAYS`) and how its recognition goes. Its text is
+ * the message's text, empty until heard. It belongs to a post's chat or to a person's board chat.
+ */
+export interface Voice {
+  id: string; spaceId: string; postId: string | null; chatId: string | null; file: string; mime: string; bytes: number;
+  /** Seconds. */
+  duration: number;
+  /** Loudness over the recording, 0–100. */
+  peaks: number[];
+  state: "recognising" | "ready" | "failed"; code: string | null; author: string; createdAt: number;
+}
+
+/** `attachments`: material ids sent with the message (spec 021); `voice`: the voice message it is, by id. */
 export interface Comment {
   id: string; postId: string | null; ideaId: string | null; author: string; text: string; forAgent: boolean; seenAt: number | null; createdAt: number;
-  attachments: string[];
+  attachments: string[]; voice: string | null;
 }
 
 export type TargetState = "waiting" | "handed" | "due" | "missed" | "failed" | "published";

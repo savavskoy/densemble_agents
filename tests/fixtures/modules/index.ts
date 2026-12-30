@@ -35,6 +35,7 @@ export function fakeCore(overrides: Partial<CoreOffer> = {}): CoreOffer {
   return {
     speechGate: new SpeechGate(),
     audio: { ffmpegPath: "ffmpeg", ffprobePath: "ffprobe", whisperPath: "whisper-cli", vocabulary: [] },
+    voice: { ready: async () => false, transcribe: async () => "" },
     ownerWorkspaces: [],
     managedRoots: [],
     resolveFromConfig: (path) => path,

@@ -99,6 +99,8 @@ export async function startService(config: LoadedConfig, options: { shutdownTime
     // The chat bridge, owner notice and run-chat wake are late-bound: modules start before the application exists
     // and lose them once stopping begins.
     const ready = () => closing || !chatReady ? undefined : application;
+    let media: MediaPipeline;
+    let recognition: MediaPipeline["transcribeRecording"] | undefined;
     const core = createCoreOffer(config, speechGate, {
       gate,
       notifyOwner: () => {
@@ -116,6 +118,7 @@ export async function startService(config: LoadedConfig, options: { shutdownTime
       protectPaths: (paths) => gitProtection.set({
         gitRoots: [...paths.gitRoots], secretFiles: secretFiles(paths.secretFiles), protectedDirs,
       }),
+      transcribeRecording: () => closing ? undefined : recognition,
     });
     const host = createModuleHost({ entries, core,
       runtimeDataPath: config.config.runtimeDataPath, diagnostics,
@@ -143,7 +146,6 @@ export async function startService(config: LoadedConfig, options: { shutdownTime
     });
     await runtime.recoverOwnedProcesses();
     store = openStore({ path: join(config.config.runtimeDataPath, "state.sqlite") });
-    let media: MediaPipeline;
     telegram = createTelegramAdapter({
       config, store, diagnostics,
       resolveAttachment: (scope, id) => media.resolveAttachment(scope, id),
@@ -151,6 +153,7 @@ export async function startService(config: LoadedConfig, options: { shutdownTime
     media = createMediaPipeline({
       config, store, diagnostics, download: telegram.downloadFile, audio: audioSettings(config.config), speechGate,
     });
+    recognition = media.transcribeRecording;
     const recovery = store.recover();
     const state = store;
     let stateCleaned = 0;

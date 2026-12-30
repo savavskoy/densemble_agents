@@ -32,6 +32,17 @@ export interface AudioReadiness {
     "MEDIA_AUDIO_MODEL_UNSUPPORTED" | "MEDIA_AUDIO_VAD_MODEL_INVALID";
 }
 
+/**
+ * What a browser's recorder writes (Chrome and Firefox: WebM or Ogg, Safari: MP4), told by the file's first bytes. Anything
+ * else, a playlist naming other files included, never reaches ffmpeg.
+ */
+export function voiceContainer(head: Buffer): { mimeType: "audio/webm" | "audio/ogg" | "audio/mp4"; extension: ".webm" | ".ogg" | ".m4a" } | undefined {
+  if (head.subarray(0, 4).toString("hex") === "1a45dfa3") return { mimeType: "audio/webm", extension: ".webm" };
+  if (head.toString("latin1", 0, 4) === "OggS") return { mimeType: "audio/ogg", extension: ".ogg" };
+  if (head.toString("latin1", 4, 8) === "ftyp") return { mimeType: "audio/mp4", extension: ".m4a" };
+  return undefined;
+}
+
 /** Any multilingual whisper.cpp model (tiny…large-v3/turbo, quantized); English-only and damaged files are rejected. */
 async function checkModel(path: string | undefined): Promise<void> {
   const code = await checkWhisperModel(path);
@@ -65,7 +76,8 @@ export function createAudioTranscriber(settings: AudioSettings = {}, gate?: Spee
   const runner = settings.processRunner ?? runManagedProcess;
   return {
     run<T>(signal: AbortSignal, operation: () => Promise<T>): Promise<T> { return queue.run(signal, operation); },
-    async transcribe(path: string, signal: AbortSignal, guard: () => void = () => {}): Promise<string> {
+    /** `recorded`: a browser's recording, whose container may not say how long it is; the decoded sound is measured anyway. */
+    async transcribe(path: string, signal: AbortSignal, guard: () => void = () => {}, recorded = false): Promise<string> {
       const check = () => { checkAbort(signal); guard(); };
       check();
       await checkModel(settings.modelPath);
@@ -74,11 +86,11 @@ export function createAudioTranscriber(settings: AudioSettings = {}, gate?: Spee
       }
       check();
       const release = gate?.enterVoice();
-      try { return await recognise(path, signal, check); }
+      try { return await recognise(path, signal, check, recorded); }
       finally { release?.(); }
     },
   };
-  async function recognise(path: string, signal: AbortSignal, check: () => void): Promise<string> {
+  async function recognise(path: string, signal: AbortSignal, check: () => void, recorded: boolean): Promise<string> {
     const directory = join(path, "..");
     const probe = await runner(settings.ffprobePath ?? "ffprobe", ["-v", "error", "-protocol_whitelist", "file,pipe",
       "-show_entries", "format=duration:stream=codec_type,duration", "-of", "json", "-i", path], {
@@ -91,10 +103,10 @@ export function createAudioTranscriber(settings: AudioSettings = {}, gate?: Spee
       if (!parsed.streams?.length || parsed.streams.some((stream) => stream.codec_type !== "audio")) {
         throw new MediaError("MEDIA_AUDIO_INVALID");
       }
-      const durations = [Number(parsed.format?.duration), ...parsed.streams
+      const durations = [...(recorded && parsed.format?.duration === undefined ? [] : [Number(parsed.format?.duration)]), ...parsed.streams
         .filter((stream) => stream.duration !== undefined).map((stream) => Number(stream.duration))];
       if (durations.some((value) => !Number.isFinite(value) || value <= 0)) throw new MediaError("MEDIA_AUDIO_INVALID");
-      duration = Math.max(...durations);
+      duration = Math.max(0, ...durations);
     } catch { throw new MediaError("MEDIA_AUDIO_INVALID"); }
     if (duration > MEDIA_LIMITS.audioSeconds) throw new MediaError("MEDIA_AUDIO_TOO_LONG");
     const wav = join(directory, "decoded.wav");

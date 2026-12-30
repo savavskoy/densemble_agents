@@ -285,6 +285,27 @@ const MIGRATIONS: readonly string[] = [
   alter table posts add column done_at bigint;
   update posts set done_at = (extract(epoch from now()) * 1000)::bigint where col = 'published';
   `,
+  // 2026-12-31: voice messages in the chats. The message holds the text; the row holds the sound until it is swept, so
+  // `comments.voice` and `board_messages.voice` may name a voice that is gone.
+  `
+  create table voices (
+    id text primary key,
+    space_id text not null references spaces(id) on delete cascade,
+    post_id text,
+    chat_id text,
+    file text not null,
+    mime text not null,
+    bytes bigint not null,
+    duration real not null,
+    peaks jsonb not null default '[]',
+    state text not null check (state in ('recognising', 'ready', 'failed')),
+    code text,
+    author text not null,
+    created_at bigint not null
+  );
+  alter table comments add column voice text;
+  alter table board_messages add column voice text;
+  `,
 ];
 
 /** Runs the migrations up to `upTo` (all by default; tests stop earlier to check an upgrade). */
@@ -302,4 +323,4 @@ export async function migrate(db: Db, upTo = MIGRATIONS.length): Promise<void> {
 
 /** Tables in dependency order, for export, backup and restore. */
 export const TABLES = ["spaces", "members", "space_agents", "space_accounts", "ideas", "directions", "elephants", "board_chats", "materials",
-  "posts", "checklist", "post_versions", "post_targets", "approvals", "comments", "notices", "idea_elephants", "variants", "board_messages"] as const;
+  "posts", "checklist", "post_versions", "post_targets", "approvals", "comments", "notices", "idea_elephants", "variants", "board_messages", "voices"] as const;

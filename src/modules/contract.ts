@@ -36,6 +36,12 @@ export interface ModuleEntry {
 export interface CoreOffer {
   speechGate: SpeechGate;
   audio: { ffmpegPath: string; ffprobePath: string; whisperPath: string; vocabulary: readonly string[] };
+  /**
+   * Voice messages recorded outside Telegram, recognised exactly as Telegram's: one queue, model, language and vocabulary,
+   * and ahead of background transcription. `transcribe` works next to `path`, which must sit alone in a folder the module
+   * owns and removes; it throws an error with a fixed `MEDIA_*` code. `ready`: the tools and the model are configured.
+   */
+  voice: { ready(): Promise<boolean>; transcribe(path: string, signal: AbortSignal): Promise<string> };
   /** Owner workspace roots (service workspace + owner's configured workspaces). */
   ownerWorkspaces: readonly string[];
   /** Service-owned paths (code, runtime data/home, config, secrets…) a module folder must not overlap. */

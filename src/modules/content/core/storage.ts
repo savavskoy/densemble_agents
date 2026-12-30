@@ -87,6 +87,7 @@ export class Storage {
     try {
       for (const idea of await board.doneIdeas(this.now() - DONE_FILES_DAYS * DAY_MS)) await this.release(await board.clearIdeaFiles(idea.id));
       await this.release(await board.staleChatFiles(this.now() - CHAT_FILES_DAYS * DAY_MS));
+      for (const file of await board.staleVoices(this.now() - CHAT_FILES_DAYS * DAY_MS)) await this.options.files.remove(file);
       await this.freeWhenLow();
     } catch { this.options.record("CONTENT_STORAGE_FAILED"); }
   }

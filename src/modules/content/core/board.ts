@@ -5,7 +5,7 @@ import type { SocialOutcome } from "../social.js";
 import {
   actorId, columnsOf, commentLimit, DEFAULT_COMMANDS, type Actor, type Approval, type Person, type ChecklistItem, type Column, type Comment, type Expects, type Idea,
   type Material, type MediaRef, type MemeRef, type Post, type PostTarget, type PostVersion, type PublishState, type Screen, type Space, type SpaceCommands, type SpaceKind,
-  type CommentState, type TargetState, type Direction, type Elephant, type ElephantState, type Variant, type VariantState, PALETTE,
+  type CommentState, type TargetState, type Direction, type Elephant, type ElephantState, type Variant, type VariantState, type Voice, PALETTE,
 } from "../model/types.js";
 import { textProblem, VERTICAL, videoNetwork } from "../model/video.js";
 
@@ -14,7 +14,7 @@ export type Role = "owner" | "member" | "agent";
 /** A person's board chat (spec 019); `session` is bumped by `/new`. */
 export interface BoardChatRow { id: string; spaceId: string; person: string; session: number }
 /** `author` is `person:<email>`, `agent:<id>` or `content` (a note of the board). */
-export interface BoardMessage { id: string; author: string; text: string; createdAt: number; attachments: string[] }
+export interface BoardMessage { id: string; author: string; text: string; createdAt: number; attachments: string[]; voice: string | null }
 
 /** What happens around the board when its state changes; the module wires these to scheduling, `social` and chats. */
 export interface BoardHooks {
@@ -164,7 +164,12 @@ const toApproval = (row: Row): Approval => ({
 const toComment = (row: Row): Comment => ({
   id: String(row.id), postId: (row.post_id ?? null) as string | null, ideaId: (row.idea_id ?? null) as string | null, author: String(row.author),
   text: String(row.text), forAgent: Boolean(row.for_agent), seenAt: numOrNull(row.seen_at), createdAt: num(row.created_at),
-  attachments: parsed<string[] | null>(row.attachments) ?? [],
+  attachments: parsed<string[] | null>(row.attachments) ?? [], voice: (row.voice ?? null) as string | null,
+});
+const toVoice = (row: Row): Voice => ({
+  id: String(row.id), spaceId: String(row.space_id), postId: (row.post_id ?? null) as string | null, chatId: (row.chat_id ?? null) as string | null,
+  file: String(row.file), mime: String(row.mime), bytes: num(row.bytes), duration: num(row.duration), peaks: parsed<number[]>(row.peaks),
+  state: row.state as Voice["state"], code: (row.code ?? null) as string | null, author: String(row.author), createdAt: num(row.created_at),
 });
 
 export interface ProposedPost { account: string; format: string }
@@ -1745,7 +1750,7 @@ export class Board {
     if (spaces.length === 0) return [];
     return this.db.tx(async (db) => {
       const rows = await db.query(`select c.*, p.space_id from comments c join posts p on p.id = c.post_id
-        where c.for_agent and c.seen_at is null and p.space_id = any($1) order by c.created_at`, [spaces]);
+        where c.for_agent and c.seen_at is null and c.text <> '' and p.space_id = any($1) order by c.created_at`, [spaces]);
       if (rows.length > 0) await db.query("update comments set seen_at = $2 where id = any($1)", [rows.map((row) => row.id), this.now()]);
       return rows.map((row) => ({ ...toComment(row), spaceId: String(row.space_id) }));
     });
@@ -1770,22 +1775,101 @@ export class Board {
     const messages = await this.db.query("select * from board_messages where chat_id = $1 and session = $2 order by created_at, id",
       [chat.id, chat.session]);
     return { chat, messages: messages.map((m) => ({ id: String(m.id), author: String(m.author), text: String(m.text), createdAt: num(m.created_at),
-      attachments: parsed<string[] | null>(m.attachments) ?? [] })) };
+      attachments: parsed<string[] | null>(m.attachments) ?? [], voice: (m.voice ?? null) as string | null })) };
   }
 
   /** One message of a board chat's session; nothing when the chat is gone with its space. */
   /** `attachments` (spec 021 FR-040): the chat's own files sent with the message. */
-  async boardMessage(chatId: string, session: number, author: string, text: string, attachments: readonly string[] = []): Promise<void> {
-    const [row] = await this.db.query("select 1 from board_chats where id = $1", [chatId]);
+  async boardMessage(chatId: string, session: number, author: string, text: string, attachments: readonly string[] = [],
+    voice: string | null = null, db: Db = this.db): Promise<void> {
+    const [row] = await db.query("select 1 from board_chats where id = $1", [chatId]);
     if (row === undefined) return;
     if (attachments.length > 0) {
-      const rows = await this.db.query<{ id: string }>("select id from materials where chat_id = $1 and id = any($2)", [chatId, [...attachments]]);
+      const rows = await db.query<{ id: string }>("select id from materials where chat_id = $1 and id = any($2)", [chatId, [...attachments]]);
       if (rows.length !== new Set(attachments).size) throw new ContentError("CONTENT_NOT_FOUND", "attachment");
     }
     // Strictly after the chat's last message, so an answer in the same millisecond never sorts before its question.
-    await this.db.query(`insert into board_messages (id, chat_id, session, author, text, created_at, attachments)
-      select $1, $2, $3, $4, $5, greatest($6::bigint, coalesce(max(created_at) + 1, 0)), $7::jsonb from board_messages where chat_id = $2`,
-      [id("bm"), chatId, session, author, text.slice(0, 20_000), this.now(), json([...new Set(attachments)])]);
+    await db.query(`insert into board_messages (id, chat_id, session, author, text, created_at, attachments, voice)
+      select $1, $2, $3, $4, $5, greatest($6::bigint, coalesce(max(created_at) + 1, 0)), $7::jsonb, $8::text from board_messages where chat_id = $2`,
+      [id("bm"), chatId, session, author, text.slice(0, 20_000), this.now(), json([...new Set(attachments)]), voice]);
+  }
+
+  // ---- voice messages ----------------------------------------------------------------------------------------
+
+  /** Keeps a voice message and its place in the chat, without text yet: a post's chat, or the person's board chat. */
+  async addVoice(actor: Person, input: { spaceId: string; postId?: string; chat?: BoardChatRow; file: string; mime: string; bytes: number;
+    duration: number; peaks: number[] }): Promise<Voice> {
+    return this.db.tx(async (db) => {
+      await this.need(input.spaceId, actor, db);
+      const voiceId = id("v");
+      const [row] = await db.query(`insert into voices (id, space_id, post_id, chat_id, file, mime, bytes, duration, peaks, state, author, created_at)
+        values ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, 'recognising', $10, $11) returning *`,
+      [voiceId, input.spaceId, input.postId ?? null, input.chat?.id ?? null, input.file, input.mime, input.bytes, input.duration, json(input.peaks),
+        actorId(actor), this.now()]);
+      if (input.postId !== undefined) {
+        const comment = await this.comment(db, actor, await this.postRow(input.postId, db), "", true);
+        await db.query("update comments set voice = $2 where id = $1", [comment.id, voiceId]);
+      } else if (input.chat !== undefined) {
+        await this.boardMessage(input.chat.id, input.chat.session, actorId(actor), "", [], voiceId, db);
+      }
+      return toVoice(row as Row);
+    });
+  }
+
+  /** A voice message for someone who sees its chat: a board chat is only its person's. */
+  async voice(actor: Actor, voiceId: string, db: Db = this.db): Promise<Voice> {
+    const [row] = await db.query("select v.*, c.person from voices v left join board_chats c on c.id = v.chat_id where v.id = $1", [voiceId]);
+    if (row === undefined) throw new ContentError("CONTENT_NOT_FOUND");
+    const voice = toVoice(row);
+    await this.need(voice.spaceId, actor, db);
+    if (voice.chatId !== null && !(actor.kind === "person" && row.person === actor.email)) throw new ContentError("CONTENT_NOT_FOUND");
+    return voice;
+  }
+
+  async voicesOf(ids: readonly (string | null)[]): Promise<Map<string, Voice>> {
+    const wanted = ids.filter((item) => item !== null);
+    if (wanted.length === 0) return new Map();
+    return new Map((await this.db.query("select * from voices where id = any($1)", [wanted])).map(toVoice).map((voice) => [voice.id, voice]));
+  }
+
+  /** The message of a post's chat that is this voice message. */
+  async voiceComment(voiceId: string): Promise<Comment | undefined> {
+    const [row] = await this.db.query("select * from comments where voice = $1", [voiceId]);
+    return row === undefined ? undefined : toComment(row);
+  }
+
+  /** The recognised text becomes the message's text. */
+  async voiceHeard(voiceId: string, text: string): Promise<void> {
+    await this.db.tx(async (db) => {
+      await db.query("update voices set state = 'ready', code = null where id = $1", [voiceId]);
+      for (const table of ["comments", "board_messages"]) await db.query(`update ${table} set text = $2 where voice = $1`, [voiceId, text.slice(0, 20_000)]);
+    });
+  }
+
+  async voiceFailed(voiceId: string, code: string): Promise<void> {
+    await this.db.query("update voices set state = 'failed', code = $2 where id = $1", [voiceId, code]);
+  }
+
+  /** Takes a failed voice message for another try: only its author's, and only one try at a time. */
+  async retryVoice(actor: Person, voiceId: string): Promise<Voice> {
+    const voice = await this.voice(actor, voiceId);
+    if (voice.author !== actorId(actor)) throw new ContentError("CONTENT_ROLE_REQUIRED");
+    const [row] = await this.db.query("update voices set state = 'recognising', code = null where id = $1 and state = 'failed' returning *", [voiceId]);
+    if (row === undefined) throw new ContentError("CONTENT_CONFLICT");
+    return toVoice(row);
+  }
+
+  /** Voice messages the last run left unrecognised (a restart): failed, so a person can try again. */
+  async interruptVoices(): Promise<void> {
+    await this.db.query("update voices set state = 'failed', code = 'CONTENT_VOICE_INTERRUPTED' where state = 'recognising'");
+  }
+
+  /** Deletes voices older than `cutoff` or whose message is gone; their text stays in the chat. Returns their stored files. */
+  async staleVoices(cutoff: number): Promise<string[]> {
+    const rows = await this.db.query<{ file: string }>(`delete from voices v where v.state <> 'recognising' and (v.created_at < $1
+      or not exists (select 1 from comments c where c.voice = v.id) and not exists (select 1 from board_messages m where m.voice = v.id))
+      returning v.file`, [cutoff]);
+    return rows.map((row) => row.file);
   }
 
   /** A board chat by id with its current session; undefined when it is gone with its space. */

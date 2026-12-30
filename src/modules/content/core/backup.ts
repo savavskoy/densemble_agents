@@ -3,7 +3,9 @@ import { dirname, join } from "node:path";
 import type { Db } from "../db/db.js";
 import { migrate, TABLES } from "../db/schema.js";
 
-export const BACKUP_FORMAT = "densemble-content-backup/6";
+export const BACKUP_FORMAT = "densemble-content-backup/7";
+/** Before voice messages: no voices; the new columns take their defaults. */
+const BEFORE_VOICES = "densemble-content-backup/6";
 /** Before files of elephants (spec 021): the same tables; the new columns take their defaults. */
 const BEFORE_FILES = "densemble-content-backup/5";
 const BEFORE_QUEUE = "densemble-content-backup/2";
@@ -32,7 +34,7 @@ export async function backup(db: Db, filesRoot: string, directory: string, keepD
   await writeFile(`${target}.part`, JSON.stringify(dump));
   await copyFile(`${target}.part`, target);
   await rm(`${target}.part`, { force: true });
-  for (const row of dump.tables.materials ?? []) {
+  for (const row of [...dump.tables.materials ?? [], ...dump.tables.voices ?? []]) {
     const file = String(row.file);
     const to = join(directory, "files", file);
     try { await stat(to); continue; } catch { /* not copied yet */ }
@@ -69,7 +71,7 @@ function upgradeQueue(dump: BackupFile): void {
 export async function restore(db: Db, filesRoot: string, backupFile: string): Promise<{ tables: number; files: number }> {
   const dump = JSON.parse(await readFile(backupFile, "utf8")) as BackupFile;
   if (dump.format === BEFORE_QUEUE) upgradeQueue(dump);
-  else if (![BACKUP_FORMAT, BEFORE_FILES, BEFORE_VIDEO, BEFORE_ELEPHANTS].includes(dump.format)) throw new Error("not a content backup");
+  else if (![BACKUP_FORMAT, BEFORE_VOICES, BEFORE_FILES, BEFORE_VIDEO, BEFORE_ELEPHANTS].includes(dump.format)) throw new Error("not a content backup");
   await migrate(db);
   const [existing] = await db.query<{ n: number }>("select count(*) as n from spaces");
   if (Number(existing?.n ?? 0) > 0) throw new Error("the database is not empty");
@@ -86,7 +88,7 @@ export async function restore(db: Db, filesRoot: string, backupFile: string): Pr
     }
   });
   let files = 0;
-  for (const row of dump.tables.materials ?? []) {
+  for (const row of [...dump.tables.materials ?? [], ...dump.tables.voices ?? []]) {
     const file = String(row.file);
     const from = join(dirname(backupFile), "files", file);
     const to = join(filesRoot, file);

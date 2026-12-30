@@ -13,6 +13,7 @@ import { Notices } from "./core/notices.js";
 import { Publisher } from "./core/publisher.js";
 import { Storage } from "./core/storage.js";
 import { Views } from "./core/views.js";
+import { Voices } from "./core/voice.js";
 import { openEmbedded, openServer, type Db } from "./db/db.js";
 import { migrate } from "./db/schema.js";
 import { ContentError, reasons } from "./model/reasons.js";
@@ -84,6 +85,8 @@ export const module: ModuleDefinition<ContentSettings, undefined> = {
     const editor = new Editor(board, files, () => context.optional<ReelsApi>("reels"), context.dataPath, record);
     // A variant rendering when the service stopped is failed, never silently gone (spec 018 Edge Cases).
     await board.interruptVariants();
+    await board.interruptVoices();
+    const voices = new Voices({ board, files, chat, boardChat, core: context.core.voice, signal: context.signal, record });
     // Spec 014 FR-010: from the space's agent in the owner's own chat with it; the coordinator when that chat is out of reach.
     const notices = new Notices(board, (agent, text, key) =>
       (agent !== null && context.core.notifyOwnerAs?.(agent, text, key) === true) || context.core.notifyOwner(text, key));
@@ -118,6 +121,7 @@ export const module: ModuleDefinition<ContentSettings, undefined> = {
       probe: (file) => editor.probe(file),
       boardChat,
       storage,
+      voices,
     });
     await web.start();
 

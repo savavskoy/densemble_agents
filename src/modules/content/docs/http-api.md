@@ -118,16 +118,22 @@ interface MaterialInfo { id: string; name: string; mime: string; kind: "video" |
 
 interface Version { n: number; text: string; media: { materialId: string }[]; author: string; authorName: string; note: string; createdAt: number }
 
-interface CommentInfo { id: string; author: string; authorName: string; text: string; forAgent: boolean; createdAt: number }
+interface CommentInfo { id: string; author: string; authorName: string; text: string; forAgent: boolean; createdAt: number; voice?: VoiceInfo }
+
+/** A voice message; its text is the message's `text`, "" until recognised. Absent once the sound is swept. */
+interface VoiceInfo { id: string; url: string; duration: number; peaks: number[]; state: "recognising" | "ready" | "failed"; cause: string | null }
 ```
 
 ## Endpoints
 
 | Method and path | Body / query | Response |
 | --- | --- | --- |
-| `GET /api/me` | | `{ me: {email, name}, owner: boolean, ownerName: string, auth: "local" \| "google", spaces: SpaceInfo[], waiting: number }` |
+| `GET /api/me` | | `{ me: {email, name}, owner: boolean, ownerName: string, auth: "local" \| "google", voice: boolean (speech can be recognised), spaces: SpaceInfo[], waiting: number }` |
 | `GET /api/board-chat?space=<id>` | | `BoardChatView`: the person's board chat in the space (spec 019), its current session only; created on first read |
 | `POST /api/board-chat?space=<id>` | `{ text, attachments?: materialId[], screen?: { view?: "board" \| "mine" \| "calendar", filter?: string } }` (`text` may be `""` with attachments, spec 021) | `BoardChatView`; the space's first agent answers in the person's own board conversation (not Telegram, not a post's chat), with `screen` (what the board shows: FR-004; never stored). `/new` starts a new session (the agent forgets the earlier one, the model is kept), `/stop` and `/model [name]` as in a post's chat: nothing is stored, and the reply adds `notice` |
+| `POST /api/board-chat/voice?space=<id>` | `{ audio, duration, peaks, screen? }`: `audio` is base64 of a WebM, Ogg or MP4 recording, `duration` in seconds (up to 600), `peaks` up to 100 loudness values 0–100 | `BoardChatView` with the message at once, its `voice.state` `recognising`; the agent answers once it has the text |
+| `POST /api/voices/<id>/retry` | `{}` | `{}`: recognises a failed voice message again (its author only; `CONTENT_CONFLICT` when it has not failed) |
+| `GET /voices/<id>` | `Range` supported | the sound; a board chat's only for its person; `404` once swept (30 days) |
 | `GET`/`POST /api/board-chat/model?space=<id>` | `{ model }` (owner) | as `/api/posts/<id>/model`, for the board chat |
 | `GET /api/board?space=<id>` | | `{ space: SpaceInfo, ideas: IdeaCard[] (open), posts: Card[], directions: DirectionInfo[], elephants: ElephantInfo[] }` |
 | `GET /api/waiting` | | `{ items: (Card & { spaceId, spaceName })[] }` — everything waiting on the viewer |
@@ -150,6 +156,7 @@ interface CommentInfo { id: string; author: string; authorName: string; text: st
 | `POST /api/posts/<id>/title` | `{ title }` | `PostView` — renames the card in any column but Published; not a version, so the column, approvals and place on the board stay |
 | `POST /api/posts/<id>/action` | `{ action, version?, force?, comment?, at?, url?, account? }` | `PostView`, or `{deleted:true}` |
 | `POST /api/posts/<id>/comments` | `{ text, forAgent: boolean, screen?: { network?, unsaved?: {account: text}, review?: {position, total}, script?, titles?: {account: title} } }` | `PostView`; with `forAgent` the post's agent answers in the chat (its own conversation, not Telegram), and `screen` (what the writer has open: FR-034) goes to it with this message only, never stored; accounts not of the post are ignored. With `forAgent`, `/stop` and `/model [name]` are commands (FR-030): nothing is saved, and the reply adds `notice` (text for the person) |
+| `POST /api/posts/<id>/voice` | as `/api/board-chat/voice`, `screen` as in `/comments` | `PostView`; a voice message to the post's agent |
 | `GET /api/posts/<id>/model` | | `{ available, canChange, agentId?, current?, models?: {id, name}[], reason? }`: the model the post's agent answers with in this chat (FR-029); `available: false` when the core cannot list models |
 | `POST /api/posts/<id>/model` | `{ model }` | same as GET; owner only (`CONTENT_ROLE_REQUIRED`), from the next message, this post only; `CONTENT_MODEL_UNKNOWN` for a model not offered |
 | `POST /api/upload?idea=<id>&item=<itemId?>&name=<file name>` | raw file bytes, `Content-Type` of the file | `{ material: MaterialInfo }`; `&attach=1`: sent in the post's chat, allowed while a vertical video is a draft |
@@ -192,7 +199,7 @@ empty (`CONTENT_BAD_INPUT`); an id of another space or unknown is `CONTENT_ELEPH
 ```ts
 interface BoardChatView {                         // spec 019: one per person per space
   agentId?: string;                               // the space's first agent; absent: the space has no agent
-  messages: { id: string; author: string; authorName: string; text: string; createdAt: number }[];  // author: person:<email> | agent:<id> | content (a note)
+  messages: { id: string; author: string; authorName: string; text: string; createdAt: number; voice?: VoiceInfo }[];  // author: person:<email> | agent:<id> | content (a note)
   thinking: boolean;                              // the agent is answering; re-read until false
   notice?: string;                                // the result of /new, /stop or /model, for the person only
 }

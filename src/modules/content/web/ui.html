@@ -356,6 +356,27 @@
   .send{width:36px;height:36px;border-radius:12px;border:0;background:var(--agent);color:#fff;font-size:17px;font-weight:700}
   .send:hover{background:#B8661F}
   .send.stop{background:var(--graphite)}.send.stop:hover{background:#1F292E}
+  /* голосові: мікрофон стоїть на місці «надіслати», поки поле порожнє, як у Telegram */
+  .mic{width:36px;height:36px;border-radius:12px;border:0;background:var(--agent-l);color:var(--agent);display:none;align-items:center;justify-content:center;flex:none;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+  .mic:hover{background:var(--agent);color:#fff}
+  .cin.v:not(.has):has(input:placeholder-shown) .mic{display:flex}.cin.v:not(.has):has(input:placeholder-shown) .send:not(.stop){display:none}
+  .rec{gap:9px;padding-left:12px;min-height:48px;user-select:none;-webkit-user-select:none}
+  .rec .dot{width:10px;height:10px;border-radius:50%;background:#D8432F;flex:none;animation:recp 1.1s infinite}
+  @keyframes recp{50%{opacity:.25}}
+  .rec .tm{font-variant-numeric:tabular-nums;font-size:13px;min-width:34px}
+  .rec .lv{flex:1;min-width:0;height:26px;display:flex;align-items:center;justify-content:flex-end;gap:2px;overflow:hidden}
+  .rec .lv i,.vm-w i{flex:none;width:3px;min-height:3px;border-radius:2px;background:var(--agent)}
+  .rec .no{border:0;background:none;color:var(--muted);font-size:12.5px;font-weight:600;padding:6px 4px;white-space:nowrap}.rec .no:hover{color:#c0392b}
+  .rec.away .no{color:#c0392b}
+  .vm{display:flex;align-items:center;gap:9px;min-width:210px}
+  .vm-p{width:34px;height:34px;border-radius:50%;border:0;background:var(--agent);color:#fff;font-size:12px;flex:none;line-height:1}
+  .msg.me .vm-p{background:#fff;color:var(--human)}
+  .vm-w{flex:1;display:flex;align-items:center;gap:2px;height:26px;cursor:pointer;overflow:hidden}
+  .vm-w i{flex:1 1 2px;width:auto;background:currentColor;opacity:.4}.vm-w i.on{opacity:1}
+  .vm-t{font-size:11.5px;font-variant-numeric:tabular-nums;opacity:.85}
+  .vm-r{border:0;border-radius:8px;background:#0002;color:inherit;font-size:11px;font-weight:700;padding:2px 6px}
+  .vm-x{margin-top:5px;white-space:pre-wrap;overflow-wrap:anywhere}.vm-x.dim{opacity:.8;font-size:12px}
+  .vm-x button{border:0;background:none;color:inherit;font-weight:700;text-decoration:underline;padding:0 0 0 4px}
   /* чат дошки (spec 019): панель праворуч, дошка лишається робочою */
   body.bc-on{padding-right:380px}
   .bchat{position:fixed;top:0;right:0;bottom:0;width:380px;z-index:9;display:flex;flex-direction:column;background:#FBF9F5;border-left:1px solid var(--line);box-shadow:var(--sh2);padding:14px 16px 16px}
@@ -823,7 +844,7 @@ const post = id => posts().find(p => p.id === id);
 async function boot(){
   try{
     const me = await api('/api/me');
-    S.me = me.me; S.owner = me.owner; S.ownerName = me.ownerName; S.auth = me.auth; S.spaces = me.spaces;
+    S.me = me.me; S.owner = me.owner; S.ownerName = me.ownerName; S.auth = me.auth; S.spaces = me.spaces; S.voice = me.voice && !!window.MediaRecorder;
     let saved = null; try{ saved = localStorage.getItem('content.space'); }catch(_){ saved = null; }
     S.spaceId = (S.spaces.find(s => s.id === saved) || S.spaces[0])?.id || null;
     if(S.spaceId) await loadBoard(); else render();
@@ -977,15 +998,139 @@ function drawBc(){
   const keep = m && {top: m.scrollTop, bottom: m.scrollHeight - m.scrollTop - m.clientHeight < 40, n: m.children.length};
   const a = document.activeElement, focus = a?.id === 'bcIn' ? {from: a.selectionStart, to: a.selectionEnd} : null;
   const msg = x => { const ag = isAgentId(x.author), me = x.author === 'person:' + S.me?.email;
-    return `<div class="msg ${x.author === 'content' ? 'sys' : ag ? 'ag' : me ? 'me' : 'ot'}">${attRow(x.attachments)}${esc(x.text)}</div>`; };
+    return `<div class="msg ${x.author === 'content' ? 'sys' : ag ? 'ag' : me ? 'me' : 'ot'}">${attRow(x.attachments)}${x.voice ? voiceHTML(x) : esc(x.text)}</div>`; };
   const list = v ? v.messages.map(msg).join('') : '';
   P.innerHTML = `<div class="chat-h">${ava(name,'sm',true)}${esc(name)} <small>про дошку</small>${modelHTML(bcKey())}<button class="x2" data-act="bcToggle" title="Закрити">×</button></div>
-    <div class="msgs" id="bcMsgs">${list || (v && !v.thinking ? `<div class="bc-hint">Пиши агентові про всю дошку простору «${esc(space().name)}»: що застрягло, які ідеї додати, що перенести.<br>/new — нова розмова, /stop — зупинити, /model — модель.</div>` : '')}${v?.thinking ? `<div class="msg ag">${esc(name)} пише ${dots}</div>${stepsHTML(v.agentActivity)}` : ''}${BC.notice ? `<div class="msg sys">${esc(BC.notice)}</div>` : ''}</div>
-    ${chips(BC.files, 'bcRmFile')}<div class="cin"><button class="ib" data-act="bcAttach" title="Файл">📎</button><input id="bcIn" title="Команди: /new — нова розмова, /stop — зупинити агента, /model — показати чи змінити модель" placeholder="Напиши ${esc(name)}… (/new, /stop, /model)" value="${esc(BC.draft[S.spaceId] ?? '')}">
+    <div class="msgs" id="bcMsgs">${list || (v && !v.thinking ? `<div class="bc-hint">Пиши агентові про всю дошку простору «${esc(space().name)}»: що застрягло, які ідеї додати, що перенести.<br>/new — нова розмова, /stop — зупинити, /model — модель.</div>` : '')}${v?.thinking && !hearing(v.messages) ? `<div class="msg ag">${esc(name)} пише ${dots}</div>${stepsHTML(v.agentActivity)}` : ''}${BC.notice ? `<div class="msg sys">${esc(BC.notice)}</div>` : ''}</div>
+    ${chips(BC.files, 'bcRmFile')}${recHTML(bcKey()) || `<div class="cin ${S.voice ? 'v' : ''} ${BC.files.length ? 'has' : ''}"><button class="ib" data-act="bcAttach" title="Файл">📎</button><input id="bcIn" title="Команди: /new — нова розмова, /stop — зупинити агента, /model — показати чи змінити модель" placeholder="Напиши ${esc(name)}… (/new, /stop, /model)" value="${esc(BC.draft[S.spaceId] ?? '')}">
     ${v?.thinking ? `<button class="send stop" data-act="bcStop" title="Зупинити агента (/stop)">■</button>` : ''}
-    <button class="send" data-act="bcSend" title="Надіслати">↑</button></div>`;
+    <button class="send" data-act="bcSend" title="Надіслати">↑</button>${micHTML(bcKey())}</div>`}`;
   const m2 = $('bcMsgs'); m2.scrollTop = !keep || keep.bottom || m2.children.length > keep.n ? m2.scrollHeight : keep.top;
-  if(focus){ const el = $('bcIn'); el.focus({preventScroll: true}); try{ el.setSelectionRange(focus.from, focus.to); }catch(_){} }
+  if(focus && $('bcIn')){ const el = $('bcIn'); el.focus({preventScroll: true}); try{ el.setSelectionRange(focus.from, focus.to); }catch(_){} }
+}
+// ---- голосові повідомлення, як у Telegram ----
+// Натиснути мікрофон — запис триває, поки не надіслано; тримати — надсилається, коли відпустили; потягнути вліво чи Esc — скасувати.
+const VOICE_MAX = 595, REC_HOLD = 400, REC_AWAY = 80;
+let REC = null, micAt = -1e4;
+const vTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const hearing = list => list.at(-1)?.voice?.state === 'recognising';
+const micHTML = key => S.voice ? `<button class="mic" data-act="rec" data-k="${esc(key)}" title="Записати голосове" aria-label="Записати голосове"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>` : '';
+const recBars = () => REC.peaks.slice(-70).map(p => `<i style="height:${Math.max(12, p)}%"></i>`).join('');
+const recDraw = () => { if(S.sel) render(); else drawBc(); };
+function recHTML(key){
+  if(REC?.key !== key) return '';
+  const st = REC.state;
+  return `<div class="cin rec" id="recBar">${st === 'rec' ? '<span class="dot"></span>' : ''}<span class="tm" id="recT">${vTime(REC.dur)}</span><span class="lv" id="recL">${recBars()}</span>
+    ${st === 'send' ? `<small>Надсилаю ${dots}</small>` : `<button class="no" data-act="recNo" title="Скасувати (Esc)">${REC.hold ? '‹ Скасувати' : 'Скасувати'}</button>
+    <button class="send" data-act="recSend" title="Надіслати голосове">↑</button>`}</div>`;
+}
+async function recStart(key, hold){
+  if(REC || !S.voice) return;
+  if(!navigator.mediaDevices?.getUserMedia) return toast('Мікрофон працює лише на https або на цьому комп\'ютері', true);
+  vStop();
+  // що було на екрані, коли почали говорити, їде з голосовим (FR-034, FR-004)
+  const R = REC = {key, hold, state:'wait', dur:0, peaks:[], x:0, board: S.sel !== key, space: S.spaceId};
+  try{ R.stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true}}); }
+  catch(e){ if(REC === R) REC = null; return toast(e.name === 'NotFoundError' ? 'Мікрофон не знайдено' : e.name === 'NotAllowedError' ? 'Дозвольте мікрофон для цієї сторінки в налаштуваннях браузера' : 'Мікрофон зараз недоступний', true); }
+  // поки браузер питав дозволу, людина могла закрити чат або відпустити кнопку
+  if(REC !== R) return recFree(R);
+  try{
+    const mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find(t => MediaRecorder.isTypeSupported(t));
+    R.rec = new MediaRecorder(R.stream, {...(mime ? {mimeType:mime} : {}), audioBitsPerSecond:32000});
+    R.chunks = []; R.rec.ondataavailable = e => { if(e.data.size) R.chunks.push(e.data); };
+    R.ctx = new AudioContext(); R.an = R.ctx.createAnalyser(); R.an.fftSize = 2048; R.ctx.createMediaStreamSource(R.stream).connect(R.an);
+    R.rec.start();
+  }catch(_){ REC = null; recFree(R); return toast('Цей браузер не може записати голосове', true); }
+  R.state = 'rec'; R.t0 = performance.now(); recDraw();
+  R.timer = setInterval(() => recTick(R), 100);
+}
+function recTick(R){
+  if(!$('recBar')) return recStop(false);
+  const buf = new Float32Array(R.an.fftSize); R.an.getFloatTimeDomainData(buf);
+  let top = 0; for(const x of buf) top = Math.max(top, Math.abs(x));
+  R.peaks.push(Math.min(100, Math.round(Math.sqrt(top) * 100))); R.dur = (performance.now() - R.t0) / 1000;
+  $('recT').textContent = vTime(R.dur); $('recL').innerHTML = recBars();
+  if(R.dur >= VOICE_MAX){ clearInterval(R.timer); R.rec.pause(); R.state = 'full'; R.hold = false; recDraw(); toast('Голосове — до 10 хвилин. Надішліть його або скасуйте.', true); }
+}
+function recFree(R){ clearInterval(R.timer); R.stream?.getTracks().forEach(t => t.stop()); void R.ctx?.close().catch(() => {}); R.stream = R.ctx = null; }
+async function recStop(send){
+  const R = REC; if(!R || R.state === 'send') return;
+  if(!send || R.state === 'wait'){ REC = null; if(R.rec && R.rec.state !== 'inactive') R.rec.stop(); recFree(R); return recDraw(); }
+  // вимкнений мікрофон дає рівну тишу, а розпізнавання вигадує з неї слова: такого агентові не шлемо
+  if(!R.audio && Math.max(0, ...R.peaks) < 2){ toast('Мікрофон нічого не чує. Перевірте, чи він увімкнений і вибраний у браузері.', true); return recStop(false); }
+  if(!R.audio){
+    const done = new Promise(ok => { R.rec.onstop = ok; });
+    if(R.state === 'rec') R.dur = (performance.now() - R.t0) / 1000;
+    R.state = 'send'; R.rec.stop(); await done; recFree(R);
+    R.audio = await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(String(f.result).split(',').pop()); f.onerror = no; f.readAsDataURL(new Blob(R.chunks)); });
+  }
+  R.state = 'send'; recDraw();
+  // 48 смужок на все голосове: найгучніше в кожному відрізку
+  const n = Math.min(48, R.peaks.length), peaks = Array.from({length:n}, (_, i) => Math.max(...R.peaks.slice(Math.floor(i * R.peaks.length / n), Math.max(Math.floor(i * R.peaks.length / n) + 1, Math.floor((i + 1) * R.peaks.length / n)))));
+  const body = {audio:R.audio, duration:Math.max(.1, R.dur), peaks};
+  try{
+    if(R.board){
+      const r = await api(`/api/board-chat/voice?space=${enc(R.space)}`, {...body, screen:bcScreen()});
+      REC = null; if(S.spaceId === R.space){ BC.notice = null; BC.v = r; BC.space = R.space; drawBc(); bcWatch(); }
+    }else{
+      const v = S.view?.post.id === R.key ? S.view : null, r = await api(`/api/posts/${enc(R.key)}/voice`, {...body, ...(v ? {screen:screenOf(v)} : {})});
+      REC = null; if(S.sel === R.key){ S.notice = null; S.view = r; render(); } await loadBoard(); watch();
+    }
+  }catch(e){
+    // запис не губиться: його можна надіслати ще раз
+    if(REC === R){ R.state = 'full'; R.hold = false; recDraw(); } fail(e);
+  }
+}
+document.addEventListener('pointerdown', e => {
+  const m = e.target.closest?.('.mic'); if(!m || e.button) return;
+  e.preventDefault(); micAt = performance.now(); try{ document.documentElement.setPointerCapture(e.pointerId); }catch(_){ /* the pointer is already up */ }
+  const down = {id:e.pointerId, x:e.clientX, t:performance.now()};
+  const off = () => { for(const [n, f] of [['pointermove', move], ['pointerup', up], ['pointercancel', cancel]]) document.removeEventListener(n, f); };
+  const move = p => { if(p.pointerId === down.id) $('recBar')?.classList.toggle('away', down.x - p.clientX > REC_AWAY); };
+  const up = p => { if(p.pointerId !== down.id) return; off();
+    if(!REC?.hold) return;
+    // коротке натискання або відпустили ще до дозволу на мікрофон: запис триває сам
+    if(REC.state === 'wait' || p.timeStamp - e.timeStamp < REC_HOLD){ REC.hold = false; if(REC.state === 'rec') recDraw(); return; }
+    recStop(down.x - p.clientX <= REC_AWAY); };
+  const cancel = p => { if(p.pointerId === down.id){ off(); if(REC?.hold){ REC.hold = false; if(REC.state === 'rec') recDraw(); } } };
+  document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', cancel);
+  void recStart(m.dataset.k, true);
+});
+// програвач: один на сторінку, тож перемальовування чату його не зупиняє
+const VP = {id:null, el:new Audio(), rate:1};
+const vGet = id => [...(BC.v?.messages || []), ...(S.view?.comments || [])].find(m => m.voice?.id === id)?.voice;
+const vPos = id => VP.id === id ? VP.el.currentTime : 0;
+function voiceHTML(m){
+  const v = m.voice, on = VP.id === v.id, n = v.peaks.length || 1, at = vPos(v.id) / v.duration;
+  const text = v.state === 'ready' ? `<div class="vm-x">${esc(m.text)}</div>` : v.state === 'recognising' ? `<div class="vm-x dim">Розпізнаю ${dots}</div>`
+    : `<div class="vm-x dim">⚠ ${esc(v.cause)}${m.author === 'person:' + S.me?.email ? `<button data-act="vRetry" data-v="${esc(v.id)}">Повторити</button>` : ''}</div>`;
+  return `<div class="vm" data-vm="${esc(v.id)}"><button class="vm-p" data-act="vPlay" data-v="${esc(v.id)}" title="Слухати">${on && !VP.el.paused ? '❚❚' : '▶'}</button>
+    <span class="vm-w" data-seek="${esc(v.id)}">${v.peaks.map((p, i) => `<i class="${on && i / n < at ? 'on' : ''}" style="height:${Math.max(12, p)}%"></i>`).join('')}</span>
+    <span class="vm-t">${vTime(on ? vPos(v.id) : v.duration)}</span>${on ? `<button class="vm-r" data-act="vRate" title="Швидкість">${VP.rate}×</button>` : ''}</div>${text}`;
+}
+function vPaint(id = VP.id){
+  const v = vGet(id), box = v && document.querySelector(`[data-vm="${CSS.escape(id)}"]`); if(!box) return;
+  const t = document.createElement('div'); t.innerHTML = voiceHTML({voice:v, text:''}); box.innerHTML = t.firstChild.innerHTML;
+}
+function vStop(){ const id = VP.id; VP.el.pause(); VP.id = null; if(id) vPaint(id); }
+async function vPlay(id, at){
+  const v = vGet(id); if(!v) return;
+  if(VP.id === id && at === undefined){ if(VP.el.paused) await VP.el.play().catch(() => {}); else VP.el.pause(); return vPaint(); }
+  if(VP.id !== id){ vStop(); VP.id = id; VP.el.src = v.url; }
+  VP.el.playbackRate = VP.rate;
+  try{
+    // запис із браузера не каже своєї довжини, тож перемотуємо, коли звук уже відкрито
+    if(at !== undefined){ if(!VP.el.readyState) await new Promise((ok, no) => { VP.el.onloadedmetadata = ok; VP.el.onerror = no; }); VP.el.currentTime = at; }
+    await VP.el.play();
+  }catch(e){ if(e?.name !== 'AbortError' && VP.id === id){ vStop(); toast('Звук цього голосового вже недоступний', true); } }
+  vPaint();
+}
+VP.el.addEventListener('timeupdate', () => { if(VP.id) vPaint(); });
+VP.el.addEventListener('ended', vStop);
+document.addEventListener('click', e => { const w = e.target.closest('[data-seek]'); if(!w) return;
+  const v = vGet(w.dataset.seek), r = w.getBoundingClientRect(); if(v) void vPlay(v.id, Math.max(0, Math.min(.99, (e.clientX - r.left) / r.width)) * v.duration); });
+async function vRetry(id){
+  try{ await api(`/api/voices/${enc(id)}/retry`, {}); if(S.sel){ await loadPost(S.sel); await loadBoard(); watch(); } else await bcLoad(); }catch(e){ fail(e); }
 }
 async function openPost(id){ S.sel = id; S.emo = false; S.notice = null; S.idea = null; S.ideaView = null; S.view = null; S.elView = null; S.elPick = false; try{ await loadPost(id); void loadModel(id); }catch(e){ S.sel = null; fail(e); } }
 // модель, якою агент відповідає в чаті цього поста (FR-029); список моделей може вантажитись кілька секунд
@@ -1801,18 +1946,18 @@ async function setCmds(v, network, commands){
 function chatHTML(v, locked){
   if(locked) return '';
   const msg = cm => { const ag = isAgentId(cm.author), me = cm.author === 'person:' + S.me?.email;
-    return `<div class="msg ${ag ? 'ag' : me ? 'me' : 'ot'}">${ag || me ? '' : `<span class="s">${esc(cm.authorName)}</span>`}${attRow(cm.attachments)}${cm.attachments?.length && cm.text === '📎' ? '' : esc(cm.text)}</div>`; };
+    return `<div class="msg ${ag ? 'ag' : me ? 'me' : 'ot'}">${ag || me ? '' : `<span class="s">${esc(cm.authorName)}</span>`}${attRow(cm.attachments)}${cm.voice ? voiceHTML(cm) : cm.attachments?.length && cm.text === '📎' ? '' : esc(cm.text)}</div>`; };
   // варіанти вертикального відео стоять у чаті там, де з'явились (spec 018)
   const msgs = v.variants?.length ? [...v.comments.map(cm => [cm.createdAt, msg(cm)]), ...v.variants.map(x => [x.createdAt, vvVariant(v, x)])]
     .sort((a, b) => a[0] - b[0]).map(x => x[1]).join('') : v.comments.map(msg).join('');
   const c = v.post;
   return `<div class="chat"><div class="chat-h">${ava(agentName(),'sm',true)}${esc(agentName())}${modelHTML(c.id)}</div>
-    <div class="msgs" id="msgs">${msgs}${v.agentThinking ? `<div class="msg ag">${esc(agentName())} пише ${dots}</div>${stepsHTML(v.agentActivity)}` : ''}${S.notice?.post === c.id ? `<div class="msg sys">${esc(S.notice.text)}</div>` : ''}</div>
+    <div class="msgs" id="msgs">${msgs}${v.agentThinking && !hearing(v.comments) ? `<div class="msg ag">${esc(agentName())} пише ${dots}</div>${stepsHTML(v.agentActivity)}` : ''}${S.notice?.post === c.id ? `<div class="msg sys">${esc(S.notice.text)}</div>` : ''}</div>
     ${cmdsHTML(v)}
-    ${chips(S.pcFiles[c.id] || [], 'pcRmFile')}<div class="cin"><button class="ib" data-act="pcAttach" title="Файл">📎</button>
+    ${chips(S.pcFiles[c.id] || [], 'pcRmFile')}${recHTML(c.id) || `<div class="cin ${S.voice ? 'v' : ''} ${S.pcFiles[c.id]?.length ? 'has' : ''}"><button class="ib" data-act="pcAttach" title="Файл">📎</button>
     <input id="edIn" title="Команди: /stop — зупинити агента, /model — показати чи змінити модель" placeholder="${isLocked(v) && c.column!=='drafts' ? 'Що змінити? Пост піде в роботу' : `Напиши ${esc(agentName())}… (/stop, /model)`}" value="${esc(S.draft['e'+c.id] ?? '')}">
     ${v.agentThinking ? `<button class="send stop" data-act="stopAgent" title="Зупинити агента (/stop)">■</button>` : ''}
-    <button class="send" data-act="addEdit" title="Надіслати">↑</button></div></div>`;
+    <button class="send" data-act="addEdit" title="Надіслати">↑</button>${micHTML(c.id)}</div>`}</div>`;
 }
 const mEl = f => f.freed ? `<div class="mi gone" title="${esc(f.name)}"><span class="ic">${ficon(f)}</span></div>` : isVid(f) ? `<div class="mi" data-g="${esc(f.url)}"><video src="${esc(f.url)}" muted playsinline preload="metadata"></video><span class="pl">▶</span></div>`
   : isImg(f) ? `<div class="mi" data-g="${esc(f.url)}" style="background-image:url('${esc(f.url)}')"></div>` : `<div class="mi"><span class="ic">📄</span></div>`;
@@ -2378,6 +2523,12 @@ async function act(a, el){
   if(a.startsWith('fg')) return fgAct(a, el);
   const v = S.view, c = v?.post;
   switch(a){
+    case 'rec': return performance.now() - micAt < 1000 ? undefined : recStart(el.dataset.k); // клавіатурою; мишу й палець веде pointerdown
+    case 'recSend': return recStop(true);
+    case 'recNo': return recStop(false);
+    case 'vPlay': return vPlay(el.dataset.v);
+    case 'vRate': VP.rate = VP.rate === 1 ? 1.5 : VP.rate === 1.5 ? 2 : 1; VP.el.playbackRate = VP.rate; return vPaint();
+    case 'vRetry': return vRetry(el.dataset.v);
     case 'bcAttach': return pickFile(bcFiles);
     case 'bcRmFile': BC.files.splice(+el.dataset.ix, 1); return drawBc();
     case 'pcAttach': return pickFile(pcFiles);
@@ -2638,6 +2789,7 @@ document.addEventListener('input', e => {
   if(t.id==='ideaB' && S.ideaEdit) S.draft['iB'+S.ideaEdit]=t.value;
 });
 document.addEventListener('keydown', e => {
+  if(REC && e.key==='Escape'){ e.preventDefault(); return recStop(false); }
   if($('lb')){ if(e.key==='Escape') closeGallery(); else if(e.key==='ArrowLeft') stepGallery(-1); else if(e.key==='ArrowRight') stepGallery(1); else return; e.preventDefault(); return; }
   if(e.key==='Escape' && S.elDrop){ e.preventDefault(); S.elDrop = false; return strip(); }
   if(e.key==='Enter' && e.target.id==='eq'){ e.preventDefault();

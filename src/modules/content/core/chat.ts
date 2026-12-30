@@ -11,6 +11,12 @@ export const VIDEO_MODEL = "claude-opus-5-5";
 export const POST_CHAT_PLACE = "the chat of a post on the content board";
 export const BOARD_CHAT_PLACE = "the chat of the content board";
 
+/** What the agent reads before a voice message's text, as with Telegram's. */
+const HEARD = "[Automatic voice transcription]\n";
+
+/** Recognises a voice message; undefined when it gave no text (the message itself then says why). Never rejects. */
+type Recognise = (signal: AbortSignal) => Promise<string | undefined>;
+
 /** Short Ukrainian notes for the post's chat when the agent could not answer. */
 const FAILED: Readonly<Record<string, string>> = {
   MODULE_NOT_PERMITTED: "Агентові не дозволено цей модуль: додайте його в modules.content.agents і виконайте make restart.",
@@ -70,6 +76,17 @@ export class PostChat {
     return this.queue(key, post.id, () => this.answer(space, post, comment, author, signal, screen));
   }
 
+  /** A voice message: recognised at once, even while the agent answers an earlier message, then answered in its turn. */
+  askVoice(space: Space, post: Post, comment: Comment, author: Person, recognise: Recognise, screen?: Screen): Promise<void> {
+    const key = PostChat.key(post.id);
+    const signal = this.stopSignal(key);
+    const heard = recognise(signal);
+    return this.queue(key, post.id, async () => {
+      const text = await heard;
+      if (text !== undefined) await this.answer(space, post, { ...comment, text: HEARD + text }, author, signal, screen);
+    });
+  }
+
   /**
    * Stops the agent in a post's chat (`/stop`): the running answer ends with a short note, queued messages are dropped,
    * and all of them are marked seen so the agent does not pick them up from `content_inbox`. False when nothing ran.
@@ -101,7 +118,7 @@ export class PostChat {
       if (signal.aborted) return;
       const current = await this.board.postById(post.id);
       if (current === undefined) return;
-      const history = (await this.board.postChat(post.id)).map((earlier) => ({ speaker: speakerName(earlier.author, author), text: earlier.text }));
+      const history = (await this.board.postChat(post.id)).filter((earlier) => earlier.text !== "").map((earlier) => ({ speaker: speakerName(earlier.author, author), text: earlier.text }));
       const text = `${note}\n\n[This note arrived in the chat of post ${post.id} "${current.title}" in content space "${space.name}"; ` +
         `nobody wrote it. Continue what was asked there and tell the people in the chat.]`;
       const result = await this.converseAs(key, agentId, text, author, "Densemble", signal, history);
@@ -221,7 +238,7 @@ export class PostChat {
       `column ${current.column}, version ${current.version}. Read it with content_get.\n` +
       `${await describeScreen(this.board, space, current, author, screen)}${await attached(this.board, comment.attachments)}]`;
     // The chat before this message, for an engine that does not keep conversations (`persistSessions: false`).
-    const history = (await this.board.postChat(post.id)).filter((earlier) => earlier.id !== comment.id && earlier.createdAt <= comment.createdAt)
+    const history = (await this.board.postChat(post.id)).filter((earlier) => earlier.id !== comment.id && earlier.createdAt <= comment.createdAt && earlier.text !== "")
       .map((earlier) => ({ speaker: speakerName(earlier.author, author), text: earlier.text }));
     const result = await this.converse(PostChat.key(post.id), agentId, text, author, signal, history);
     if (signal.aborted) {
@@ -280,6 +297,15 @@ export class BoardChat {
     this.enqueue(chat, (signal) => this.answer(space, chat, author, text, signal, screen, attachments));
   }
 
+  /** A voice message kept in the chat already: recognised at once, then answered in its turn. */
+  askVoice(space: Space, chat: BoardChatRow, author: Person, voiceId: string, recognise: Recognise, screen?: BoardScreen): void {
+    let heard: Promise<string | undefined> | undefined;
+    this.enqueue(chat, async (signal) => {
+      const text = await heard;
+      if (text !== undefined) await this.answer(space, chat, author, HEARD + text, signal, screen, [], voiceId);
+    }, (signal) => { heard = recognise(signal); });
+  }
+
   /**
    * A note from a module for this chat's conversation (e.g. reels finished a transcript asked for here): the agent's own
    * turn, queued like a message, on the chat person's word; its answer appears in the chat.
@@ -288,17 +314,18 @@ export class BoardChat {
     this.enqueue(chat, async (signal) => {
       if (signal.aborted || await this.board.boardSession(chat.id) !== chat.session) return;
       const { messages } = await this.board.boardChat(author, space.id);
-      const history = messages.map((message) => ({ speaker: speakerName(message.author, author), text: message.text }));
+      const history = messages.filter((message) => message.text !== "").map((message) => ({ speaker: speakerName(message.author, author), text: message.text }));
       const request = `${note}\n\n[This note arrived in ${author.name}'s board chat of content space "${space.name}"; nobody wrote it. ` +
         `Continue what was asked there and tell ${author.name}.]`;
       await this.turn(chat, agentId, author, "Densemble", request, history, signal);
     });
   }
 
-  private enqueue(chat: BoardChatRow, work: (signal: AbortSignal) => Promise<void>): void {
+  private enqueue(chat: BoardChatRow, work: (signal: AbortSignal) => Promise<void>, now?: (signal: AbortSignal) => void): void {
     let controller = this.stops.get(chat.id);
     if (controller === undefined) { controller = new AbortController(); this.stops.set(chat.id, controller); }
     const signal = controller.signal;
+    now?.(signal);
     this.waiting.set(chat.id, (this.waiting.get(chat.id) ?? 0) + 1);
     const run = (this.chains.get(chat.id) ?? Promise.resolve()).then(() => work(signal))
       .catch(() => this.record("CONTENT_CHAT_FAILED"))
@@ -355,7 +382,7 @@ export class BoardChat {
   }
 
   private async answer(space: Space, chat: BoardChatRow, author: Person, text: string, signal: AbortSignal, screen?: BoardScreen,
-    attachments: readonly string[] = []): Promise<void> {
+    attachments: readonly string[] = [], voiceId?: string): Promise<void> {
     // A message that raced `/new` belongs to a session nobody sees any more: never answer it with the old context.
     if (signal.aborted || await this.board.boardSession(chat.id) !== chat.session) return;
     const agentId = space.agents[0];
@@ -366,8 +393,8 @@ export class BoardChat {
     const request = `${text}\n\n[${await describeBoard(this.board, space, author, screen)}${await attached(this.board, attachments)}]`;
     // The session before this message (kept by `ask`), for an engine that does not keep conversations.
     const { messages } = await this.board.boardChat(author, space.id);
-    const own = messages.findLastIndex((message) => message.author === `person:${author.email}` && message.text === text);
-    const history = (own < 0 ? messages : messages.slice(0, own)).map((message) => ({ speaker: speakerName(message.author, author), text: message.text }));
+    const own = messages.findLastIndex((message) => voiceId !== undefined ? message.voice === voiceId : message.author === `person:${author.email}` && message.text === text);
+    const history = (own < 0 ? messages : messages.slice(0, own)).filter((message) => message.text !== "").map((message) => ({ speaker: speakerName(message.author, author), text: message.text }));
     await this.turn(chat, agentId, author, author.name, request, history, signal);
   }
 

@@ -7,7 +7,7 @@ import type { LoadedConfig } from "../config/index.js";
 import { assertScope, scopeKey, type Attachment, type IncomingAttachment,
   type PreparedInput, type RunIdentity, type Scope } from "../domain.js";
 import type { DiagnosticSink, MediaPreparation, StateStore } from "../ports.js";
-import { createAudioTranscriber, type AudioSettings } from "./audio.js";
+import { createAudioTranscriber, voiceContainer, type AudioSettings } from "./audio.js";
 import type { SpeechGate } from "./speech-gate.js";
 import { checkAbort, MediaError, mediaError } from "./errors.js";
 import { extractFile, type ExtractionOptions } from "./extraction.js";
@@ -18,7 +18,7 @@ import { SerialQueue } from "./process.js";
 
 export { MediaError, mediaMessages, type MediaErrorCode } from "./errors.js";
 export { MEDIA_LIMITS } from "./limits.js";
-export { checkAudioReadiness, type AudioSettings, type AudioReadiness } from "./audio.js";
+export { checkAudioReadiness, voiceContainer, type AudioSettings, type AudioReadiness } from "./audio.js";
 export { runManagedProcess, type ProcessControl, type ProcessRunner, type ProcessOptions, type ProcessResult } from "./process.js";
 export { SpeechGate } from "./speech-gate.js";
 export { checkVadModel, checkWhisperModel, type WhisperModelCode } from "./whisper.js";
@@ -43,6 +43,11 @@ export interface MediaPipeline extends MediaPreparation {
   removeArtifacts(artifacts: Attachment[]): Promise<void>;
   releaseRun(identity: RunIdentity): void;
   generatedRunDirectory(identity: RunIdentity): Promise<string>;
+  /**
+   * Recognises a voice message recorded in a browser, in the same queue and with the same model as Telegram's. Working
+   * files are written next to `path`, so it must sit alone in a folder the caller owns and removes.
+   */
+  transcribeRecording(path: string, signal: AbortSignal): Promise<string>;
   /**
    * Run-less export for a module: same rules as `exportFile` (session workspace only). The attachment stays
    * pinned until `release()`, which the caller invokes once an outbox delivery holds it.
@@ -374,6 +379,14 @@ export function createMediaPipeline(options: MediaPipelineOptions): MediaPipelin
     async transcribe(attachment, scope, signal) {
       try { return await transcribe(attachment, scope, signal); }
       catch (error) { throw report(error); }
+    },
+    async transcribeRecording(path, signal) {
+      try {
+        return await audio.run(signal, async () => {
+          if (voiceContainer(await readBounded(path, MEDIA_LIMITS.incomingBytes)) === undefined) throw new MediaError("MEDIA_UNSUPPORTED");
+          return audio.transcribe(path, signal, undefined, true);
+        });
+      } catch (error) { throw report(error); }
     },
     async generatedRunDirectory(identity) {
       live(identity);

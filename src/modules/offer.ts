@@ -4,7 +4,10 @@ import { dirname, join, resolve } from "node:path";
 import { createWorkspaceGate, type WorkspaceGate } from "../application/workspace-gate.js";
 import { defaultQuietHours, type LoadedConfig } from "../config/index.js";
 import type { Scope } from "../domain.js";
+import { checkAudioReadiness } from "../media/audio.js";
+import { MediaError } from "../media/errors.js";
 import type { SpeechGate } from "../media/speech-gate.js";
+import { audioSettings } from "../operations/audio-settings.js";
 import type { CoreOffer } from "./contract.js";
 
 /** Owner-updatable helper executables, outside the (read-only) image: `<runtimeDataPath>/tools`. */
@@ -20,6 +23,7 @@ export interface CoreOfferHooks {
   notifyAgent?: () => ((agentId: string, text: string, dedupKey: string) => boolean) | undefined;
   wakeRunChat?: () => WakeRunChat | undefined;
   protectPaths?: (paths: ProtectedPaths) => void;
+  transcribeRecording?: () => CoreOffer["voice"]["transcribe"] | undefined;
 }
 
 /** Secret names are plain keys (no dots), so a lookup can never leave `modules.<id>`. */
@@ -59,6 +63,14 @@ export function createCoreOffer(loaded: LoadedConfig, speechGate: SpeechGate, ho
       ffprobePath: config.audio?.ffprobePath ?? "ffprobe",
       whisperPath: config.audio?.whisperPath ?? "whisper-cli",
       vocabulary: [...config.audio?.vocabulary ?? []],
+    },
+    voice: {
+      ready: async () => (await checkAudioReadiness(audioSettings(config))).ready,
+      transcribe: async (path, signal) => {
+        const transcribe = hooks.transcribeRecording?.();
+        if (transcribe === undefined) throw new MediaError("MEDIA_AUDIO_FAILED");
+        return transcribe(path, signal);
+      },
     },
     ownerWorkspaces: [config.workspacePath, ...(config.workspaces ?? [])
       .filter((workspace) => workspace.ownerUserId === config.ownerId).map((workspace) => workspace.path)],

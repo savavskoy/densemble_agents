@@ -5,6 +5,8 @@
 export { SpeechGate, type PausableProcess } from "../media/speech-gate.js";
 export { runManagedProcess, type ProcessControl, type ProcessOptions, type ProcessResult, type ProcessRunner } from "../media/process.js";
 export { checkVadModel, checkWhisperModel, vocabularyPrompt, whisperArgs, whisperDtwPreset, type VadSettings, type WhisperModelCode } from "../media/whisper.js";
+/** The container of a browser's voice recording, by its first bytes. */
+export { voiceContainer } from "../media/audio.js";
 export { MediaError } from "../media/errors.js";
 export { isQuietHours } from "../scheduling/quiet-hours.js";
 /** Reads at most `max` bytes of a file. */

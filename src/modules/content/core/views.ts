@@ -1,5 +1,5 @@
 import { describe, reasons } from "../model/reasons.js";
-import { columnsOf, commentLimit, DONE_FILES_DAYS, type Actor, type Direction, type Elephant, type Idea, type Material, type Post, type PostVersion,
+import { columnsOf, commentLimit, DONE_FILES_DAYS, type Voice, type Actor, type Direction, type Elephant, type Idea, type Material, type Post, type PostVersion,
   type Space } from "../model/types.js";
 import { VERTICAL, videoNetwork, videoWarnings } from "../model/video.js";
 import { firstCommentOf, textOf, titleOf, type Board, type PostDetail, type Role } from "./board.js";
@@ -136,6 +136,12 @@ export class Views {
     };
   }
 
+  /** A voice message for the page: `cause` says why it has no text; the text itself is the message's. */
+  voice(voice: Voice | undefined): { voice?: Record<string, unknown> } {
+    return voice === undefined ? {} : { voice: { id: voice.id, url: `/voices/${voice.id}`, duration: voice.duration, peaks: voice.peaks,
+      state: voice.state, cause: voice.code === null ? null : reasons[voice.code]?.cause ?? voice.code } };
+  }
+
   /**
    * What happens to a post's files (spec 021 FR-080): `removeAt` while a done post's files wait to go, `gone` once they
    * went, `keep` when a person pressed «Залишити файли». Null while the post is not done.
@@ -192,6 +198,7 @@ export class Views {
 
   async post(postId: string, actor: Actor) {
     const detail = await this.board.post(actor, postId);
+    const voices = await this.board.voicesOf(detail.comments.map((comment) => comment.voice));
     const role = (await this.board.role(detail.space.id, actor)) as Role;
     const space = detail.space;
     const version = (v: PostDetail["current"]) => ({ n: v.n, texts: v.texts, media: v.media, textOnly: v.textOnly, firstComments: v.firstComments, titles: v.titles, author: v.author, authorName: this.nameOf(v.author, space),
@@ -239,7 +246,7 @@ export class Views {
       approvals: detail.approvals.filter((item) => item.clearedAt === null)
         .map((item) => ({ step: item.step, by: item.by, byName: this.nameOf(item.by, space), via: item.via, version: item.version, at: item.at })),
       comments: detail.comments.map((comment) => ({ id: comment.id, author: comment.author, authorName: this.nameOf(comment.author, space),
-        text: comment.text, forAgent: comment.forAgent, createdAt: comment.createdAt,
+        text: comment.text, forAgent: comment.forAgent, createdAt: comment.createdAt, ...this.voice(voices.get(comment.voice ?? "")),
         attachments: comment.attachments.flatMap((materialId) => { const material = byId.get(materialId);
           return material === undefined ? [] : [this.material(material, space)]; }) })),
       files: await this.files(detail.post, detail.idea, detail.materials),

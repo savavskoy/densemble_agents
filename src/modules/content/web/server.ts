@@ -8,6 +8,7 @@ import { exportSpace } from "../core/export.js";
 import type { FileStore } from "../core/files.js";
 import type { Publisher } from "../core/publisher.js";
 import type { Storage } from "../core/storage.js";
+import type { Voices } from "../core/voice.js";
 import { withActivity, type Views } from "../core/views.js";
 import type { Db } from "../db/db.js";
 import { ContentError, describe } from "../model/reasons.js";
@@ -20,6 +21,8 @@ const COOKIE = "content_session";
 /** One flow cookie per sign-in in progress, named by its `state`, so two tabs signing in at once do not break each other. */
 const FLOW_COOKIE = "content_signin_";
 const JSON_LIMIT = 1_000_000;
+/** A voice message in base64: ten minutes even from a browser that ignores the page's bitrate. */
+const VOICE_LIMIT = 20_000_000;
 
 const STATUS: Readonly<Record<string, number>> = {
   CONTENT_DENIED: 403, CONTENT_ROLE_REQUIRED: 403, CONTENT_OWNER_WORD_REQUIRED: 403, CONTENT_NOT_FOUND: 404, CONTENT_SPACE_UNKNOWN: 404,
@@ -36,6 +39,17 @@ const time = z.union([z.number(), z.string().trim().min(10).max(40)]).transform(
   return at;
 });
 const text = (max: number) => z.string().max(max);
+const postScreen = z.object({
+  network: z.string().max(32).optional(), unsaved: z.record(z.string().max(32), text(100_000)).optional(),
+  review: z.object({ position: z.number().int().min(1), total: z.number().int().min(1) }).strict().optional(),
+  script: text(20_000).optional(), titles: z.record(z.string().max(32), text(1_000)).optional(),
+}).strict();
+const boardScreen = z.object({ view: z.enum(["board", "mine", "calendar"]).optional(), filter: z.string().max(60).optional() }).strict();
+const recording = {
+  audio: z.string().min(1).max(VOICE_LIMIT).transform((value) => Buffer.from(value, "base64")),
+  duration: z.number().positive().max(100_000), peaks: z.array(z.number().int().min(0).max(100)).max(100),
+};
+
 const schemas = {
   idea: z.object({ space: z.string().max(40), title: text(300).min(1), body: text(20_000).optional(),
     elephants: z.array(z.string().max(40)).max(50).optional() }).strict(),
@@ -67,15 +81,13 @@ const schemas = {
     version: z.number().int().min(1).optional(), force: z.boolean().optional(), comment: text(5_000).optional(),
     at: time.optional(), url: z.string().url().max(2_000).optional(), account: z.string().max(32).optional(),
   }).strict(),
-  comment: z.object({ text: text(5_000).min(1), forAgent: z.boolean(), attachments: z.array(z.string().max(40)).max(20).optional(), screen: z.object({
-    network: z.string().max(32).optional(), unsaved: z.record(z.string().max(32), text(100_000)).optional(),
-    review: z.object({ position: z.number().int().min(1), total: z.number().int().min(1) }).strict().optional(),
-    script: text(20_000).optional(), titles: z.record(z.string().max(32), text(1_000)).optional(),
-  }).strict().optional() }).strict(),
+  comment: z.object({ text: text(5_000).min(1), forAgent: z.boolean(), attachments: z.array(z.string().max(40)).max(20).optional(),
+    screen: postScreen.optional() }).strict(),
+  postVoice: z.object({ ...recording, screen: postScreen.optional() }).strict(),
+  boardVoice: z.object({ ...recording, screen: boardScreen.optional() }).strict(),
   ask: z.object({ text: text(5_000).min(1).optional() }).strict(),
-  boardChat: z.object({ text: z.string().trim().max(5_000), attachments: z.array(z.string().max(40)).max(20).optional(), screen: z.object({
-    view: z.enum(["board", "mine", "calendar"]).optional(), filter: z.string().max(60).optional(),
-  }).strict().optional() }).strict().refine((input) => input.text !== "" || (input.attachments?.length ?? 0) > 0),
+  boardChat: z.object({ text: z.string().trim().max(5_000), attachments: z.array(z.string().max(40)).max(20).optional(),
+    screen: boardScreen.optional() }).strict().refine((input) => input.text !== "" || (input.attachments?.length ?? 0) > 0),
   file: z.object({ name: text(200).optional(), source: text(2_000).optional() }).strict(),
   use: z.object({ idea: z.string().max(40) }).strict(),
   keep: z.object({ keep: z.boolean() }).strict(),
@@ -133,6 +145,8 @@ export interface WebOptions {
   probe?(file: string): Promise<VideoShape | undefined>;
   /** Spec 021: one stored copy per content, removing files nothing uses, freeing and fetching back, «Сховище». */
   storage?: Storage | undefined;
+  /** Voice messages in the chats; absent: the page has no microphone. */
+  voices?: Pick<Voices, "ready" | "toPost" | "toBoard" | "retry"> | undefined;
   /** Spec 019: a person's chat with the space's agent about the board; absent: the board has no chat. */
   boardChat?: Pick<BoardChat, "ask" | "thinking" | "activity" | "stop" | "newSession" | "model" | "setModel"> | undefined;
 }
@@ -361,9 +375,10 @@ export class WebServer {
     const { board, views } = this.options;
     const space = await board.space(spaceId);
     const { chat, messages } = await board.boardChat(person, space.id);
+    const voices = await board.voicesOf(messages.map((message) => message.voice));
     const files = new Map((await board.materialsOf(messages.flatMap((message) => message.attachments))).map((material) => [material.id, material]));
     return { ok: true, ...(space.agents[0] === undefined ? {} : { agentId: space.agents[0] }),
-      messages: messages.map((message) => ({ ...message, authorName: views.nameOf(message.author, space),
+      messages: messages.map(({ voice, ...message }) => ({ ...message, authorName: views.nameOf(message.author, space), ...views.voice(voices.get(voice ?? "")),
         attachments: message.attachments.flatMap((materialId) => { const material = files.get(materialId);
           return material === undefined ? [] : [views.material(material, space)]; }) })),
       thinking: this.options.boardChat?.thinking(chat.id) === true, ...withActivity(this.options.boardChat?.activity(chat.id)),
@@ -410,13 +425,13 @@ export class WebServer {
     send(response, status, { ok: false, code, message: describe(code), ...(detail === undefined ? {} : { detail }), ...login });
   }
 
-  private async body<T>(request: IncomingMessage, schema: z.ZodType<T>): Promise<T> {
+  private async body<T>(request: IncomingMessage, schema: z.ZodType<T>, limit = JSON_LIMIT): Promise<T> {
     if (!(request.headers["content-type"] ?? "").startsWith("application/json")) throw new HttpError(415, "CONTENT_BAD_INPUT");
     const chunks: Buffer[] = [];
     let size = 0;
     for await (const chunk of request) {
       size += (chunk as Buffer).length;
-      if (size > JSON_LIMIT) throw new HttpError(413, "CONTENT_BAD_INPUT");
+      if (size > limit) throw new HttpError(413, "CONTENT_BAD_INPUT");
       chunks.push(chunk as Buffer);
     }
     let value: unknown;
@@ -432,6 +447,10 @@ export class WebServer {
     const [root, kind, itemId, sub, subId, subAction] = parts;
 
     if (root === "files" && get && kind !== undefined) return this.file(request, response, actor, kind, url.searchParams.has("download"));
+    if (root === "voices" && get && kind !== undefined) {
+      const voice = await board.voice(actor, kind);
+      return this.stream(request, response, this.options.files.path(voice.file), { "content-type": voice.mime });
+    }
     if (root !== "api") throw new HttpError(404, "CONTENT_NOT_FOUND");
 
     const spaceParam = url.searchParams.get("space") ?? "";
@@ -440,7 +459,7 @@ export class WebServer {
       const waiting = await board.waiting(actor);
       const me = actor.kind === "person" ? { email: actor.email, name: actor.name } : { email: "", name: actor.agentId };
       return send(response, 200, { ok: true, me, owner: board.isOwner(actor), ownerName: this.options.owner.name,
-        auth: this.options.signIn === undefined ? "local" : "google", waiting: waiting.length,
+        auth: this.options.signIn === undefined ? "local" : "google", voice: await this.options.voices?.ready() ?? false, waiting: waiting.length,
         spaces: await Promise.all(spaces.map(async (space) => views.space(space, (await board.role(space.id, actor)) ?? "member"))) });
     }
     if (kind === "board-chat" && (get || post)) {
@@ -448,6 +467,11 @@ export class WebServer {
       const chats = this.options.boardChat;
       if (chats === undefined) throw new HttpError(404, "CONTENT_NOT_FOUND");
       if (itemId === "model") return this.model(request, response, actor, await this.boardTarget(actor, spaceParam), post);
+      if (itemId === "voice" && post && this.options.voices !== undefined) {
+        const { screen, ...recorded } = await this.body(request, schemas.boardVoice, VOICE_LIMIT);
+        await this.options.voices.toBoard(actor, spaceParam, recorded, screen);
+        return send(response, 200, await this.boardChatView(actor, spaceParam));
+      }
       if (itemId !== undefined) throw new HttpError(404, "CONTENT_NOT_FOUND");
       if (get) return send(response, 200, await this.boardChatView(actor, spaceParam));
       const input = await this.body(request, schemas.boardChat);
@@ -549,6 +573,10 @@ export class WebServer {
       await board.updateChecklistItem(actor, itemId, await this.body(request, schemas.itemUpdate));
       return send(response, 200, { ok: true });
     }
+    if (kind === "voices" && post && itemId !== undefined && sub === "retry" && this.options.voices !== undefined) {
+      await this.options.voices.retry(actor, itemId);
+      return send(response, 200, { ok: true });
+    }
     if (kind === "upload" && post) return this.upload(request, response, url, actor);
     if (kind === "files" && get && itemId === undefined) {
       const { space } = await board.readSpace(spaceParam, actor);
@@ -603,6 +631,12 @@ export class WebServer {
           return send(response, 200, { ok: true, ...(await this.postView(itemId, actor)), notice });
         }
         await board.addComment(actor, itemId, input.text, input.forAgent, input.screen, input.attachments ?? []);
+        return send(response, 200, { ok: true, ...(await this.postView(itemId, actor)) });
+      }
+      if (post && sub === "voice" && this.options.voices !== undefined) {
+        if (actor.kind !== "person") throw new ContentError("CONTENT_ROLE_REQUIRED");
+        const { screen, ...recorded } = await this.body(request, schemas.postVoice, VOICE_LIMIT);
+        await this.options.voices.toPost(actor, itemId, recorded, screen);
         return send(response, 200, { ok: true, ...(await this.postView(itemId, actor)) });
       }
       if (post && sub === "action") {
@@ -775,12 +809,14 @@ export class WebServer {
     const material = await this.options.board.material(actor, materialId);
     if (material.freedAt !== null) throw new ContentError(material.elephantId !== null && material.source !== "" ? "CONTENT_FILE_FREED" : "CONTENT_FILE_GONE");
     if (material.elephantId !== null && request.headers.range === undefined) await this.options.board.touchFile(material.id);
-    const path = this.options.files.path(material.file);
+    return this.stream(request, response, this.options.files.path(material.file), { "content-type": material.mime,
+      "content-disposition": `${download ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(material.name)}` });
+  }
+
+  /** A stored file, whole or the asked range of it. */
+  private async stream(request: IncomingMessage, response: ServerResponse, path: string, type: Record<string, string>): Promise<void> {
     const size = (await stat(path)).size;
-    const headers: Record<string, string> = {
-      "content-type": material.mime, "accept-ranges": "bytes", "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff",
-      "content-disposition": `${download ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(material.name)}`,
-    };
+    const headers = { "accept-ranges": "bytes", "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff", ...type };
     const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range ?? "");
     if (range !== null && (range[1] !== "" || range[2] !== "")) {
       const start = range[1] === "" ? Math.max(0, size - Number(range[2])) : Number(range[1]);
