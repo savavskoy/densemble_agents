@@ -36,6 +36,8 @@ export interface MediaItem {
 }
 
 export interface Post {
+  /** Title of a network that has one (`NetworkCapabilities.title`, e.g. YouTube); never blank. */
+  title?: string;
   text: string;
   formats: FormatSpan[];
   links: LinkSpan[];
@@ -77,6 +79,8 @@ export interface MediaLimits {
 export interface NetworkCapabilities {
   network: Network;
   text: { maxChars: number; formats: readonly FormatType[]; links: boolean };
+  /** The network shows a separate, required title (YouTube); absent: it refuses one. */
+  title?: { maxChars: number };
   media: MediaLimits;
   history: HistorySource;
   stats: { source: HistorySource; metrics: readonly string[] };
@@ -95,7 +99,8 @@ export interface Account {
   options?: Readonly<Record<string, unknown>>;
 }
 
-export type PostState = "scheduled" | "publishing" | "published" | "failed" | "outcome_unknown" | "missed" | "cancelled";
+/** `handed_over`: the network took the content, but the owner has to finish publishing in its app (TikTok drafts). */
+export type PostState = "scheduled" | "publishing" | "published" | "handed_over" | "failed" | "outcome_unknown" | "missed" | "cancelled";
 
 /** The first comment of a published post (spec 017): `sending` is written before the network call, so it is sent once. */
 export type CommentState = "sending" | "added" | "failed" | "unknown";

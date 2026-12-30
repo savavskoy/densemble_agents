@@ -13,6 +13,9 @@ export const CALLBACK_HOST = "127.0.0.1";
 export const CALLBACK_PATH = "/callback";
 export const DEFAULT_CALLBACK_TIMEOUT_MS = 5 * 60_000;
 
+/** PKCE verifier: 43 characters both Google and TikTok accept. */
+export function newVerifier(): string { return randomBytes(32).toString("base64url"); }
+
 export function newState(): string { return randomBytes(24).toString("base64url"); }
 
 const PAGE = (text: string): string =>

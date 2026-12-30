@@ -3,7 +3,7 @@ import type { Post, PostVersion } from "../model/types.js";
 import { VERTICAL } from "../model/video.js";
 import type { ModuleJob, ModuleSchedule } from "../../core-api.js";
 import { socialCode, type SocialApi, type SocialOutcome, type SocialPostInput } from "../social.js";
-import { firstCommentOf, mediaOf, textOf, type Board } from "./board.js";
+import { firstCommentOf, mediaOf, textOf, titleOf, type Board } from "./board.js";
 import type { FileStore } from "./files.js";
 
 /** `social` gets the post this long before its time, so its own schedule publishes it on time (FR-020). */
@@ -58,15 +58,16 @@ export class Publisher {
   }
 
   /**
-   * The networks that are on; `network` is "manual" for those published by hand. `social` cannot publish vertical video
-   * yet (spec 018 FR-018: no such connection in this slice), so every network of a vertical video goes by hand.
+   * The networks that are on; `network` is "manual" for those published by hand. A vertical video's account names its
+   * network even without a connection, so it goes through `social` only when `social` has that account (spec 018 FR-018).
    */
   private async networks(post: Post): Promise<{ account: string; label: string; network: string }[]> {
     const space = await this.board.space(post.spaceId);
+    const connected = post.format === VERTICAL ? this.social()?.accounts() ?? [] : [];
     return post.targets.filter((target) => target.on).map((target) => {
       const account = space.accounts.find((item) => item.account === target.account);
       return { account: target.account, label: account?.label ?? target.account,
-        network: post.format === VERTICAL ? "manual" : account?.network ?? "manual" };
+        network: post.format === VERTICAL && !connected.some((item) => item.id === target.account && item.network === account?.network) ? "manual" : account?.network ?? "manual" };
     });
   }
 
@@ -94,19 +95,21 @@ export class Publisher {
 
   /**
    * What `social` gets for one network: that network's text and the shared media, or none for a text-only network
-   * (FR-042), and its first comment when `social` adds it there itself (spec 017).
+   * (FR-042), and its first comment when `social` adds it there itself (spec 017). A title goes only to a network that has one.
    */
-  async input(version: PostVersion, account: string): Promise<SocialPostInput> {
+  async input(version: PostVersion, account: string, vertical = false): Promise<SocialPostInput> {
     const media = mediaOf(version, account);
     const materials = await this.board.materialsOf(media.map((ref) => ref.materialId));
     const byId = new Map(materials.map((material) => [material.id, material]));
     const firstComment = this.socialComment(version, account);
+    const title = titleOf(version, account);
     return {
-      text: textOf(version, account), formats: [], links: [], ...(firstComment === "" ? {} : { firstComment }),
+      ...(title === "" ? {} : { title }), text: textOf(version, account), formats: [], links: [], ...(firstComment === "" ? {} : { firstComment }),
       media: media.map((ref) => {
         const material = byId.get(ref.materialId);
         if (material === undefined || (material.kind !== "photo" && material.kind !== "video")) throw new ContentError("CONTENT_MEDIA_INVALID");
-        return { kind: material.kind, path: this.files.path(material.file), ...(ref.alt === undefined ? {} : { alt: ref.alt }) };
+        return { kind: material.kind, path: this.files.path(material.file), ...(ref.alt === undefined ? {} : { alt: ref.alt }),
+          ...(vertical && material.duration !== null && material.duration > 0 ? { durationSeconds: material.duration } : {}) };
       }),
     };
   }
@@ -119,7 +122,7 @@ export class Publisher {
       if (item.network === "manual") continue;
       let result;
       try {
-        result = await social.check(item.account, await this.input(version, item.account), { workspace: this.files.root });
+        result = await social.check(item.account, await this.input(version, item.account, post.format === VERTICAL), { workspace: this.files.root });
       } catch (caught) {
         if (caught instanceof ContentError) throw caught;
         throw new ContentError("CONTENT_SOCIAL_REFUSED", `${item.label}: ${socialCode(caught) ?? "SOCIAL_FAILED"}`);
@@ -157,7 +160,7 @@ export class Publisher {
       if (item.network !== "manual" && social !== undefined) {
         try {
           const handed = await social.schedule({
-            account: item.account, post: await this.input(version, item.account), at: Math.max(post.at ?? 0, this.now() + 5_000),
+            account: item.account, post: await this.input(version, item.account, post.format === VERTICAL), at: Math.max(post.at ?? 0, this.now() + 5_000),
             by: "content", workspace: this.files.root,
           });
           await this.board.setTargetState(post.id, item.account, "handed", { socialId: handed.id });
@@ -213,6 +216,10 @@ export class Publisher {
       if (outcome.state === "published") {
         const comment = this.commentOutcome(outcome);
         if (comment !== "wait") await this.board.publishedBySocial(item.postId, item.account, outcome.url, comment);
+      } else if (outcome.state === "handed_over") {
+        // The video waits in the network's app (TikTok drafts): a person finishes there and marks it published here.
+        await this.board.setTargetState(item.postId, item.account, "due", { code: "CONTENT_HANDED_OVER" });
+        await this.handedOver(item.postId, item.account, item.socialId);
       } else if (outcome.state === "failed" || outcome.state === "outcome_unknown" || outcome.state === "missed" || outcome.state === "cancelled") {
         await this.board.setTargetState(item.postId, item.account, "failed", { code: outcome.code ?? "CONTENT_SOCIAL_REFUSED" });
         await this.failed(item.postId, item.account, item.socialId, outcome.state, outcome.code);
@@ -226,6 +233,15 @@ export class Publisher {
    */
   private commentOutcome(outcome: SocialOutcome): SocialOutcome["comment"] | "wait" {
     return outcome.comment === null || (outcome.comment.state !== "pending" && outcome.comment.state !== "sending") ? outcome.comment : "wait";
+  }
+
+  private async handedOver(postId: string, account: string, socialId: string): Promise<void> {
+    const post = await this.board.postById(postId);
+    if (post === undefined) return;
+    const space = await this.board.space(post.spaceId);
+    const label = space.accounts.find((item) => item.account === account)?.label ?? account;
+    await this.board.notice(post.spaceId, `content:handed-over:${postId}:${account}:${socialId}`,
+      `Дошка «${space.name}»: «${post.title}» (${label}). ${describe("CONTENT_HANDED_OVER")}`);
   }
 
   private async failed(postId: string, account: string, socialId: string, state: string, code: string | null): Promise<void> {

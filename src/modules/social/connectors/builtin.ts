@@ -9,6 +9,8 @@ import { fileExportStore, register as registerLinkedIn, type HttpFailure } from 
 import { register as registerTelegram, type ExportStore, type FloodStore } from "./telegram/index.js";
 import { register as registerThreads } from "./threads/index.js";
 import { register as registerInstagram } from "./instagram/index.js";
+import { register as registerYouTube } from "./youtube/index.js";
+import { register as registerTikTok } from "./tiktok/index.js";
 import type { ScheduledOperations } from "../core/operations.js";
 
 const entrySchema = z.object({
@@ -85,7 +87,7 @@ export function failureLog(path: string, report?: (code: string, metadata: Recor
 }
 
 /**
- * The module's own registries for one start: the four built-in networks and the Cloudflare R2 media store, with
+ * The module's own registries for one start: the built-in networks and the Cloudflare R2 media store, with
  * everything that must survive a restart kept under `dataPath` (never inside a workspace). Built per start, so a
  * second start (tests, reload) never hits "already registered".
  */
@@ -101,6 +103,8 @@ export function createBuiltinRegistries(dataPath: string, timing: Pick<Scheduled
   });
   registerThreads(networks, { ...timing, dataDir: join(dataPath, "tokens") });
   registerInstagram(networks, { ...timing, dataDir: join(dataPath, "tokens") });
+  registerYouTube(networks, timing);
+  registerTikTok(networks, { ...timing, dataDir: join(dataPath, "tokens") });
   registerLinkedIn(networks, {
     ...timing,
     exportStore: (env) => fileExportStore(join(dataPath, `linkedin-${env.account.id}.json`)),

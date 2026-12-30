@@ -33,8 +33,9 @@ through it; without it every post is published by hand.
 
 `reels` is optional too (spec 018, vertical videos): with it, video materials are probed (size, length) and
 the post's agent edits variants from the materials (`content_video_edit`), rendered by `reels` on this
-instance; without it a finished vertical video is uploaded by hand. Vertical videos are always published by
-hand for now: `social` cannot publish Shorts, Reels or TikTok yet.
+instance; without it a finished vertical video is uploaded by hand. A vertical video goes out through
+`social` on the networks whose accounts (same id and network) are there, otherwise by hand
+([details](../../../docs/features/short-video-publishing.md)).
 
 ### Settings (`modules.content.settings`)
 

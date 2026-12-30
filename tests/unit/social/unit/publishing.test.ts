@@ -19,6 +19,30 @@ describe("scheduling and publishing", () => {
     expect(h.chat).toHaveLength(0);
   });
 
+  it("a post the owner has to finish in the network's app is `handed_over`, told once with its text, and never sent again", async () => {
+    const h = createHarness({ behaviours: { main: { publish: async () => ({ status: "handed_over", remoteId: "d1", code: "SOCIAL_TIKTOK_IN_INBOX" }) } } });
+    const { post: { id } } = await h.invoke("social_schedule", { account: "main", post: post("my caption"), at: h.inMinutes(1) });
+    await h.schedule.advance(61_000);
+    expect(h.service.get(id)).toMatchObject({ state: "handed_over", code: "SOCIAL_TIKTOK_IN_INBOX", url: null });
+    expect(h.chat).toHaveLength(1);
+    expect(h.chat[0]!.text).toMatch(/Вхідних.*Підпис: my caption/);
+    h.restart();
+    await h.schedule.advance(600_000);
+    expect(h.connectors.get("main")!.publishCalls).toHaveLength(1);
+    expect((await h.invoke("social_reschedule", { id, at: h.inMinutes(5) })).code).toBe("SOCIAL_POST_NOT_CHANGEABLE");
+  });
+
+  it("a title is required where the network has one, refused elsewhere, and makes a different post", async () => {
+    const plain = createHarness();
+    expect((await plain.invoke("social_schedule", { account: "main", post: { title: "T", text: "a" }, at: plain.inMinutes(5) })).message).toContain("SOCIAL_TITLE_UNSUPPORTED");
+    const h = createHarness({ behaviours: { main: { caps: { title: { maxChars: 10 } } } } });
+    const send = (title?: string) => h.invoke("social_schedule", { account: "main", post: { text: "a", ...(title === undefined ? {} : { title }) }, at: h.inMinutes(5) });
+    expect((await send(" ")).message).toContain("SOCIAL_TITLE_MISSING");
+    expect((await send("One")).duplicate).toBe(false);
+    expect((await send("Two")).duplicate).toBe(false);
+    expect((await send("One")).duplicate).toBe(true);
+  });
+
   it("persists `publishing` before the network call", async () => {
     let seen = "";
     const h = createHarness({ behaviours: { main: { publish: async () => { seen = h.service.list({ limit: 5 })[0]!.state; return { status: "published", remoteId: "x" }; } } } });

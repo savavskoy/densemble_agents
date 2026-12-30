@@ -3,6 +3,8 @@ import type { Violation } from "./types.js";
 import { telegramReasons } from "../connectors/telegram/reasons.js";
 import { THREADS_REASONS } from "../connectors/threads/reasons.js";
 import { INSTAGRAM_REASONS } from "../connectors/instagram/reasons.js";
+import { YOUTUBE_REASONS } from "../connectors/youtube/reasons.js";
+import { TIKTOK_REASONS } from "../connectors/tiktok/reasons.js";
 import { linkedinReasons } from "../connectors/linkedin/reasons.js";
 import { r2Reasons } from "../media/r2/reasons.js";
 
@@ -36,6 +38,7 @@ const coreReasons: Readonly<Record<string, ModuleReason>> = {
   SOCIAL_CAPABILITY_UNSUPPORTED: r("Мережа не підтримує цієї можливості.", "Скористайтеся списком можливостей через social_accounts."),
   SOCIAL_PUBLISH_REJECTED: r("Мережа відхилила публікацію.", "Виправте вміст або доступ і заплануйте публікацію знову."),
   SOCIAL_OUTCOME_UNKNOWN: r("Невідомо, чи вийшла публікація: відповідь мережі не отримано.", "Перевірте мережу вручну; модуль не повторює відправку сам."),
+  SOCIAL_HANDED_OVER: r("Мережа прийняла вміст, але публікацію треба завершити в її застосунку.", "Відкрийте застосунок мережі та опублікуйте."),
   SOCIAL_INTERRUPTED: r("Densemble перезапустився під час публікації; результат невідомий.", "Перевірте мережу вручну; модуль не повторює відправку сам."),
   SOCIAL_MISSED: r("Час публікації минув, поки Densemble не працював.", "Скажіть агентові: опублікувати зараз, новий час або скасувати."),
   SOCIAL_HEALTH_TIMEOUT: r("Мережа не відповіла на перевірку вчасно.", "Перевірка повториться за розкладом; за потреби запустіть social_health пізніше."),
@@ -49,6 +52,9 @@ const coreReasons: Readonly<Record<string, ModuleReason>> = {
   // post violations (preview and scheduling)
   SOCIAL_POST_EMPTY: r("Публікація порожня: немає ні тексту, ні медіа.", "Додайте текст або медіа."),
   SOCIAL_TEXT_TOO_LONG: r("Текст довший за ліміт мережі.", "Скоротіть текст до ліміту."),
+  SOCIAL_TITLE_MISSING: r("Для цієї мережі потрібна назва.", "Додайте title."),
+  SOCIAL_TITLE_TOO_LONG: r("Назва довша за ліміт мережі.", "Скоротіть назву."),
+  SOCIAL_TITLE_UNSUPPORTED: r("Ця мережа не має окремої назви.", "Приберіть title або перенесіть його в текст."),
   SOCIAL_FORMAT_UNSUPPORTED: r("Мережа не підтримує цього форматування тексту.", "Приберіть форматування або замініть його."),
   SOCIAL_LINKS_UNSUPPORTED: r("Мережа не підтримує посилань у тексті.", "Приберіть посилання з тексту."),
   SOCIAL_SPAN_INVALID: r("Форматування або посилання виходить за межі тексту.", "Виправте початок і кінець фрагмента."),
@@ -73,7 +79,7 @@ const coreReasons: Readonly<Record<string, ModuleReason>> = {
 
 /** Fixed codes with Ukrainian cause and fix (FR-027): module codes plus every connector's and media store's table. */
 export const reasons: Readonly<Record<string, ModuleReason>> = {
-  ...telegramReasons, ...THREADS_REASONS, ...INSTAGRAM_REASONS, ...linkedinReasons, ...r2Reasons, ...coreReasons,
+  ...telegramReasons, ...THREADS_REASONS, ...INSTAGRAM_REASONS, ...YOUTUBE_REASONS, ...TIKTOK_REASONS, ...linkedinReasons, ...r2Reasons, ...coreReasons,
 };
 
 export const FALLBACK_REASON: ModuleReason = reasons["SOCIAL_CONNECTOR_ERROR"]!;

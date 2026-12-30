@@ -347,9 +347,9 @@ describe("temporary media removal", () => {
 const timing = { waitUntil: async () => undefined, deadline: () => ({ signal: new AbortController().signal, cancel: () => undefined }) };
 
 describe("module wiring", () => {
-  it("registers telegram, threads, instagram, linkedin and cloudflare-r2 and merges every reason table", () => {
+  it("registers every built-in network and cloudflare-r2 and merges every reason table", () => {
     const { networks, mediaStores } = createBuiltinRegistries(join(createHarness().root, "d"), timing);
-    expect(networks.networks()).toEqual(["instagram", "linkedin", "telegram", "threads"]);
+    expect(networks.networks()).toEqual(["instagram", "linkedin", "telegram", "threads", "tiktok", "youtube"]);
     expect(mediaStores.kinds()).toEqual(["cloudflare-r2"]);
     for (const code of ["SOCIAL_READY", "SOCIAL_TELEGRAM_BOT_NOT_ADMIN", "SOCIAL_THREADS_REFRESH_FAILED", "SOCIAL_INSTAGRAM_REFRESH_FAILED", "LINKEDIN_EXPORT_NOT_IMPORTED", "SOCIAL_MEDIA_STORE_CREDENTIALS_INVALID"]) {
       expect(reasons[code], code).toBeDefined();

@@ -13,6 +13,8 @@ import { showStatus } from "./status.js";
 import { setupTelegram } from "./telegram.js";
 import { setupThreads } from "./threads.js";
 import { setupInstagram } from "./instagram.js";
+import { setupYouTube } from "./youtube.js";
+import { setupTikTok } from "./tiktok.js";
 import { trustExport } from "./trust-export.js";
 import type { Output, Prompt, SetupDeps } from "./types.js";
 import { SetupAborted, SetupError } from "./types.js";
@@ -24,6 +26,8 @@ export const USAGE = `social-setup: підключення соцмереж мо
   social-setup telegram <accountId>        бот, канал і (за бажанням) читач історії
   social-setup threads <accountId>         вхід через браузер, довгий токен (поновлення = повторний запуск)
   social-setup instagram <accountId>       вхід через браузер у професійний обліковий запис, довгий токен
+  social-setup youtube <accountId>         вхід через браузер у Google, канал для завантаження відео
+  social-setup tiktok <accountId>          вхід через браузер у TikTok (чернетки або пряма публікація)
   social-setup linkedin <accountId>        вхід через браузер, person id, displayName
   social-setup r2                          ключі, endpoint і bucket тимчасового сховища
   social-setup trust-export <accountId> --file <архів.zip> --config <шлях>
@@ -35,7 +39,7 @@ export const USAGE = `social-setup: підключення соцмереж мо
   3. --config <шлях до config.local.json Densemble>: береться його secretsPath
 
 Інше:
-  --port <число>   фіксований локальний порт для threads/instagram/linkedin (за замовчуванням випадковий)
+  --port <число>   фіксований локальний порт для входу через браузер (за замовчуванням випадковий)
   --timeout <сек>  скільки чекати відповіді браузера (за замовчуванням 300)
   --callback-host <ім'я>  локальний DNS/hosts alias (для Threads і Instagram обов'язковий)
   --tls-cert <шлях> --tls-key <шлях>  довірений браузером TLS-сертифікат і ключ callback
@@ -126,7 +130,7 @@ export async function main(argv: readonly string[], context: MainEnv = {}): Prom
       });
       return 0;
     }
-    if (!["status", "telegram", "threads", "instagram", "linkedin", "r2"].includes(args.command)) throw new SetupError(`Невідома команда ${args.command}. Див. --help.`);
+    if (!["status", "telegram", "threads", "instagram", "youtube", "tiktok", "linkedin", "r2"].includes(args.command)) throw new SetupError(`Невідома команда ${args.command}. Див. --help.`);
     const located = await locate({ secretsFlag: args.secrets, configFlag: args.config, env: context.env ?? process.env, cwd: context.cwd ?? process.cwd() });
     const ignored = await (context.gitCheck ?? gitCheckIgnore)(located.secretsPath);
     if (ignored === "not-ignored") out.warn("Увага: файл секретів лежить у git-репозиторії й не ігнорується (.gitignore). Не комітьте його.");
@@ -149,6 +153,8 @@ export async function main(argv: readonly string[], context: MainEnv = {}): Prom
       case "telegram": await setupTelegram(deps, args.accountId); break;
       case "threads": await setupThreads(deps, args.accountId); break;
       case "instagram": await setupInstagram(deps, args.accountId); break;
+      case "youtube": await setupYouTube(deps, args.accountId); break;
+      case "tiktok": await setupTikTok(deps, args.accountId); break;
       case "linkedin": await setupLinkedIn(deps, args.accountId); break;
       default: await setupR2(deps);
     }

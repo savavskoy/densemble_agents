@@ -41,7 +41,7 @@ type Column = "drafts" | "work" | "ready" | "approved" | "scheduled" | "comment"
 // "ready" (approval) exists only in a team space; "approved" is the Planning queue («Черга планування»).
 type PublishState = null | "waiting" | "handed" | "due" | "missed" | "failed";
 // waiting: scheduled, not yet due; handed: given to `social`, waiting for its outcome;
-// due: time came, publish by hand; missed: time passed while Densemble was off; failed: `social` failed (cause in code/cause).
+// due: time came, publish by hand (code CONTENT_HANDED_OVER: the video already waits in the network's app); missed: time passed while Densemble was off; failed: `social` failed (cause in code/cause).
 
 interface SpaceInfo {
   id: string; name: string; kind: "simple" | "team";

@@ -37,7 +37,7 @@ const SNAPSHOT_TIMEOUT_MS = 45_000;
 const SNAPSHOT_RETRY_MS = 15 * 60_000;
 const SNAPSHOT_MAX_RETRIES = 2;
 const SNAPSHOT_RECONCILE_MS = 8 * DAY_MS;
-const RETRYABLE = new Set(["SOCIAL_NETWORK_UNREACHABLE", "SOCIAL_TELEGRAM_READER_FLOOD_WAIT", "SOCIAL_THREADS_RATE_LIMITED", "SOCIAL_INSTAGRAM_RATE_LIMITED", "SOCIAL_TELEGRAM_RATE_LIMITED"]);
+const RETRYABLE = new Set(["SOCIAL_NETWORK_UNREACHABLE", "SOCIAL_TELEGRAM_READER_FLOOD_WAIT", "SOCIAL_THREADS_RATE_LIMITED", "SOCIAL_INSTAGRAM_RATE_LIMITED", "SOCIAL_YOUTUBE_RATE_LIMITED", "SOCIAL_TIKTOK_RATE_LIMITED", "SOCIAL_TELEGRAM_RATE_LIMITED"]);
 const FIRST_HEALTH_DELAY_MS = 60_000;
 export const NOTICES_KEY = "notices";
 const NOTICE_FIRST_RETRY_MS = 30_000;
@@ -104,10 +104,11 @@ const sha = (value: unknown): string => createHash("sha256").update(JSON.stringi
 
 /** D3: hash of (account, content, time). Media enter by content hash, so a renamed copy is the same post. */
 export function idempotencyKey(account: string, post: Post, dueAt: number): string {
-  // The first comment joins the key only when there is one, so keys of posts without one stay as they were.
+  // The first comment and the title join the key only when present, so keys of posts without them stay as they were.
   return sha([account, post.text, post.formats, post.links,
     post.media.map((item) => [item.kind, item.sha256, item.durationSeconds ?? null, item.alt ?? null]), dueAt,
-    ...(post.firstComment === undefined ? [] : [post.firstComment])]);
+    ...(post.firstComment === undefined ? [] : [post.firstComment]),
+    ...(post.title === undefined ? [] : [{ title: post.title }])]);
 }
 
 export class SocialService {
@@ -307,7 +308,8 @@ export class SocialService {
       media.push(await inspectMedia({ kind: item.kind, path: item.path, alt: item.alt, durationSeconds: item.durationSeconds }, workspace, anywhere));
     }
     const comment = input.firstComment?.trim() ?? "";
-    return { text: input.text, formats: input.formats, links: input.links, media, ...(comment === "" ? {} : { firstComment: comment }) };
+    const title = input.title?.trim() ?? "";
+    return { ...(title === "" ? {} : { title }), text: input.text, formats: input.formats, links: input.links, media, ...(comment === "" ? {} : { firstComment: comment }) };
   }
 
   /** FR-008: network-agnostic check for other modules and abilities; never schedules or publishes. */
@@ -564,6 +566,7 @@ export class SocialService {
   private settle(outcome?: PublishOutcome, error?: unknown): Final {
     if (outcome === undefined) return { to: "outcome_unknown", code: codeOf(error, "SOCIAL_OUTCOME_UNKNOWN") }; // thrown: unknowable
     if (outcome.status === "published") return { to: "published", code: null, remoteId: outcome.remoteId, ...(outcome.url === undefined ? {} : { url: outcome.url }) };
+    if (outcome.status === "handed_over") return { to: "handed_over", remoteId: outcome.remoteId, code: FIXED_CODE.test(outcome.code) ? outcome.code : "SOCIAL_HANDED_OVER" };
     if (outcome.status === "rejected") return { to: "failed", code: FIXED_CODE.test(outcome.code) ? outcome.code : "SOCIAL_PUBLISH_REJECTED" };
     return { to: "outcome_unknown", code: FIXED_CODE.test(outcome.code) ? outcome.code : "SOCIAL_OUTCOME_UNKNOWN" };
   }
@@ -703,6 +706,8 @@ export class SocialService {
     switch (state) {
       case "failed": text = `Не вдалося опублікувати ${record.id}: ${label}. ${code}: ${describe(code)}`; break;
       case "outcome_unknown": text = `Невідомо, чи вийшла публікація ${record.id}: ${label}. ${code}: ${describe(code)} Повторно не надсилатиму.`; break;
+      case "handed_over": text = `Відео ${record.id} передано, але завершити публікацію маєте ви: ${label}. ${describe(code)}` +
+        (record.post.text === "" ? "" : ` Підпис: ${record.post.text}`); break;
       case "missed": text = `Час публікації ${record.id} минув, поки Densemble не працював: ${label}, було ${this.formatTime(record.dueAt)}. ` +
         "Скажіть агентові: опублікувати зараз, новий час (social_reschedule) або скасувати (social_cancel)."; break;
       default: return;

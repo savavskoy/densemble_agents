@@ -6,6 +6,7 @@ import type {
 
 /** The network's view of a post, shown by the preview (FR-007). Connectors only restructure; HTML is built by the core. */
 export interface RenderedPost {
+  title?: string;
   text: string;
   formats: FormatSpan[];
   links: LinkSpan[];
@@ -17,10 +18,12 @@ export interface RenderedPost {
 /**
  * Result of a publish attempt. `rejected`: the network definitely did not publish (post becomes `failed`).
  * `unknown`: sent but no certain answer (post becomes `outcome_unknown`, never resent).
+ * `handed_over`: the network took the content, but only the owner can finish publishing in its app; `code` says how.
  * A thrown error counts as `unknown`.
  */
 export type PublishOutcome =
   | { status: "published"; remoteId: string; url?: string }
+  | { status: "handed_over"; remoteId: string; code: string }
   | { status: "rejected"; code: string }
   | { status: "unknown"; code: string };
 

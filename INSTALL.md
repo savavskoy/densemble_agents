@@ -336,7 +336,7 @@ entry under `modules` in `HOME_DIR/instance/config.json`.
 | Module | What it gives the person | What it needs | In Docker |
 |---|---|---|---|
 | [`content`](#content-board-content) | a board in the browser from ideas to scheduled posts, shared with their agents | nothing extra | yes; one more compose file |
-| [`social`](#social-networks-social) | agents preview, schedule and publish posts to Telegram channels, Threads, Instagram, LinkedIn | a bot or developer app for each network | Telegram: yes; the others need a login outside the container |
+| [`social`](#social-networks-social) | agents preview, schedule and publish posts to Telegram channels, Threads, Instagram, YouTube, TikTok, LinkedIn | a bot or developer app for each network | Telegram: yes; the others need a login outside the container |
 | [`recordings`](#recordings-recordings) | calls, lectures and meetings put into a folder become text, recognised locally | about 2 GB of disk for models, about 2.6 GB of free memory | yes, on the processor only |
 | [`reels`](#reels-reels) | short vertical videos with subtitles, cut from their long ones | `recordings` | yes |
 | [`git-sync`](#git-sync-git-sync) | a workspace kept in step with a GitHub repository | a repository, a deploy key | yes |

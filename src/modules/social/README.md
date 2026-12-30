@@ -5,7 +5,7 @@ health). Built only on the module SDK (`../core-api.js`); no personal data, acco
 live in the code. Spec 010.
 
 Status: implemented with offline tests; live OAuth, real network posts, R2 and owner-export acceptance remain. Contains the shared model,
-durable scheduling, preview, health, archive and statistics exports, export imports, the Telegram/Threads/Instagram/LinkedIn
+durable scheduling, preview, health, archive and statistics exports, export imports, the Telegram/Threads/Instagram/YouTube/TikTok/LinkedIn
 connectors, Cloudflare R2 media storage, setup CLI and public API.
 
 ## Requirements
@@ -24,7 +24,8 @@ In `config.local.json`, then `make restart`:
 ### Settings (`modules.social.settings`)
 
 - `accounts[]`: `id`, `network`, `displayName`, `permittedAgents[]` (persona ids), `options` (network-specific, non-secret;
-  Telegram reads `options.channel` first, then the stored secret `<id>_channel`). An account whose network has no
+  Telegram reads `options.channel` first, then the stored secret `<id>_channel`; YouTube and TikTok:
+  [YouTube and TikTok](../../../docs/features/short-video-publishing.md)). An account whose network has no
   connector is `not_configured`; the others are unaffected. The owner's own laptop
   session (`agentId` `owner-local`) can use every account.
 - `mediaStore`: `{ kind, options }` for networks that fetch media by link; kind is looked up in the media store
@@ -41,10 +42,10 @@ results, errors, logs or workspace exports. Token/session persistence stays in g
 ### Background work and optional dependencies
 
 All timers go through the core scheduler: publishing, health checks, a daily token renewal per account
-(Threads, Instagram), and metrics snapshots at +1h/+1d/+7d for posts published on networks with live statistics. The module
+(Threads, Instagram, TikTok), and metrics snapshots at +1h/+1d/+7d for posts published on networks with live statistics. The module
 declares `optionalRequires: ["analytics"]`: when that module provides `shorten(url, postId)` links are replaced
 with tracked links; otherwise they go out unchanged and results carry the warning `links_not_tracked`.
-Instagram (spec 017) publishes feed posts only (one photo or a carousel; no Reels, Stories or single video yet).
+Instagram (spec 017) publishes one photo, one video (as a Reel) or a carousel; no Stories.
 Its photos must be JPEG, so the core converts PNG/WebP to JPEG in its own copy for networks that declare
 `media.convertPhotos`. A post may carry `firstComment`, which the core publishes once, right after the post, on
 networks that declare `firstComment` (Instagram now); other networks refuse it at the check, and `social_posts`
@@ -54,7 +55,7 @@ state under the module data path.
 
 ### Setup and acceptance
 
-Secrets are entered only on the owner's computer with `social-setup <telegram|threads|instagram|linkedin> <accountId>` or
+Secrets are entered only on the owner's computer with `social-setup <telegram|threads|instagram|youtube|tiktok|linkedin> <accountId>` or
 `social-setup r2` (never in chat); `social-setup status` shows what is present, `social_health` is the next step.
 `social-setup` is `npm run social-setup -- <command>` from the Densemble folder (after `npm run build`).
 The secrets file is `--secrets`, then `DENSEMBLE_SECRETS`, then `secretsPath` of `--config`.
@@ -69,9 +70,10 @@ npm run social-setup -- status --config /absolute/path/to/config.local.json
 
 `status` is offline and reveals only secret names/expiry; `social_health` makes live provider requests.
 The owner runs interactive setup in a private terminal, never through an agent shell or chat.
-Threads/Instagram/LinkedIn use browser OAuth, not pasted access tokens. Threads and Instagram require a locally mapped
+Threads/Instagram/YouTube/TikTok/LinkedIn use browser OAuth, not pasted access tokens. Threads and Instagram require a locally mapped
 hostname and browser-trusted HTTPS certificate (`--callback-host`, `--tls-cert`, `--tls-key`, fixed
-`--port`); the callback still binds only to loopback. LinkedIn can use its registered loopback URI.
+`--port`); the callback still binds only to loopback. LinkedIn, YouTube
+and TikTok use a plain loopback address.
 
 Credential setup atomically merges `modules.social` into `secrets.local.json` with mode `0600`;
 it rejects concurrent writes/symlinks and prints account/media settings for manual application.
@@ -90,7 +92,7 @@ Live acceptance is deliberately separate and must not be reported passed from fa
 
 ```text
 model/          post, accounts, capabilities, reason codes (Ukrainian cause and fix)
-connectors/     shared connector contract, registry and Telegram/Threads/Instagram/LinkedIn
+connectors/     shared connector contract, registry, one folder per network, file upload
 media/          MediaStore contract, R2 implementation and in-memory test store
 core/           store (SQLite), state machine, scheduler glue, health, archive/statistics exports
 preview/        standalone HTML preview renderer

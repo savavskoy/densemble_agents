@@ -98,7 +98,7 @@ Optional features, all in this repository and all off until you turn them on:
 | Module | What it does for you | What it needs |
 |---|---|---|
 | [Content board](src/modules/content/README.md) (`content`) | a board in your browser from ideas to scheduled posts, where you and your agents write, edit and approve together | nothing extra on your own computer; a [server and Google sign-in](src/modules/content/DEPLOY.md) for a team |
-| [Social networks](src/modules/social/README.md) (`social`) | agents preview, schedule and publish posts to Telegram channels, Threads, Instagram and LinkedIn | a bot or developer app for each network |
+| [Social networks](src/modules/social/README.md) (`social`) | agents preview, schedule and publish posts to Telegram channels, Threads, Instagram, YouTube, TikTok and LinkedIn | a bot or developer app for each network |
 | [Recordings](docs/user-guide/recordings.md) (`recordings`) | calls, lectures and meetings saved into a folder become text on your computer | speech models, about 2 GB of disk |
 | [Reels](src/modules/reels/README.md) (`reels`) | cuts short vertical videos with subtitles from your long ones | the recordings module |
 | [Git sync](docs/user-guide/git-sync.md) (`git-sync`) | keeps a workspace in step with a GitHub repository, so people and agents edit the same files | a repository and a deploy key |

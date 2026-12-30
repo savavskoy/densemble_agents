@@ -66,11 +66,12 @@ describe("instagram capabilities and checks", () => {
     expect(checkAgainst(post("x", [photo(1, { mimeType: "image/gif" })]), INSTAGRAM_CAPABILITIES).map((v) => v.code)).toEqual(["SOCIAL_MEDIA_TYPE_UNSUPPORTED"]);
   });
 
-  it("refuses text only and a single video, accepts a photo and a carousel with a video", () => {
+  it("refuses text only, accepts a photo, a Reel and a carousel with a short video", () => {
     const { connector } = setup();
     expect(codes(connector, post("hi"))).toEqual(["SOCIAL_INSTAGRAM_MEDIA_REQUIRED"]);
-    expect(codes(connector, post("v", [video()]))).toEqual(["SOCIAL_INSTAGRAM_SINGLE_VIDEO"]);
-    expect(connector.validate(post("v", [video()]))[0]!.message).toMatch(/Reels.*карусель з фото/);
+    expect(codes(connector, post("v", [video({ durationSeconds: 180 })]))).toEqual([]);
+    expect(checkAgainst(post("v", [video({ durationSeconds: 901 })]), INSTAGRAM_CAPABILITIES).map((v) => v.code)).toEqual(["SOCIAL_MEDIA_TOO_LONG"]);
+    expect(codes(connector, post("c", [photo(1), video({ durationSeconds: 61 })]))).toEqual(["SOCIAL_INSTAGRAM_CAROUSEL_VIDEO_TOO_LONG"]);
     expect(codes(connector, post("p", [photo(1)]))).toEqual([]);
     expect(codes(connector, post("c", [photo(1), video({ durationSeconds: 10 })]))).toEqual([]);
   });
@@ -135,6 +136,17 @@ describe("instagram publishing", () => {
     const order = api.calls.map((c) => c.path);
     expect(order.indexOf("/u1/content_publishing_limit")).toBeLessThan(order.indexOf("/u1/media"));
     expect(store.size).toBe(0);
+  });
+
+  it("publishes a single video as a Reel shown in the feed too, once it is processed", async () => {
+    const { api, connector } = setup();
+    api.statusSequence["c1"] = ["IN_PROGRESS", "FINISHED"];
+    expect(await connector.publish(post("reel", [video({ durationSeconds: 44 })]), "k")).toMatchObject({ status: "published", remoteId: "post1" });
+    const [create] = creates(api);
+    expect(Object.fromEntries(create!.params)).toMatchObject({ media_type: "REELS", caption: "reel", share_to_feed: "true" });
+    expect(create!.params.has("image_url")).toBe(false);
+    expect(create!.params.get("video_url")).toMatch(/^memory:/);
+    expect(api.calls.filter((c) => c.path === "/c1")).toHaveLength(2);
   });
 
   it("builds a carousel: children first (video waits), caption only on the carousel, then publishes", async () => {
@@ -228,7 +240,7 @@ describe("instagram publishing", () => {
   it("refuses invalid or unconverted posts before any request", async () => {
     const { api, connector } = setup();
     expect(await connector.publish(post("x"), "a")).toEqual({ status: "rejected", code: "SOCIAL_POST_INVALID" });
-    expect(await connector.publish(post("x", [video()]), "b")).toEqual({ status: "rejected", code: "SOCIAL_POST_INVALID" });
+    expect(await connector.publish(post("x", [video({ durationSeconds: 2 })]), "b")).toEqual({ status: "rejected", code: "SOCIAL_POST_INVALID" });
     expect(await connector.publish(post("x", [photo(1, { mimeType: "image/png" })]), "c")).toEqual({ status: "rejected", code: "SOCIAL_POST_INVALID" });
     expect(api.calls).toHaveLength(0);
   });

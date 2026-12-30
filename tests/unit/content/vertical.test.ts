@@ -165,7 +165,41 @@ describe("vertical video rules (spec 018)", () => {
     expect((await h.board.post(SASHA, post.id)).materials.map((material) => material.name)).toEqual(["final.mp4"]);
   });
 
-  it("hands nothing to social: every network of a vertical video is published by hand", async () => {
+  it("goes through social on the networks social has, and by hand on the others", async () => {
+    const h = await harness();
+    const space = await videoSpace(h);
+    const account = (id: string, network: string) => ({ id, network, displayName: id, permittedAgents: [], firstComment: false });
+    // `ig` in social is another network: the names alone do not connect them.
+    h.social.accountList = [account("yt", "youtube"), account("tt", "tiktok"), account("ig", "telegram")];
+    const { idea, post } = await verticalDraft(h, space.id);
+    await h.board.takeIntoWork(OWNER, post.id);
+    const video = await upload(h, OWNER, idea.id, "final.mp4", { width: 1080, height: 1920, duration: 44 });
+    await h.board.writeVersion(OWNER, post.id, { media: [{ materialId: video.id }], expectedVersion: 1 });
+    await h.board.submit(OWNER, post.id, true);
+    await h.board.schedule(OWNER, post.id, h.clock.now + 3_600_000);
+    expect(h.social.checked.map((item) => [item.account, item.post.title, item.post.text, item.post.media[0]?.durationSeconds])).toEqual([
+      ["yt", "My agent writes my scripts", "Description", 44], ["tt", undefined, "Caption TT", 44]]);
+    const job = h.schedule.take(`post:${post.id}`);
+    h.clock.now = job.dueAt;
+    await h.publisher.due(job);
+    const states = async () => (await h.board.post(OWNER, post.id)).post.targets.map((target) => [target.account, target.state, target.code]);
+    expect(await states()).toEqual([["yt", "handed", null], ["ig", "due", null], ["tt", "handed", null]]);
+    await h.deliver();
+    h.sent.length = 0;
+    // TikTok holds the draft: a person finishes in the app, and the board says so once.
+    h.social.outcomesById.set("sp-1", { ...h.social.outcomesById.get("sp-1")!, state: "published", url: "https://youtu.be/x" });
+    h.social.outcomesById.set("sp-2", { ...h.social.outcomesById.get("sp-2")!, state: "handed_over", code: "SOCIAL_TIKTOK_IN_INBOX" });
+    await h.publisher.pollOutcomes();
+    await h.publisher.pollOutcomes();
+    await h.deliver();
+    expect(await states()).toEqual([["yt", "published", null], ["ig", "due", null], ["tt", "due", "CONTENT_HANDED_OVER"]]);
+    expect(h.sent).toHaveLength(1);
+    expect(h.sent[0]!.text).toMatch(/застосунку мережі/);
+    await h.board.markPublished(OWNER, post.id, "tt");
+    expect((await h.board.markPublished(OWNER, post.id, "ig")).column).toBe("published");
+  });
+
+  it("hands nothing to social without its accounts: every network of a vertical video is published by hand", async () => {
     const h = await harness();
     const space = await videoSpace(h);
     const { idea, post } = await verticalDraft(h, space.id);

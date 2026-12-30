@@ -8,11 +8,14 @@ const SPECS: Readonly<Record<string, Spec>> = {
   telegram: { required: ["bot_token", "channel"], optional: ["reader_api_id", "reader_api_hash", "reader_session"], command: "telegram" },
   threads: { required: ["access_token", "user_id", "token_issued_at", "token_expires_at"], optional: ["app_id", "app_secret"], command: "threads", expiry: "token_expires_at" },
   instagram: { required: ["access_token", "user_id", "token_issued_at", "token_expires_at", "account_type"], optional: ["app_id", "app_secret"], command: "instagram", expiry: "token_expires_at" },
+  youtube: { required: ["youtube_refresh_token", "client_id", "client_secret", "channel_id"], optional: ["refresh_expires_at"], command: "youtube" },
+  tiktok: { required: ["tiktok_refresh_token", "client_key", "client_secret", "open_id", "scope"], optional: [], command: "tiktok" },
   linkedin: { required: ["access_token", "person_id"], optional: ["expires_at", "client_id", "client_secret"], command: "linkedin", expiry: "expires_at" },
 };
 const DAY_MS = 86_400_000;
 /** One unmistakable secret per network, used to guess accounts from names alone. */
-const MARKERS: Readonly<Record<string, string>> = { bot_token: "telegram", token_expires_at: "threads", person_id: "linkedin", account_type: "instagram" };
+const MARKERS: Readonly<Record<string, string>> = { bot_token: "telegram", token_expires_at: "threads", person_id: "linkedin", account_type: "instagram",
+  youtube_refresh_token: "youtube", tiktok_refresh_token: "tiktok" };
 /** Instagram stores every Threads secret name too, so its own marker wins over Threads'. */
 const OVERRIDES: Readonly<Record<string, string>> = { account_type: "instagram" };
 

@@ -6,12 +6,12 @@ const reconnect = "Повторіть підключення Instagram кома�
 /** Instagram-specific fixed codes (Ukrainian cause and fix), merged into the shared reasons table. */
 export const INSTAGRAM_REASONS: Readonly<Record<string, ModuleReason>> = {
   SOCIAL_INSTAGRAM_MEDIA_REQUIRED: r("Instagram не публікує дописів без фото або відео.", "Додайте хоча б одне фото."),
-  SOCIAL_INSTAGRAM_SINGLE_VIDEO: r("Одне відео в Instagram — це Reels, поки не підтримується.", "Додайте його в карусель з фото."),
   SOCIAL_INSTAGRAM_TOO_MANY_HASHTAGS: r("У підписі Instagram більше 30 хештегів.", "Залиште не більше 30 хештегів."),
   SOCIAL_INSTAGRAM_TOO_MANY_MENTIONS: r("У підписі Instagram більше 20 згадок (@).", "Залиште не більше 20 згадок."),
   SOCIAL_INSTAGRAM_ASPECT_RATIO: r("Пропорції фото виходять за межі Instagram (від 4:5 до 1.91:1); обрізати фото модуль не буде.", "Обріжте фото до пропорцій від 4:5 (вертикальне) до 1.91:1 (горизонтальне)."),
   SOCIAL_INSTAGRAM_ALT_TOO_LONG: r("Опис фото для Instagram перевищує 1000 символів.", "Скоротіть альтернативний опис до 1000 символів."),
-  SOCIAL_INSTAGRAM_VIDEO_TOO_SHORT: r("Відео в каруселі Instagram коротше за 3 секунди.", "Візьміть відео від 3 до 60 секунд."),
+  SOCIAL_INSTAGRAM_VIDEO_TOO_SHORT: r("Відео для Instagram коротше за 3 секунди.", "Візьміть відео від 3 секунд."),
+  SOCIAL_INSTAGRAM_CAROUSEL_VIDEO_TOO_LONG: r("Відео в каруселі Instagram довше за 60 секунд.", "Скоротіть відео або опублікуйте його окремо: одне відео виходить як Reels."),
   SOCIAL_INSTAGRAM_CONTAINER_FAILED: r("Instagram не зміг обробити фото або відео публікації.", "Перевірте формат, розмір, пропорції й тривалість медіа і спробуйте інший файл."),
   SOCIAL_INSTAGRAM_PROCESSING_TIMEOUT: r("Instagram не завершив обробку медіа за відведений час; публікацію не виконано.", "Заплануйте публікацію знову; для відео спробуйте менший файл."),
   SOCIAL_INSTAGRAM_RATE_LIMITED: r("Instagram обмежив кількість запитів або публікацій (до 50 публікацій за добу).", "Зачекайте і заплануйте публікацію знову."),

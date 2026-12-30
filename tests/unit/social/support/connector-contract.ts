@@ -4,7 +4,6 @@ import { checkAgainst } from "../../../../src/modules/social/core/check.js";
 import type { Post } from "../../../../src/modules/social/model/types.js";
 
 const FIXED = /^[A-Z][A-Z0-9_]{0,95}$/;
-const textPost = (text: string): Post => ({ text, formats: [], links: [], media: [] });
 
 export interface ContractOptions {
   /** Strings that must never appear in anything the connector returns (credential values used in the test). */
@@ -13,10 +12,13 @@ export interface ContractOptions {
   idempotentRepeat?: boolean;
   /** Codes the network's own `validate` may give a plain text post (Instagram needs media). */
   textOnlyViolations?: readonly string[];
+  /** The network requires a title (YouTube). */
+  titled?: boolean;
 }
 
 /** Every connector must pass this suite (FR-002, FR-003, SC-006). */
 export function connectorContract(name: string, make: () => Connector, options: ContractOptions = {}): void {
+  const textPost = (text: string): Post => ({ ...(options.titled === true ? { title: "Title" } : {}), text, formats: [], links: [], media: [] });
   describe(`connector contract: ${name}`, () => {
     it("declares capabilities for its own network", () => {
       const connector = make();

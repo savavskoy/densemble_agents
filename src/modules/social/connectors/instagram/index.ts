@@ -55,8 +55,8 @@ export const INSTAGRAM_CAPABILITIES: NetworkCapabilities = {
     maxItems: 20, maxPhotos: 20, maxVideos: 20, allowMix: true, // one photo, or a carousel of 2..20 photos and videos
     photoMimeTypes: ["image/jpeg"], convertPhotos: { from: ["image/png", "image/webp"], to: "image/jpeg" },
     videoMimeTypes: ["video/mp4", "video/quicktime"],
-    // Carousel video limits are not confirmed by the docs: the safe side until the first live account (plan 017).
-    maxPhotoBytes: 8 * 1024 * 1024, maxVideoBytes: 300 * 1024 * 1024, maxVideoSeconds: 60, needsPublicUrl: true,
+    // Docs, Reel specifications: 3 seconds to 15 minutes, 300 MB. Carousel videos are kept shorter (see validate).
+    maxPhotoBytes: 8 * 1024 * 1024, maxVideoBytes: 300 * 1024 * 1024, maxVideoSeconds: 900, needsPublicUrl: true,
   },
   firstComment: { maxChars: 2200 },
   history: "network",
@@ -70,6 +70,7 @@ const HASHTAG = /(?<![\p{L}\p{N}_/&#])#[\p{L}\p{N}_]+/gu;
 const MENTION = /(?<![\p{L}\p{N}_.@])@[A-Za-z0-9._]+/gu;
 const MIN_RATIO = 4 / 5;
 const MAX_RATIO = 1.91;
+const CAROUSEL_VIDEO_SECONDS = 60;
 const RATIO_SLACK = 0.001; // a pixel of rounding, e.g. 1080x1351
 
 const violation = (code: string, detail?: string): Violation =>
@@ -114,11 +115,10 @@ class InstagramConnector implements Connector {
 
   capabilities(): NetworkCapabilities { return INSTAGRAM_CAPABILITIES; }
 
-  /** Feed posts only: one photo or a carousel. Type, size and text length stay with the generic check. */
+  /** One photo, one video (a Reel) or a carousel. Type, size and text length stay with the generic check. */
   validate(post: Post): Violation[] {
     const found: Violation[] = [];
     if (post.media.length === 0) found.push(violation("SOCIAL_INSTAGRAM_MEDIA_REQUIRED"));
-    if (post.media.length === 1 && post.media[0]!.kind === "video") found.push(violation("SOCIAL_INSTAGRAM_SINGLE_VIDEO"));
     const hashtags = post.text.match(HASHTAG)?.length ?? 0;
     if (hashtags > 30) found.push(violation("SOCIAL_INSTAGRAM_TOO_MANY_HASHTAGS", `${hashtags}/30`));
     const mentions = post.text.match(MENTION)?.length ?? 0;
@@ -134,6 +134,10 @@ class InstagramConnector implements Connector {
       if (item.kind === "video" && item.durationSeconds !== undefined && item.durationSeconds < 3) {
         found.push(violation("SOCIAL_INSTAGRAM_VIDEO_TOO_SHORT", `#${index + 1} ${item.durationSeconds}`));
       }
+      // Not confirmed by the docs for carousels: the safe side (plan 017).
+      if (item.kind === "video" && post.media.length > 1 && item.durationSeconds !== undefined && item.durationSeconds > CAROUSEL_VIDEO_SECONDS) {
+        found.push(violation("SOCIAL_INSTAGRAM_CAROUSEL_VIDEO_TOO_LONG", `#${index + 1} ${item.durationSeconds}/${CAROUSEL_VIDEO_SECONDS}`));
+      }
     });
     return found;
   }
@@ -142,6 +146,7 @@ class InstagramConnector implements Connector {
     const notes: string[] = [];
     if (post.formats.length > 0) notes.push("Instagram не підтримує форматування тексту: воно буде відкинуто.");
     if (post.links.length > 0 || URL_IN_TEXT.test(post.text)) notes.push("Посилання в підписі Instagram не клікабельні: адреса піде звичайним текстом.");
+    if (post.media.length === 1 && post.media[0]!.kind === "video") notes.push("Одне відео виходить як Reels і показується також у стрічці.");
     if (post.media.length > 1) notes.push("Карусель Instagram обрізається до пропорцій першого елемента; текст стане підписом каруселі.");
     const converted = INSTAGRAM_CAPABILITIES.media.convertPhotos!.from;
     if (post.media.some((item) => item.kind === "photo" && converted.includes(item.mimeType))) {
@@ -312,7 +317,8 @@ class InstagramConnector implements Connector {
 
     if (post.media.length === 1) {
       const item = post.media[0]!;
-      const id = await createId({ image_url: urls[0], caption, alt_text: item.alt });
+      const id = await createId(item.kind === "video" ? { media_type: "REELS", video_url: urls[0], caption, share_to_feed: "true" }
+        : { image_url: urls[0], caption, alt_text: item.alt });
       await this.waitFinished(id, token, deadline);
       return id;
     }

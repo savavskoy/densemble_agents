@@ -91,11 +91,12 @@ export function renderPreviewHtml(input: PreviewInput): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Попередній перегляд публікації</title><style>${STYLE}</style></head><body><main>
 <section><h1>${escapeHtml(input.accountName)}</h1><div class="meta">${escapeHtml(input.network)}${input.scheduledFor === undefined ? "" : ` · ${escapeHtml(input.scheduledFor)}`} · лише перегляд, нічого не заплановано</div></section>
-<section><h2>Публікація</h2><div class="post">${textToHtml(rendered)}</div>${media === "" ? "" : `<div class="media">${media}</div>`}
+<section><h2>Публікація</h2>${rendered.title === undefined ? "" : `<p><strong>${escapeHtml(rendered.title)}</strong></p>`}<div class="post">${textToHtml(rendered)}</div>${media === "" ? "" : `<div class="media">${media}</div>`}
 ${links === "" ? "" : `<h2 style="margin-top:12px">Посилання</h2><ul>${links}</ul>`}
 ${rendered.notes.length === 0 ? "" : `<h2 style="margin-top:12px">Примітки мережі</h2><ul>${rendered.notes.map((note) => `<li>${escapeHtml(note)}</li>`).join("")}</ul>`}</section>
 <section><h2>Ліміти мережі</h2><table>
 ${row("Символи", textLength(rendered.text), caps.text.maxChars)}
+${caps.title === undefined ? "" : row("Назва", textLength(rendered.title ?? ""), caps.title.maxChars)}
 ${row("Медіа всього", rendered.media.length, caps.media.maxItems)}
 ${row("Фото", photos, caps.media.maxPhotos)}
 ${row("Відео", videos, caps.media.maxVideos)}

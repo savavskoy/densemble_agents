@@ -14,6 +14,8 @@ offset is rejected.
 
 A post (`post` input) has:
 
+- `title` (optional): only for networks whose `limits` have `title` (`{ maxChars }`; YouTube now), where it is
+  required; other networks refuse it (`SOCIAL_TITLE_UNSUPPORTED`).
 - `text`: plain text, may be empty when there is media.
 - `formats`: `{ start, end, type }` with `type` one of `bold`, `italic`, `underline`, `strike`, `code`,
   `spoiler`. Offsets are UTF-16 code units of `text` (JavaScript string indices), `end` exclusive.
@@ -28,7 +30,8 @@ A post (`post` input) has:
 Text length is counted in Unicode code points. Which formats, links and media a network accepts is in
 the `limits` of `social_accounts`; every preview and scheduling request is checked against them.
 
-States of a post: `scheduled`, `publishing`, `published`, `failed`, `outcome_unknown`, `missed`,
+States of a post: `scheduled`, `publishing`, `published`, `handed_over` (the network has the video, but the
+owner must finish publishing in its app: TikTok drafts; tell them, never schedule it again), `failed`, `outcome_unknown`, `missed`,
 `cancelled`. The owner is told in Telegram when a post is scheduled and about every outcome; the agent
 that scheduled it also gets a note in its chat.
 Warnings: `social_schedule` and `social_preview` return `warnings`, a list of fixed lowercase codes. `links_not_tracked`
@@ -339,7 +342,7 @@ snapshots. LinkedIn figures are labelled with the export date. Known tracked lin
 Threads and Instagram figures come from their APIs (Instagram's may lag up to 48 hours). Telegram figures come from the separate reader account and may be limited to
 per-post views, forwards, reactions and comments. LinkedIn history/figures come only from owner-provided exports; the
 module never automates LinkedIn in a browser. A network without statistics returns a reason, never zero-filled data.
-Automatic snapshots are only for Telegram/Threads/Instagram posts this module published, not LinkedIn imports.
+Automatic snapshots are only for Telegram/Threads/Instagram/YouTube/TikTok posts this module published, not LinkedIn imports.
 
 ### Errors
 
@@ -349,7 +352,7 @@ Automatic snapshots are only for Telegram/Threads/Instagram posts this module pu
 
 ## Setup
 
-Commands: `social-setup <network> <accountId>` for `telegram`, `threads`, `instagram`, `linkedin`, and `social-setup r2`
+Commands: `social-setup <network> <accountId>` for `telegram`, `threads`, `instagram`, `youtube`, `tiktok`, `linkedin`, and `social-setup r2`
 (from the Densemble folder `npm run social-setup -- ...` runs it). `social-setup status` shows which
 secrets are present or missing; `social_health` is the next step after every command. Secrets are entered
 only on the owner's computer in that command, never in chat: agents never ask for, accept or repeat a
@@ -357,7 +360,7 @@ secret, and if one is pasted into the chat they say so, treat it as exposed and 
 The secrets file is found by `--secrets`, then `DENSEMBLE_SECRETS`, then `secretsPath` from `--config`.
 Meta and LinkedIn accept only an exactly registered redirect address; the command listens on loopback
 (`http://127.0.0.1:<port>/callback`), so give a fixed `--port <n>` and register that exact address in the app.
-The module renews Threads and Instagram tokens itself (a daily job; the owner is told once if renewal fails); LinkedIn
+The module renews Threads, Instagram and TikTok access itself (a daily job; the owner is told once if renewal fails); LinkedIn
 cannot renew, so re-run the command before the roughly 60-day expiry; re-run the Telegram command to replace
 a lost reader session.
 
@@ -444,8 +447,8 @@ Sources: [Meta OAuth](https://developers.facebook.com/documentation/threads/get-
 ### Instagram
 
 Feed posts of a **professional** (business or creator) account, through "Instagram API with Instagram
-Login": no Facebook Page is needed. A post is one photo or a carousel of 2–20 photos and videos; Reels,
-Stories and a single video are not supported yet (a single video is refused: on Instagram it is a Reel).
+Login": no Facebook Page is needed. A post is one photo, one video (published as a **Reel**, also shown in
+the feed) or a carousel of 2–20 photos and videos. Stories are not supported.
 
 1. In the Meta developer dashboard create an app and add the **Instagram API with Instagram Login**
    product (Instagram → API setup with Instagram business login). Use its **Instagram App ID** and
@@ -484,6 +487,7 @@ Limits (Meta's docs, 2026-12; checked again on the first live account):
   (sRGB, quality 90) in the module's own copy at scheduling; the preview says so. A photo outside the
   aspect ratio is refused (`SOCIAL_INSTAGRAM_ASPECT_RATIO`), never cropped. A carousel is cropped by
   Instagram to its first item's aspect ratio;
+- a Reel: MP4/MOV (H.264 or HEVC, AAC), 3 seconds to 15 minutes, up to 300 MB, 9:16 recommended;
 - videos in a carousel: MP4/MOV, 3–60 seconds, up to 300 MB (not yet confirmed by the docs); the
   module does not read video dimensions, so Instagram may still refuse one with a cause;
 - alt text up to 1000 characters (photos only);
@@ -499,6 +503,87 @@ Instagram does not give for a media type is left out), and `followers_count` whe
 Sources: [Instagram API with Instagram Login](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login),
 [Content publishing](https://developers.facebook.com/docs/instagram-platform/content-publishing),
 [Business Login](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/business-login).
+
+### YouTube
+
+Uploads a video to the owner's channel, without YouTube Studio: a **Short or an ordinary video**. YouTube
+itself shows a vertical or square video of up to 3 minutes as a Short; there is no switch for it.
+
+1. In [Google Cloud](https://console.cloud.google.com) create a project and enable **YouTube Data API v3**.
+2. In Google Auth Platform set up the app (audience External), then press **Publish app** in Audience. An
+   app left in Testing loses access every 7 days. Google may show "unverified app" at login; for the
+   owner's own app choose Advanced → continue.
+3. Clients → Create client → type **Desktop app**. No return address has to be registered. Run:
+
+   ```sh
+   npm run social-setup -- youtube <accountId> --config /absolute/path/to/config.local.json
+   ```
+
+4. Enter Client ID and secret privately, log in, **choose the right channel** and allow both permissions
+   (`youtube.upload`, `youtube.readonly`). Then add the account and run `social_health`:
+
+   ```json
+   { "id": "yt-main", "network": "youtube", "displayName": "YouTube", "permittedAgents": ["<agent>"],
+     "options": { "privacy": "public" } }
+   ```
+
+`options`: `privacy` (`public` by default, `unlisted`, `private`), `madeForKids` (the owner's own
+declaration; without it the channel's setting applies), `categoryId` (YouTube's number, e.g. `28`).
+
+Limits: `title` required, up to 100 characters; `text` is the description, up to 5000; neither may contain
+`<` or `>`; exactly one video (MP4, MOV, M4V, WebM). 100 uploads a day per Google project, and the
+channel's own limit (`SOCIAL_YOUTUBE_UPLOAD_LIMIT`). The upload **starts** at the scheduled time, so a large
+video is out later than that. An interrupted upload continues from where it stopped, for up to 2 hours.
+Not supported: a custom thumbnail, tags, playlists, end screens, editing an uploaded video, and an
+automatic first comment. Chapters work as times in the description.
+
+History has title and description; statistics are `views`, `likes`, `comments` and the subscriber count.
+
+Sources: [videos.insert](https://developers.google.com/youtube/v3/docs/videos/insert),
+[resumable upload](https://developers.google.com/youtube/v3/guides/using_resumable_upload_protocol),
+[OAuth for desktop apps](https://developers.google.com/youtube/v3/guides/auth/installed-apps).
+
+### TikTok
+
+Two ways, chosen by `options.mode`:
+
+- **`draft`** (default): the video arrives in the TikTok app's Inbox, and the owner pastes the caption and
+  publishes there. TikTok does not take the caption with a draft, so the post ends `handed_over` and the
+  notice carries the caption. At most 5 unfinished drafts in 24 hours.
+- **`direct`**: the video is published with its caption at once. **Until TikTok audits the developer app,
+  this works only for a private account and only as `SELF_ONLY`** (`SOCIAL_TIKTOK_UNAUDITED`), and TikTok says
+  the interface is not meant for internal upload tools, so a personal app may not pass.
+
+1. At [developers.tiktok.com](https://developers.tiktok.com) create an app with **Login Kit** (Desktop) and
+   **Content Posting API** (Direct Post only for `direct`). Scopes: `user.info.basic`, `user.info.stats`,
+   `video.list`, `video.upload`, and `video.publish` for `direct`. An app not approved yet works in its
+   Sandbox for accounts added there as target users.
+2. Register the Desktop redirect address `http://127.0.0.1:*/callback` and run:
+
+   ```sh
+   npm run social-setup -- tiktok <accountId> --config /absolute/path/to/config.local.json
+   ```
+
+3. Enter Client key and secret privately, answer whether direct posting is wanted, log in and allow
+   everything. Then add the account and run `social_health`:
+
+   ```json
+   { "id": "tt-main", "network": "tiktok", "displayName": "TikTok", "permittedAgents": ["<agent>"],
+     "options": { "mode": "draft" } }
+   ```
+
+For `direct`, `privacy` is required and has no default, by TikTok's rules: `PUBLIC_TO_EVERYONE`,
+`MUTUAL_FOLLOW_FRIENDS`, `FOLLOWER_OF_CREATOR` or `SELF_ONLY`. Optional: `disableComment`, `disableDuet`,
+`disableStitch`. Posts are not marked as advertising; publish paid content in the app.
+
+Limits: one video (MP4, MOV, WebM) up to 10 minutes (less for some accounts) and 4 GB; caption up to 2200
+characters, an emoji counting as two. The module renews access itself; TikTok replaces the access key at
+each renewal, so never run two instances with one TikTok connection. History and statistics (`views`,
+`likes`, `comments`, `shares`, followers) cover public videos only.
+
+Sources: [Content Posting API](https://developers.tiktok.com/doc/content-posting-api-get-started),
+[sharing guidelines](https://developers.tiktok.com/doc/content-sharing-guidelines),
+[Login Kit for Desktop](https://developers.tiktok.com/doc/login-kit-desktop).
 
 ### LinkedIn personal profile
 

@@ -20,6 +20,9 @@ export function checkAgainst(post: Post, caps: NetworkCapabilities): Violation[]
   if (post.text.trim() === "" && post.media.length === 0) found.push(violation("SOCIAL_POST_EMPTY"));
   const length = textLength(post.text);
   if (length > caps.text.maxChars) found.push(violation("SOCIAL_TEXT_TOO_LONG", `${length}/${caps.text.maxChars}`));
+  if (caps.title === undefined) { if (post.title !== undefined) found.push(violation("SOCIAL_TITLE_UNSUPPORTED")); }
+  else if (post.title === undefined) found.push(violation("SOCIAL_TITLE_MISSING"));
+  else if (textLength(post.title) > caps.title.maxChars) found.push(violation("SOCIAL_TITLE_TOO_LONG", `${textLength(post.title)}/${caps.title.maxChars}`));
   for (const span of [...post.formats, ...post.links]) {
     if (!(span.start >= 0 && span.end > span.start && span.end <= post.text.length)) {
       found.push(violation("SOCIAL_SPAN_INVALID", `${span.start}-${span.end}`));

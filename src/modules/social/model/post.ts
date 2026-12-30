@@ -3,6 +3,8 @@ const span = { start: z.number().int().min(0), end: z.number().int().min(1) };
 
 /** Post as given by a caller: media are files (absolute, or relative to the caller's workspace). */
 export const postInputSchema = z.object({
+  /** Required by networks that declare `title` (YouTube), refused by the others; blank is none. */
+  title: z.string().max(1_000).optional(),
   text: z.string().max(100_000).default(""),
   formats: z.array(z.object({ ...span, type: z.enum(["bold", "italic", "underline", "strike", "code", "spoiler"]) }).strict()).max(1_000).default([]),
   links: z.array(z.object({ ...span, url: z.string().max(2_000) }).strict()).max(200).default([]),

@@ -10,7 +10,7 @@ import { join } from "node:path";
 const accountId = z.string().trim().min(1).max(32);
 const postId = z.string().trim().min(1).max(40);
 const at = z.string().trim().min(10).max(40);
-const STATES = ["scheduled", "publishing", "published", "failed", "outcome_unknown", "missed", "cancelled"] as const;
+const STATES = ["scheduled", "publishing", "published", "handed_over", "failed", "outcome_unknown", "missed", "cancelled"] as const;
 
 const schemas = {
   social_accounts: z.object({}).strict(),
@@ -76,7 +76,7 @@ export function summary(record: PostRecord, full = false): Json {
     textStart: textStart(record.post.text), mediaCount: record.post.media.length, url: record.url, code: record.code,
     ...(reason === undefined ? {} : { cause: reason.cause, fix: reason.fix }), scheduledBy: record.scheduledBy,
     ...(record.comment === null ? {} : { comment: { state: record.comment.state, code: record.comment.code } }),
-    ...(full ? { text: record.post.text, formats: record.post.formats, links: record.post.links,
+    ...(full ? { ...(record.post.title === undefined ? {} : { title: record.post.title }), text: record.post.text, formats: record.post.formats, links: record.post.links,
       ...(record.post.firstComment === undefined ? {} : { firstComment: record.post.firstComment }),
       media: record.post.media.map((item) => ({ kind: item.kind, mimeType: item.mimeType, bytes: item.bytes })), attempts: record.attempts } : {}),
   });
